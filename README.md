@@ -1,0 +1,17 @@
+# Desktop Agent Extensions
+
+个人 Desktop Agent 用户插件集合。每个插件一个独立目录，可直接复制到 `DesktopAgent/extensions/user/` 下使用。
+
+## 插件列表
+
+| 目录 | 名称 | 说明 |
+|------|------|------|
+| [visual_library](visual_library/) | 视觉素材图鉴 | AI-native 视频创作视觉素材库：三库（风格库·图片画风 / 动效库·HTML 动效 / 白模库·动作骨架）+ 视频类型配方卡维度；分页浏览、混搭裂变、关联文件入库（单文件/多选/文件夹，复制进插件存储）。人与 AI 共用同一 SQLite 库，全部增删改查均有对应 MCP 工具。 |
+
+## 使用方式
+
+1. 将插件目录复制到 Desktop Agent 的 `extensions/user/` 下；
+2. 重启或热加载插件（管理页「插件」列表中可见）；
+3. 会话输入 `/ext:<插件名>` 激活工具（如 `/ext:visual_library`）。
+
+数据（SQLite 库、上传媒体）保存在 Desktop Agent 的 `data/extensions/<插件名>/`，不在本仓库内；仓库只存代码与说明书。
