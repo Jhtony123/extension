@@ -1054,10 +1054,11 @@ def apply_edit(id: Any = None, **_kw: Any) -> dict[str, Any]:
             subs, srt_name = _make_subtitles(pid, row, style)
         else:
             srt_name = row.get("subtitle_file") or ""
+        # 顶部标题只来自「标题和话题」第一条或显式 title_text；不再回落到项目名（项目名常是人名/备注，会被误烧进画面）
         title_text = str(_kw.get("title_text") or "").strip()
         if not title_text:
             t_line = [x.strip() for x in (row.get("title_text") or "").splitlines() if x.strip()]
-            title_text = t_line[0] if t_line else (row.get("title") or "")
+            title_text = t_line[0] if t_line else ""
         meta = sv.video_meta(video_path)
         w = meta["width"] or 768
         h = meta["height"] or 1376
@@ -2114,10 +2115,11 @@ def auto_edit(
             planned = tl.normalize_shots(planned, duration, fade=fdg)
 
         # 4) 标题 / 收尾大字
+        # 顶部标题只来自「标题和话题」第一条或显式 title_text；不再回落到项目名
         ttxt = str(title_text or "").strip()
         if not ttxt:
             t_lines = [x.strip() for x in (row.get("title_text") or "").splitlines() if x.strip()]
-            ttxt = t_lines[0] if t_lines else (row.get("title") or "")
+            ttxt = t_lines[0] if t_lines else ""
         etxt = str(ending_text or "").strip()
         es = None
         if etxt:

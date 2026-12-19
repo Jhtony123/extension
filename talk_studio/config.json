@@ -1,6 +1,6 @@
 {
   "name": "talk_studio",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "display_name": "口播工作台",
   "description": "口播数字人工作台：多项目 → 文案改写 → 配音（CosyVoice / Qwen-Audio-TTS 可选）→ 数字人口播视频（引擎可选：RunningHub 付费云 / 本地 ComfyUI MiniMax H3 R2V 零费用，按停顿分片拼接）→ 配图可选 → 内置时间轴自动剪辑 → 质检报告 → 剪映工程；全部操作都有 MCP 工具。",
   "entry_script": "run.py",

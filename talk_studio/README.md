@@ -190,3 +190,8 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
   - `services.download_voice_ref(voice_id, out_path)`：调用 voice preview 并落盘（兼容只返回 resource_link 的情况）
   - 素材库音色卡片常驻 `<audio>` + 「试听」按钮（按需取音频，不自动请求）
   - MCP 工具新增 `talk_studio__voice_preview`
+
+## v0.12.1 · 不再把项目名当顶部标题烧进画面
+
+- 根因：`apply_edit` / `auto_edit` 取顶部标题时，若「标题和话题」为空会回落到 `row.title`（项目名，常是人名/备注，如「贺韬」），于是每条成片头顶都烧出这个名字
+- 修复：顶部标题只取「标题和话题」第一条或显式传入的 `title_text`，都没有就不烧标题（不再回落项目名）
