@@ -476,6 +476,60 @@ def _default_export_dir() -> Path:
     return Path.home()
 
 
+_PICK_DIR_SCRIPT = r"""
+import sys
+try:
+    import tkinter as tk
+    from tkinter import filedialog
+except Exception as e:
+    sys.stderr.write("tkinter unavailable: %s" % e)
+    sys.exit(3)
+initial = sys.argv[1] if len(sys.argv) > 1 else ""
+title = sys.argv[2] if len(sys.argv) > 2 else "选择文件夹"
+try:
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        root.attributes("-topmost", True)
+    except Exception:
+        pass
+    path = filedialog.askdirectory(title=title, initialdir=initial or None, mustexist=False)
+    root.destroy()
+    sys.stdout.write(path or "")
+except Exception as e:
+    sys.stderr.write(str(e))
+    sys.exit(4)
+"""
+
+
+def pick_folder(title: Any = "", initial: Any = "", **_kw: Any) -> dict[str, Any]:
+    """弹出本机系统「选择文件夹」对话框，返回选中的绝对路径（取消则 path 为空）。"""
+    import subprocess as _sp
+
+    st.ensure_seed()
+    init = str(initial or "").strip() or str(_default_export_dir())
+    if not Path(init).is_dir():
+        init = str(Path.home())
+    ttl = str(title or "选择文件夹").strip() or "选择文件夹"
+    exe = sys.executable
+    kwargs: dict[str, Any] = {}
+    if sys.platform.startswith("win"):
+        # 不弹黑色控制台；窗口置前
+        kwargs["creationflags"] = getattr(_sp, "CREATE_NO_WINDOW", 0)
+    try:
+        r = _sp.run([exe, "-c", _PICK_DIR_SCRIPT, init, ttl], capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=600, **kwargs)
+    except Exception as exc:  # noqa: BLE001
+        return _err(f"打开文件夹选择框失败：{exc}")
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout or "").strip()[-200:]
+        return _err(f"打开文件夹选择框失败：{msg}")
+    path = (r.stdout or "").strip()
+    if not path:
+        return _ok("已取消", {"path": "", "cancelled": True})
+    return _ok(f"已选择：{path}", {"path": path, "cancelled": False})
+
+
 def _safe_filename(name: str) -> str:
     s = re.sub(r'[\\/:*?"<>|\r\n]+', "_", str(name or "")).strip(" .")
     return s[:60] or "成片"

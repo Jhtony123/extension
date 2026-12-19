@@ -864,6 +864,26 @@ function bind() {
     }
   });
 
+  $("btn-pick-export-dir").addEventListener("click", () => withBusy("btn-pick-export-dir", async () => {
+    setStatus("status-export", "请在弹出的系统窗口里选择文件夹…", "warn");
+    try {
+      const out = await call("pick_folder", {
+        title: "选择成片另存文件夹",
+        initial: $("out-export-dir").value.trim() || "",
+      });
+      const path = (out.data && out.data.path) || "";
+      if (path) {
+        $("out-export-dir").value = path;
+        setStatus("status-export", "已选择：" + path, "ok");
+      } else {
+        setStatus("status-export", "已取消", "");
+      }
+    } catch (err) {
+      setStatus("status-export", String(err.message || err), "bad");
+      throw err;
+    }
+  }));
+
   $("btn-export-final").addEventListener("click", () => withBusy("btn-export-final", async () => {
     if (!state.project) { toast("请先打开一个项目", "bad"); return; }
     setStatus("status-export", "另存中…", "warn");

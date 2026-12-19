@@ -203,3 +203,9 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
 - 设置新增 `export_dir`（允许保存）
 - UI：第 6 步「成片版本」面板新增「另存到文件夹」输入框 + 「另存最终成品」「打开成片目录」按钮；每个成片版本卡片增加「另存为」「打开目录」按钮
 - MCP 工具新增 `talk_studio__export_output`、`talk_studio__open_output_dir`（共 43 个）
+
+## v0.13.1 · 系统「选择文件夹」对话框
+
+- 新增 action `pick_folder(title, initial)`：在 sidecar 里起一个子进程跑 tkinter `filedialog.askdirectory`（win32 原生目录框，`-topmost` 置前，无黑色控制台），返回选中路径；取消返回 `cancelled=true`
+- UI：第 6 步「成片版本」面板「另存到文件夹」旁新增「选择文件夹…」按钮，选完自动填进输入框，再点「另存最终成品」即可
+- MCP 工具新增 `talk_studio__pick_folder`（共 44 个）
