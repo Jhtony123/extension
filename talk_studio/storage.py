@@ -21,10 +21,8 @@ DEFAULT_SETTINGS = {
     "rh_megapixels": "1",
     "scene_file": "",
     "tts_model": "cosyvoice-v3.5-plus",
-    "video_prompt": (
-        "近景人物，半身照。主角是图片1的人物，背景保持图片2的场景。"
-        "人物正对镜头自然口播说话，口型与音频同步，表情自然，镜头固定。"
-    ),
+    # 不再预置默认镜头提示词：生成视频时由 LLM 按项目信息动态生成
+    "video_prompt": "",
     "max_duration": "0",
     "video_chunk_sec": "15",
     # 数字人视频引擎：runninghub（付费云）/ local_comfyui（本机 ComfyUI MiniMax H3 R2V，0 费用）

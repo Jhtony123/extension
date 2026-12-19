@@ -1281,12 +1281,101 @@ def _gen_video_local(pid: int, row: dict[str, Any], av: dict[str, Any], image_pa
          "engine": "local_comfyui", "task": tasks[0] if tasks else None},
     )
 
+# ------------------------------------------------------------------ 镜头提示词（LLM 按项目信息动态生成）
+
+_VIDEO_PROMPT_SYSTEM = """你是数字人口播视频的镜头提示词专家。根据项目信息，写一段用于「图生视频 · 数字人口播」模型的镜头提示词。
+
+硬性要求：
+1. 只输出提示词正文：不要标题、不要解释、不要引号、不要 markdown。
+2. 中文，90～160 字，写成一段话。
+3. 模型输入约定（必须写对）：图片1 = 主角（数字人形象）；有场景图时 图片2 = 背景场景；音频 = 口播配音。
+   - 必须点明「主角是图片1的人物」；
+   - 有场景图时必须点明「背景保持图片2的场景」，没有场景图时写「背景保持图片1人物自带的环境」。
+4. 必含：景别与构图（如近景 / 中景、半身照）、人物朝向（正对镜头）、口型与音频同步、表情与眼神自然、镜头是否固定。
+5. 可按口播主题与标题微调语气和表情（干货科普→自然沉稳、生活分享→亲切松弛、带货种草→有感染力、情感故事→温柔克制），补 1 句与主题相称的表情/状态描述；
+   但不得编造项目信息里没有的事实（人物身份、服装、具体地点等只能写已经给出的）。
+6. 不要写字幕、BGM、转场、镜头切换、台词，也不要写模型参数。"""
+
+_VIDEO_PROMPT_FALLBACK = (
+    "近景人物，半身照。主角是图片1的人物，背景保持图片2的场景。"
+    "人物正对镜头自然口播说话，口型与音频同步，表情自然，镜头固定。"
+)
+
+
+def _video_prompt_brief(row: dict[str, Any], av: dict[str, Any], settings: dict[str, Any], scene_file: str = "") -> str:
+    """把项目里已有的信息压成给 LLM 的简报（不编造任何不存在的信息）。"""
+    copy_text = strip_markers((row.get("copy_text") or "").strip() or (row.get("source_text") or "").strip())
+    title_lines = [x.strip() for x in str(row.get("title_text") or "").splitlines() if x.strip()]
+    title = title_lines[0] if title_lines else str(row.get("title") or "").strip()
+    aspects = {
+        "9:16": "9:16 竖屏",
+        "16:9": "16:9 横屏",
+        "1:1": "1:1 方形",
+        "3:4": "3:4 竖版",
+        "4:3": "4:3 横版",
+    }
+    asp_raw = str(settings.get("rh_aspect") or "9:16")
+    aspect = next((v for k, v in aspects.items() if asp_raw.startswith(k)), asp_raw)
+    parts = [
+        f"项目标题：{title or '（未填）'}",
+        f"口播文案（前 400 字）：{(copy_text[:400] or '（未填）')}",
+        f"数字人形象：{av.get('name') or '（未命名）'}"
+        + (f"，形象备注：{av.get('prompt')}" if (av.get("prompt") or "").strip() else ""),
+        f"画面比例：{aspect}",
+        f"场景图：{'有（图片2 = 上传的场景图）' if scene_file else '无（图片2 用人物图自身背景）'}",
+    ]
+    return "\n".join(parts)
+
+
+def _generate_video_prompt(row: dict[str, Any], av: dict[str, Any], settings: dict[str, Any], scene_file: str = "") -> str:
+    """用内置 LLM（DeepSeek）按项目信息生成镜头提示词；LLM 不可用/失败时退回兜底句。"""
+    try:
+        text = sv.deepseek_chat(
+            [
+                {"role": "system", "content": _VIDEO_PROMPT_SYSTEM},
+                {"role": "user", "content": "项目信息：\n" + _video_prompt_brief(row, av, settings, scene_file)},
+            ],
+            temperature=0.6,
+            timeout=60,
+        )
+    except Exception:  # noqa: BLE001
+        return _VIDEO_PROMPT_FALLBACK
+    text = (text or "").strip().strip('"').strip("“”").replace("\n", " ")
+    if len(text) < 12:
+        return _VIDEO_PROMPT_FALLBACK
+    return text[:600]
+
+
+def gen_video_prompt(id: Any = None, **_kw: Any) -> dict[str, Any]:
+    """按项目信息（标题、文案、形象、场景图、画面比例）用 LLM 生成镜头提示词，只返回不提交视频。"""
+    pid = _int(id)
+    if not pid:
+        return _err("缺少项目 id")
+    settings = st.get_settings()
+    with st.conn() as c:
+        row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+        if not row:
+            return _err(f"项目不存在：{pid}", "not_found")
+        aid = _int(row.get("avatar_id")) or 0
+        av = st.one(c, "SELECT * FROM ext_talk_studio_avatars WHERE id = ?", (aid,)) if aid else None
+        if not av:
+            av = st.one(c, "SELECT * FROM ext_talk_studio_avatars WHERE is_default = 1 LIMIT 1")
+        if not av:
+            av = st.one(c, "SELECT * FROM ext_talk_studio_avatars ORDER BY id DESC LIMIT 1") or {}
+    scene_file = str(settings.get("scene_file") or "").strip()
+    if scene_file and not (st.uploads_dir() / scene_file).is_file():
+        scene_file = ""
+    prompt = _generate_video_prompt(row, av, settings, scene_file)
+    return _ok("镜头提示词已生成", {"prompt": prompt, "project_id": pid})
+
+
 def gen_video(id: Any = None, prompt: Any = "", duration: Any = "", aspect: Any = "", megapixels: Any = "",
               engine: Any = "", **_kw: Any) -> dict[str, Any]:
     """提交数字人视频任务（人物图 + 音频 -> 口播视频）。
 
     engine = runninghub（默认，付费云应用）| local_comfyui（本机 ComfyUI MiniMax H3 Tela R2V，0 费用，
     按停顿分片、每段约 13 分钟串行排队）。留空则用设置里的 video_engine。
+    prompt 留空时：先用形象自带的 prompt，否则由 LLM 按项目信息（标题/文案/形象/场景图/画面比例）动态生成。
     """
     pid = _int(id)
     if not pid:
@@ -1328,7 +1417,6 @@ def gen_video(id: Any = None, prompt: Any = "", duration: Any = "", aspect: Any 
     prompt_text = (
         str(prompt or "").strip()
         or (av.get("prompt") or "").strip()
-        or str(settings.get("video_prompt") or "").strip()
     )
     aspect_ratio = str(aspect or "").strip() or str(settings.get("rh_aspect") or "9:16 (Portrait Widescreen)").strip()
     mp = str(megapixels or "").strip() or str(settings.get("rh_megapixels") or "1").strip()
@@ -1339,6 +1427,11 @@ def gen_video(id: Any = None, prompt: Any = "", duration: Any = "", aspect: Any 
         cand = st.uploads_dir() / scene_file
         if cand.is_file():
             scene_path = cand
+        else:
+            scene_file = ""
+    # 提示词留空（且形象没自带 prompt）→ 用内置 LLM 按项目信息动态生成
+    if not prompt_text:
+        prompt_text = _generate_video_prompt(row, av, settings, scene_file if scene_file else "")
 
     overrides = {
         "306": {"image": "@file:" + str(image_path)},   # 人物图1
@@ -1722,7 +1815,7 @@ def get_settings(**_kw: Any) -> dict[str, Any]:
 def save_settings(**_kw: Any) -> dict[str, Any]:
     st.ensure_seed()
     allowed = {"rh_app_id", "rh_aspect", "rh_megapixels", "scene_file", "tts_model", "tts_tone", "tts_pause_ms",
-               "video_prompt", "max_duration", "speech_rate", "rewrite_style", "rewrite_markers", "video_chunk_sec",
+               "max_duration", "speech_rate", "rewrite_style", "rewrite_markers", "video_chunk_sec",
                "illustrate_provider", "illustrate_count", "rh_t2i_app_id", "rh_t2i_prompt_node",
                "auto_edit_fps", "auto_edit_crf", "auto_edit_fade", "auto_edit_tighten", "auto_edit_pause_target",
                "auto_edit_bgm_mode", "auto_edit_bgm_vol",

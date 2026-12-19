@@ -1,6 +1,6 @@
 {
   "name": "talk_studio",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "display_name": "口播工作台",
   "description": "口播数字人工作台：多项目 → 文案改写 → 配音（CosyVoice / Qwen-Audio-TTS 可选）→ 数字人口播视频（引擎可选：RunningHub 付费云 / 本地 ComfyUI MiniMax H3 R2V 零费用，按停顿分片拼接）→ 配图可选 → 内置时间轴自动剪辑 → 质检报告 → 剪映工程；全部操作都有 MCP 工具。",
   "entry_script": "run.py",
@@ -240,8 +240,17 @@
       ]
     },
     {
+      "name": "talk_studio__gen_video_prompt",
+      "description": "按项目信息用 LLM 生成数字人视频镜头提示词（标题、口播文案、形象、场景图、画面比例），只返回提示词文本，不提交视频、不扣费。",
+      "permission": "action",
+      "action": "gen_video_prompt",
+      "params": [
+        "id"
+      ]
+    },
+    {
       "name": "talk_studio__gen_video",
-      "description": "提交数字人口播视频任务（人物图+音频）。引擎由 engine 或设置 video_engine 决定：runninghub（付费，长音频按 video_chunk_sec 分 15 秒段，每段约 8 分钟）或 local_comfyui（本地 ComfyUI MiniMax H3 Tela R2V，0 费用，自动把人物照裁 9:16、按停顿分片，每段约 10 秒、约 13 分钟，串行排队）。",
+      "description": "提交数字人口播视频任务（人物图+音频）。prompt 留空时：先用形象自带 prompt，否则由 LLM 按项目信息（标题/文案/形象/场景图/画面比例）动态生成镜头提示词（也可先调 gen_video_prompt 预览）。引擎由 engine 或设置 video_engine 决定：runninghub（付费，长音频按 video_chunk_sec 分 15 秒段，每段约 8 分钟）或 local_comfyui（本地 ComfyUI MiniMax H3 Tela R2V，0 费用，自动把人物照裁 9:16、按停顿分片，每段约 10 秒、约 13 分钟，串行排队）。",
       "permission": "action",
       "action": "gen_video",
       "params": [
@@ -455,7 +464,6 @@
         "tts_model",
         "tts_tone",
         "tts_pause_ms",
-        "video_prompt",
         "max_duration",
         "speech_rate",
         "rewrite_style",

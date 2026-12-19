@@ -696,7 +696,6 @@ async function loadSettings() {
     $("set-tts-pause-ms").value = s.tts_pause_ms || "450";
     $("set-rh-aspect").value = s.rh_aspect || "9:16 (Portrait Widescreen)";
     $("set-rh-megapixels").value = s.rh_megapixels || "1";
-    $("set-video-prompt").value = s.video_prompt || "";
     $("rewrite-style").value = s.rewrite_style || "natural";
     setStatus("status-scene", s.scene_file ? `当前场景图：${s.scene_file}` : "未设置（用人物图背景）");
   } catch (err) {
@@ -1058,12 +1057,36 @@ function bind() {
     }
   }));
 
+  $("btn-gen-prompt").addEventListener("click", () => withBusy("btn-gen-prompt", async () => {
+    if (!state.project) { toast("请先新建项目", "bad"); return; }
+    setStatus("status-prompt", "LLM 正在按项目信息生成镜头提示词…", "warn");
+    try {
+      const out = await call("gen_video_prompt", { id: state.project.id });
+      const text = (out.data && out.data.prompt) || "";
+      if (text) $("video-prompt").value = text;
+      setStatus("status-prompt", "已生成，可以改完再生成视频（或清空让系统自动生成）", "ok");
+    } catch (err) {
+      setStatus("status-prompt", String(err.message || err), "bad");
+      throw err;
+    }
+  }));
+
   $("btn-video").addEventListener("click", () => withBusy("btn-video", async () => {
     if (!state.project) { toast("请先新建项目", "bad"); return; }
     const avatarId = $("avatar-select").value;
     if (avatarId) await call("update_project", { id: state.project.id, avatar_id: Number(avatarId) });
     setStatus("status-video", "提交中…", "warn");
     try {
+      // 手动点「生成视频」且没填镜头提示词：先用 LLM 按项目信息动态生成，填进输入框留档
+      if (!$("video-prompt").value.trim()) {
+        setStatus("status-video", "LLM 正在按项目信息生成镜头提示词…", "warn");
+        try {
+          const gp = await call("gen_video_prompt", { id: state.project.id });
+          if (gp.data && gp.data.prompt) $("video-prompt").value = gp.data.prompt;
+          setStatus("status-prompt", "已按项目信息自动生成镜头提示词", "ok");
+        } catch { /* 生成失败就交给后端兜底 */ }
+        setStatus("status-video", "提交中…", "warn");
+      }
       const out = await call("gen_video", {
         id: state.project.id,
         prompt: $("video-prompt").value || "",
@@ -1282,7 +1305,6 @@ function bind() {
       rewrite_style: $("rewrite-style").value,
       rh_aspect: $("set-rh-aspect").value,
       rh_megapixels: $("set-rh-megapixels").value,
-      video_prompt: $("set-video-prompt").value,
     });
     state.settings = (out.data && out.data.settings) || {};
     setStatus("status-settings", "已保存", "ok");

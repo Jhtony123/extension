@@ -170,3 +170,13 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
   - projects 新增列 `bgm_material_id`（`_migrate` 自动补），记住上次选用的 BGM 素材
   - UI 第 6 步「自动剪辑」面板新增 BGM 下拉（只列项目素材的音频）+ 「上传 BGM 到项目」文件选择（走 uploads → `add_material(kind=audio)` 并自动选中）
   - 设置页删除「自动剪辑 BGM」选项（`auto_edit_bgm_mode` 旧值不再参与）
+
+## v0.11.0 · 移除默认镜头提示词，改为 LLM 按项目信息动态生成
+
+- **设置页**：删除「默认镜头提示词」(`video_prompt`) 输入项及保存；`DEFAULT_SETTINGS.video_prompt` 置空，不再预置那段固定文案
+- **动态生成**：`actions._generate_video_prompt(row, av, settings, scene_file)` 用内置 DeepSeek 按项目信息（标题、口播文案前 400 字、形象名/备注、是否有场景图、画面比例）生成镜头提示词
+  - 系统提示词 `_VIDEO_PROMPT_SYSTEM` 固化硬约束：只输出正文 / 90–160 字 / 必须写「主角是图片1的人物」、有场景图写「背景保持图片2的场景」否则写「图片1人物自带的环境」/ 必含景别、正对镜头、口型与音频同步、表情自然、镜头固定 / 可按主题微调语气但不编造事实 / 不写字幕 BGM 转场
+  - LLM 失败或不可用时退回 `_VIDEO_PROMPT_FALLBACK` 兜底句
+- **生成视频 `gen_video`**：`prompt` 显式传入 > 形象自带 `prompt` > **LLM 动态生成**（原来第三级读 settings.video_prompt 已删除）
+- **新 MCP 工具** `talk_studio__gen_video_prompt(id)`：只生成并返回提示词，不提交视频、不扣费
+- **UI**：第 5 步「镜头提示词」新增「AI 生成镜头提示词」按钮；点「生成视频」时若输入框为空，先用 LLM 生成并填进输入框（留档可见），再提交

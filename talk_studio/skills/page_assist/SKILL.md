@@ -29,7 +29,8 @@ description: >-
 - 配音：`tts`（克隆音色，返回 audio_file / audio_duration；模型取音色自己绑定的 model，再用设置 `tts_model` 兜底）
 - 可用的百炼配音模型：`cosyvoice-v3.5-plus / cosyvoice-v3.5-flash / cosyvoice-v3-plus / cosyvoice-v3-flash / cosyvoice-v2 / qwen-audio-3.1-tts-plus / qwen-audio-3.1-tts-flash / qwen-audio-3.0-tts-plus / qwen-audio-3.0-tts-flash`（`enroll_voice(model=…)` 克隆音色时指定；voice_id 与模型绑定，换模型要重新克隆）
 - 一键流水线：`run_pipeline`（steps 默认 `rewrite,humanize,titles,tts`，可只跑其中几步；不会提交视频任务）
-- 视频：`gen_video`（RunningHub 数字人，约 5 分钟/10 秒）→ `video_status` 查进度（完成后自动登记一个 `avatar` 成片版本）
+- 视频：`gen_video`（RunningHub 数字人，约 5 分钟/10 秒；`prompt` 留空时先用形象自带 prompt，否则由 LLM 按项目信息动态生成镜头提示词）→ `video_status` 查进度（完成后自动登记一个 `avatar` 成片版本）
+- 镜头提示词：`gen_video_prompt`（按项目标题/口播文案/形象/场景图/画面比例用 LLM 生成镜头提示词，只返回文本，不提交视频、不扣费）
 - 剪辑：`gen_subtitle`（文案分句 + faster-whisper 对齐 → SRT）、`apply_edit`（字幕/标题样式烧进成片，自动登记一个 `edit` 成片版本）、`export_to_jianying`（导出剪映导入包 + 剪映指令）
 - 自动剪辑：`auto_edit`（时间轴引擎出成片；BGM 用 `bgm` 传**项目素材里的音频素材 id**（`m:12` 或 `12`），不传/空 = 不加；剪映曲库同步不了，先把音频用 `add_material` 加进项目素材）
 - 成片版本（多版本 + 选最终成品）：`list_outputs`、`set_final_output`、`delete_output`、`import_output`（把外部成片路径收进项目，默认设为最终成品）

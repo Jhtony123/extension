@@ -185,8 +185,12 @@
                   </label>
                 </div>
                 <details class="details">
-                  <summary>镜头提示词</summary>
-                  <textarea id="video-prompt" rows="3" placeholder="留空用默认"></textarea>
+                  <summary>镜头提示词（可选）</summary>
+                  <textarea id="video-prompt" rows="3" placeholder="留空 = 生成视频时由 LLM 按项目信息自动生成；也可以点「AI 生成」先看一眼再改"></textarea>
+                  <div class="row">
+                    <button type="button" id="btn-gen-prompt" class="btn">AI 生成镜头提示词</button>
+                    <span class="status" id="status-prompt"></span>
+                  </div>
                 </details>
                 <p class="hint" id="video-stats"></p>
                 <div class="row">
@@ -476,10 +480,6 @@
                 <input id="set-rh-megapixels" type="number" step="0.1" min="0.1" max="16" />
               </label>
             </div>
-            <label class="field">
-              <span>默认镜头提示词</span>
-              <textarea id="set-video-prompt" rows="3"></textarea>
-            </label>
             <label class="field">
               <span>场景图（可选；不传则用人物图自身的背景）</span>
               <div class="row">
