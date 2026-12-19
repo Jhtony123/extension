@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -30,7 +32,8 @@ DEFAULT_SETTINGS = {
     "comfyui_url": "http://127.0.0.1:8188",
     "local_dh_chunk_sec": "10",
     "local_dh_crop_x": "0.5",
-    "local_dh_vram": "16gb",
+    # Tela 显存预算：auto = 跟手动跑工作流一样让 Tela 自适应显卡；也可指定 24gb / 16gb / 12gb / 8gb / 6gb
+    "local_dh_vram": "auto",
     "local_dh_seed": "0",
     "speech_rate": "1.0",
     "rewrite_style": "natural",
@@ -55,7 +58,12 @@ DEFAULT_SETTINGS = {
 }
 
 # 已在百炼账户中创建的克隆音色（首次建库时写入，可在素材库删改）
-SEED_VOICE = None  # 首次安装不预置个人音色，请在「素材库」自行克隆
+SEED_VOICE = {
+    "name": "我的音色（录音 12-18）",
+    "voice_id": "cosyvoice-v3.5-plus-tstudio-5a1af75a47d445c2a9335ceffaad32d7",
+    "model": "cosyvoice-v3.5-plus",
+    "ref_audio": "音色.mp3",
+}
 
 
 def db_path() -> Path:
@@ -95,9 +103,55 @@ def conn() -> Iterator[sqlite3.Connection]:
 def _migrate(c: sqlite3.Connection) -> None:
     cols = [r[1] for r in c.execute("PRAGMA table_info(ext_talk_studio_projects)").fetchall()]
     for col in ("source_url", "subtitle_file", "subtitle_json", "edit_file", "edit_style", "jy_export", "video_chunks",
-                "timeline_json", "qa_json", "bgm_material_id"):
+                "timeline_json", "qa_json", "bgm_material_id", "tts_rate", "tts_tone", "tts_model", "video_prompt_extra"):
         if col not in cols:
             c.execute(f"ALTER TABLE ext_talk_studio_projects ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+
+
+# 旧版「每次重新生成都带时间戳另存一份」的产物命名（0.15.0 起改为固定名覆盖）
+_LEGACY_FILE_RE = re.compile(r"^(?:audio|subs|edit|auto|qa)_p\d+_\d+\.(?:wav|srt|mp4|jpg)$")
+_LEGACY_DIR_RE = re.compile(r"^(?:video_p\d+_\d+_asm|jianying_p\d+_\d+)$")
+
+
+def _sweep_legacy_files(c: sqlite3.Connection) -> None:
+    """0.15.0 一次性清理：删掉旧版遗留的「没被任何项目/成片版本引用」的时间戳重复文件。
+
+    只认插件自己生成过的命名模式（audio/subs/edit/auto/qa + _asm / jianying 目录），
+    被 projects 或 outputs 引用的文件一律保留。
+    """
+    root = _plugin_data_root(PLUGIN_NAME) / "downloads"
+    if not root.is_dir():
+        return
+    keep: set[str] = set()
+    for r in c.execute("SELECT audio_file, subtitle_file, edit_file, video_file FROM ext_talk_studio_projects").fetchall():
+        for k in r:
+            if k:
+                keep.add(str(k))
+    for r in c.execute("SELECT file_name FROM ext_talk_studio_outputs").fetchall():
+        if r["file_name"]:
+            keep.add(str(r["file_name"]))
+    for r in c.execute("SELECT jy_export FROM ext_talk_studio_projects").fetchall():
+        raw = r["jy_export"]
+        if raw:
+            try:
+                b = str(json.loads(raw).get("bundle") or "").strip()
+                if b:
+                    keep.add(Path(b).name)
+            except Exception:  # noqa: BLE001
+                pass
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return
+    for p in entries:
+        try:
+            if p.is_dir():
+                if _LEGACY_DIR_RE.match(p.name) and p.name not in keep:
+                    shutil.rmtree(p, ignore_errors=True)
+            elif p.is_file() and _LEGACY_FILE_RE.match(p.name) and p.name not in keep:
+                p.unlink(missing_ok=True)
+        except OSError:
+            continue
 
 
 def ensure_seed() -> None:
@@ -108,8 +162,21 @@ def ensure_seed() -> None:
                 "INSERT OR IGNORE INTO ext_talk_studio_settings(key, value) VALUES (?, ?)",
                 (k, v),
             )
+        # 0.14.0 一次性迁移：旧版界面没有显存预算开关，local_dh_vram 一定是默认写进去的 16gb → 统一改回 auto
+        # （16gb 是固定上限，容易和 ComfyUI 已占用的显存叠加导致爆显存；auto 与手动跑工作流一致）
+        done = c.execute("SELECT value FROM ext_talk_studio_settings WHERE key = 'local_dh_vram_migrated'").fetchone()
+        if not done:
+            cur = c.execute("SELECT value FROM ext_talk_studio_settings WHERE key = 'local_dh_vram'").fetchone()
+            if cur and str(cur["value"]).strip().lower() == "16gb":
+                c.execute("UPDATE ext_talk_studio_settings SET value = 'auto' WHERE key = 'local_dh_vram'")
+            c.execute("INSERT OR REPLACE INTO ext_talk_studio_settings(key, value) VALUES ('local_dh_vram_migrated', '1')")
+        # 0.15.0 一次性清理：重新生成的产物改为固定文件名覆盖，把旧版遗留的时间戳重复文件清掉
+        swept = c.execute("SELECT value FROM ext_talk_studio_settings WHERE key = 'legacy_files_swept'").fetchone()
+        if not swept:
+            _sweep_legacy_files(c)
+            c.execute("INSERT OR REPLACE INTO ext_talk_studio_settings(key, value) VALUES ('legacy_files_swept', '1')")
         n = c.execute("SELECT COUNT(*) AS n FROM ext_talk_studio_voices").fetchone()["n"]
-        if n == 0 and SEED_VOICE:
+        if n == 0:
             c.execute(
                 "INSERT INTO ext_talk_studio_voices(name, voice_id, model, ref_audio, status, is_default) "
                 "VALUES (?, ?, ?, ?, 'ready', 1)",

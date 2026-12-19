@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -147,10 +148,31 @@ def _register_output(
     height: int = 0,
     meta: dict[str, Any] | None = None,
     set_final: bool = True,
+    overwrite: bool = False,
 ) -> int:
-    """登记一个成片版本；set_final=True 时设为当前最终成品。"""
+    """登记一个成片版本；set_final=True 时设为当前最终成品。
+
+    overwrite=True：覆盖式产物（剪辑成片 edit_p{pid}.mp4 / 自动剪辑 auto_p{pid}.mp4）——
+    同项目同 kind 同 label 的旧版本记录直接原地更新（文件被覆盖了，不能再留两条指向同一文件），
+    不会让「成片版本」列表越堆越多。数字人原片（带时间戳的 video_p…）仍走 insert，保留多版本。
+    """
     if set_final:
         c.execute("UPDATE ext_talk_studio_outputs SET is_final = 0 WHERE project_id = ?", (pid,))
+    if overwrite:
+        ex = st.one(
+            c,
+            "SELECT id FROM ext_talk_studio_outputs WHERE project_id = ? AND kind = ? AND label = ? ORDER BY id LIMIT 1",
+            (pid, kind, label),
+        )
+        if ex:
+            oid = int(ex["id"])
+            c.execute(
+                "UPDATE ext_talk_studio_outputs SET file_name = ?, source = ?, duration = ?, width = ?, height = ?, "
+                "is_final = ?, meta_json = ?, created_at = ? WHERE id = ?",
+                (file_name, source, float(duration or 0), int(width or 0), int(height or 0),
+                 1 if set_final else 0, st.dumps(meta or {}), st.now(), oid),
+            )
+            return oid
     cur = c.execute(
         "INSERT INTO ext_talk_studio_outputs(project_id, kind, label, file_name, source, duration, width, height, is_final, meta_json, created_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -643,7 +665,7 @@ def open_output_dir(id: Any = None, output_id: Any = "", path: Any = "", **_kw: 
     return _ok(f"已打开目录：{target_dir}", {"dir": str(target_dir), "path": str(target) if target else ""})
 
 
-def run_pipeline(id: Any = None, style: Any = "", tone: Any = "", markers: Any = None, speech_rate: Any = "", voice_id: Any = "", steps: Any = "rewrite,humanize,titles,tts", **_kw: Any) -> dict[str, Any]:
+def run_pipeline(id: Any = None, style: Any = "", tone: Any = "", markers: Any = None, speech_rate: Any = "", voice_id: Any = "", steps: Any = "rewrite,humanize,titles,tts", model: Any = "", **_kw: Any) -> dict[str, Any]:
     """\u4e00\u952e\u5230\u914d\u97f3\uff1a\u6309 steps \u4f9d\u6b21\u6267\u884c \u6539\u5199\u2192\u6807\u9898\u8bdd\u9898\u2192\u914d\u97f3\uff08\u4e0d\u4f1a\u63d0\u4ea4\u4ed8\u8d39\u7684\u89c6\u9891\u4efb\u52a1\uff09\u3002"""
     pid = _int(id)
     if not pid:
@@ -666,7 +688,7 @@ def run_pipeline(id: Any = None, style: Any = "", tone: Any = "", markers: Any =
         elif step in ("titles", "title"):
             out = gen_titles(id=pid)
         elif step in ("tts", "voice"):
-            out = tts(id=pid, voice_id=voice_id, speech_rate=speech_rate, tone=tone)
+            out = tts(id=pid, voice_id=voice_id, speech_rate=speech_rate, tone=tone, model=model)
         elif step == "subtitle":
             out = gen_subtitle(id=pid)
         else:
@@ -689,6 +711,7 @@ def update_project(id: Any = None, **_kw: Any) -> dict[str, Any]:
         "title", "source_text", "source_url", "copy_text", "title_text", "topics",
         "status", "voice_id", "avatar_id", "audio_file", "audio_duration",
         "video_file", "video_status", "video_task_id", "cover_file",
+        "video_prompt_extra", "bgm_material_id",
     }
     with st.conn() as c:
         cur = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
@@ -775,10 +798,10 @@ def extract_copy(id: Any = None, link: Any = "", **_kw: Any) -> dict[str, Any]:
     try:
         info = sv.resolve_douyin(share_text)
         rtd = _extract_dir(pid)
-        ts = int(time.time())
-        video_path = rtd / f"src_{ts}.mp4"
+        # 固定文件名：重复提取文案直接覆盖
+        video_path = rtd / "src.mp4"
         sv.download_video(info["video_url"], video_path)
-        audio_path = rtd / f"src_{ts}.mp3"
+        audio_path = rtd / "src.mp3"
         sv.ffmpeg_to_audio(video_path, audio_path)
         text = sv.asr_transcribe(audio_path)
     except Exception as exc:  # noqa: BLE001
@@ -811,7 +834,7 @@ def extract_copy_file(id: Any = None, file: Any = "", **_kw: Any) -> dict[str, A
     t0 = time.time()
     try:
         rtd = _extract_dir(pid)
-        audio_path = rtd / f"src_{int(time.time())}.mp3"
+        audio_path = rtd / "src.mp3"
         sv.ffmpeg_to_audio(path, audio_path)
         text = sv.asr_transcribe(audio_path)
     except Exception as exc:  # noqa: BLE001
@@ -857,7 +880,7 @@ _REWRITE_STYLES: dict[str, str] = {
 }
 
 
-def rewrite_copy(id: Any = None, style: Any = "", markers: Any = None, **_kw: Any) -> dict[str, Any]:
+def rewrite_copy(id: Any = None, style: Any = "", markers: Any = None, extra: Any = "", **_kw: Any) -> dict[str, Any]:
     pid = _int(id)
     if not pid:
         return _err("缺少项目 id")
@@ -873,6 +896,7 @@ def rewrite_copy(id: Any = None, style: Any = "", markers: Any = None, **_kw: An
     style_hint = _REWRITE_STYLES.get(style_key) or _REWRITE_STYLES["natural"]
     use_markers = _markers_enabled(markers if markers is not None else settings.get("rewrite_markers", "1"))
     sys_prompt = _REWRITE_SYSTEM + ("\n" + _MARKERS_RULE if use_markers else "\n" + _MARKERS_OFF_RULE)
+    extra_txt = str(extra or "").strip()[:600]
     t0 = time.time()
     try:
         text = sv.deepseek_chat(
@@ -883,6 +907,7 @@ def rewrite_copy(id: Any = None, style: Any = "", markers: Any = None, **_kw: An
                     "content": (
                         f"改写风格要求：{style_hint}\n"
                         + ("请务必在改写后的文案里自然使用 2～4 个语气标记（例如【停顿】【笑】【轻声】…【/轻声】），但不要为了凑数硬加。\n" if use_markers else "")
+                        + ("用户补充要求（必须遵守，但不能违反上面的硬性要求）：" + extra_txt + "\n" if extra_txt else "")
                         + "原文案：\n" + src
                     ),
                 },
@@ -932,7 +957,7 @@ _HUMANIZE_SYSTEM = """你是中文口播文案的「去 AI 味」润色编辑（
 改完自检：逐句对照输入，确认没有新增断言、没有把可能写成确定、没有丢失限定和归因、语气标记与原文一致。"""
 
 
-def humanize_copy(id: Any = None, **_kw: Any) -> dict[str, Any]:
+def humanize_copy(id: Any = None, extra: Any = "", **_kw: Any) -> dict[str, Any]:
     """去 AI 味：把当前文案（copy_text，空则用 source_text）按 humanizer-zh 规则润色成自然人话。"""
     pid = _int(id)
     if not pid:
@@ -944,12 +969,14 @@ def humanize_copy(id: Any = None, **_kw: Any) -> dict[str, Any]:
     src = (row.get("copy_text") or "").strip() or (row.get("source_text") or "").strip()
     if not src:
         return _err("还没有文案，先改写或粘贴文案")
+    extra_txt = str(extra or "").strip()[:600]
     t0 = time.time()
     try:
         text = sv.deepseek_chat(
             [
                 {"role": "system", "content": _HUMANIZE_SYSTEM},
-                {"role": "user", "content": "请对下面这段口播文案做去 AI 味润色：\n" + src},
+                {"role": "user", "content": "请对下面这段口播文案做去 AI 味润色：\n" + src
+                 + ("\n\n用户补充要求（在不违反铁律的前提下尽量满足）：" + extra_txt if extra_txt else "")},
             ],
             temperature=0.7,
         )
@@ -979,7 +1006,7 @@ _TITLES_SYSTEM = """你是短视频运营专家。根据口播文案给出发布
 标题 15-24 字、有钩子、不夸张；话题不带 # 号，5-8 个。"""
 
 
-def gen_titles(id: Any = None, **_kw: Any) -> dict[str, Any]:
+def gen_titles(id: Any = None, extra: Any = "", **_kw: Any) -> dict[str, Any]:
     pid = _int(id)
     if not pid:
         return _err("缺少项目 id")
@@ -990,11 +1017,12 @@ def gen_titles(id: Any = None, **_kw: Any) -> dict[str, Any]:
     text = strip_markers((row.get("copy_text") or "").strip() or (row.get("source_text") or "").strip()).strip()
     if not text:
         return _err("还没有文案，先改写或粘贴文案")
+    extra_txt = str(extra or "").strip()[:600]
     try:
         raw = sv.deepseek_chat(
             [
                 {"role": "system", "content": _TITLES_SYSTEM},
-                {"role": "user", "content": text[:2000]},
+                {"role": "user", "content": text[:2000] + ("\n\n用户补充要求（必须遵守）：" + extra_txt if extra_txt else "")},
             ],
             temperature=0.8,
         )
@@ -1035,10 +1063,11 @@ _TTS_TONES: dict[str, str] = {
 }
 
 
-def tts(id: Any = None, voice_id: Any = "", speech_rate: Any = None, tone: Any = "", instruction: Any = "", **_kw: Any) -> dict[str, Any]:
+def tts(id: Any = None, voice_id: Any = "", speech_rate: Any = None, tone: Any = "", instruction: Any = "", model: Any = "", **_kw: Any) -> dict[str, Any]:
     pid = _int(id)
     if not pid:
         return _err("缺少项目 id")
+    st.ensure_seed()
     with st.conn() as c:
         row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
         if not row:
@@ -1057,44 +1086,83 @@ def tts(id: Any = None, voice_id: Any = "", speech_rate: Any = None, tone: Any =
         if not vrow:
             return _err("还没有可用音色：请先到「素材库」上传参考音频创建音色")
     settings = st.get_settings()
-    rate = _float(speech_rate, _float(settings.get("speech_rate"), 1.0)) or 1.0
+    # 显式参数 > 该项目上次配音用的值（tts_rate/tts_tone/tts_model）> 全局设置默认
+    rate = _float(speech_rate, _float(row.get("tts_rate"), _float(settings.get("speech_rate"), 1.0))) or 1.0
     voice_id_final = vrow["voice_id"]
-    model = vrow.get("model") or settings.get("tts_model") or "cosyvoice-v3.5-plus"
-    # 语气指令：显式 instruction > tone 预设 > 设置里的 tts_tone > 默认 natural
-    tone_key = str(tone or settings.get("tts_tone") or "none").strip() or "none"
+    voice_model = str(vrow.get("model") or "").strip() or str(settings.get("tts_model") or "").strip() or "cosyvoice-v3.5-plus"
+    # 配音模型：显式 model > 项目上次用的 tts_model > 音色自己的模型（同家族内可换型号，如 qwen 3.1 flash ↔ plus）
+    req_model = str(model or "").strip()
+    model = req_model or str(row.get("tts_model") or "").strip() or voice_model
+    if sv.tts_model_family(model) != sv.tts_model_family(voice_model):
+        return _err(
+            f"音色「{vrow.get('name') or voice_id_final}」是用 {voice_model} 复刻的，不能换成 {model}；"
+            f"换模型家族要重新复刻音色（素材库 → 同一段录音 → 模型选 {model}）"
+        )
+    # 语气指令：显式 instruction > tone 预设（参数 > 项目 > 全局设置）> 默认 none
+    tone_key = str(tone or row.get("tts_tone") or settings.get("tts_tone") or "none").strip() or "none"
     if tone_key == "none":
         instr = str(instruction or "").strip()  # 不加语气指令（显式 instruction 除外）
     else:
         instr = str(instruction or "").strip() or _TTS_TONES.get(tone_key, _TTS_TONES["natural"])
     pause_ms = int(_float(settings.get("tts_pause_ms"), 450))
     pause_ms = max(0, min(pause_ms, 3000))
-    fname = f"audio_p{pid}_{int(time.time())}.wav"
-    out_path = st.downloads_dir() / fname
+    # 配音固定文件名：同一项目重复生成直接覆盖（不再每次带时间戳新增一份）
+    fname = f"audio_p{pid}.wav"
+    downloads = st.downloads_dir()
+    out_path = downloads / fname
+    tmp_path = downloads / f"audio_p{pid}.tmp.wav"
+    old_audio = str(row.get("audio_file") or "").strip()
     t0 = time.time()
     try:
         dur = sv.synth_tts(
-            model=model, voice_id=voice_id_final, text=text, out_path=out_path,
+            model=model, voice_id=voice_id_final, text=text, out_path=tmp_path,
             speech_rate=rate, instruction=instr, pause_ms=pause_ms,
         )
+        os.replace(tmp_path, out_path)  # 合成成功才替换旧配音，失败不破坏上一版
     except Exception as exc:  # noqa: BLE001
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
         with st.conn() as c:
             st.add_task(c, project_id=pid, step="tts", status="failed", message=str(exc)[:300])
         return _err(f"配音失败：{exc}")
+    _purge_old_audio(downloads, pid, keep=fname, old_name=old_audio)
     with st.conn() as c:
         c.execute(
-            "UPDATE ext_talk_studio_projects SET audio_file = ?, audio_duration = ?, voice_id = ?, "
+            "UPDATE ext_talk_studio_projects SET audio_file = ?, audio_duration = ?, voice_id = ?, tts_rate = ?, tts_tone = ?, tts_model = ?, "
             "status = 'audio', video_status = '', video_task_id = '', subtitle_file = '', "
             "subtitle_json = '', edit_file = '', updated_at = ? WHERE id = ?",
-            (fname, dur, voice_id_final, st.now(), pid),
+            (fname, dur, voice_id_final, f"{rate:g}", tone_key, model, st.now(), pid),
         )
         st.add_task(
             c, project_id=pid, step="tts", status="success",
-            message=f"配音完成 {dur}s（{round(time.time() - t0, 1)}s）",
+            message=f"配音完成 {dur}s（{round(time.time() - t0, 1)}s，{model}）",
             result_json=st.dumps({"audio_file": fname, "duration": dur, "voice_id": voice_id_final,
-                                  "tone": tone_key, "instruction": instr, "speech_rate": rate, "pause_ms": pause_ms}),
+                                  "tone": tone_key, "instruction": instr, "speech_rate": rate, "pause_ms": pause_ms,
+                                  "model": model}),
         )
         row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
-    return _ok(f"配音完成（{dur} 秒）", {"project": _project_view(row or {}), "duration": dur})
+    return _ok(f"配音完成（{dur} 秒 · {model}）", {"project": _project_view(row or {}), "duration": dur, "model": model})
+
+
+def _purge_old_audio(downloads: Path, pid: int, keep: str, old_name: str = "") -> None:
+    """配音覆盖后清掉该项目的旧配音文件（上一版 + 旧时间戳命名的遗留）。"""
+    names: set[str] = set()
+    if old_name and old_name != keep:
+        names.add(old_name)
+    pat = re.compile(rf"^audio_p{pid}_\d+\.wav$")
+    try:
+        for f in downloads.glob(f"audio_p{pid}_*.wav"):
+            if pat.match(f.name) and f.name != keep:
+                names.add(f.name)
+    except OSError:
+        return
+    for n in names:
+        try:
+            (downloads / n).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------------------ 成片剪辑（字幕 / 标题样式烧制）
@@ -1176,9 +1244,19 @@ def _make_subtitles(pid: int, row: dict[str, Any], style: dict[str, Any]) -> tup
             subs.append({"start": round(acc, 2), "end": round(acc + d, 2), "text": x})
             acc += d
     srt = sv.to_srt(subs)
-    fname = f"subs_p{pid}_{int(time.time())}.srt"
+    fname = f"subs_p{pid}.srt"  # 固定文件名：重复生成字幕直接覆盖
     (st.downloads_dir() / fname).write_text(srt, encoding="utf-8")
     return subs, fname
+
+
+def _drop_old_download(old_name: str, new_name: str) -> None:
+    """产物改成固定文件名后，旧文件名（时间戳命名）不再使用 → 删掉，避免两份并存。"""
+    old = str(old_name or "").strip()
+    if old and old != str(new_name or "").strip():
+        try:
+            (st.downloads_dir() / old).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def gen_subtitle(id: Any = None, max_chars: Any = None, **_kw: Any) -> dict[str, Any]:
@@ -1191,6 +1269,7 @@ def gen_subtitle(id: Any = None, max_chars: Any = None, **_kw: Any) -> dict[str,
     if not row:
         return _err(f"项目不存在：{pid}", "not_found")
     style = _edit_style(row, {"max_chars": max_chars} if max_chars not in (None, "") else None)
+    old_srt = row.get("subtitle_file") or ""
     t0 = time.time()
     try:
         subs, fname = _make_subtitles(pid, row, style)
@@ -1206,6 +1285,8 @@ def gen_subtitle(id: Any = None, max_chars: Any = None, **_kw: Any) -> dict[str,
         st.add_task(c, project_id=pid, step="subtitle", status="success",
                     message=f"生成字幕 {len(subs)} 条（{round(time.time() - t0, 1)}s）")
         row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+    if re.fullmatch(rf"subs_p{pid}_\d+\.srt", str(old_srt or "")):
+        _drop_old_download(old_srt, fname)
     return _ok(f"已生成 {len(subs)} 条字幕", {"project": _project_view(row or {}), "subs": subs})
 
 
@@ -1260,13 +1341,22 @@ def apply_edit(id: Any = None, **_kw: Any) -> dict[str, Any]:
         rtd.mkdir(parents=True, exist_ok=True)
         ass_path = rtd / "edit.ass"
         ass_path.write_text(ass_text, encoding="utf-8")
-        fname = f"edit_p{pid}_{int(time.time())}.mp4"
+        # 固定文件名：重复「应用样式」直接覆盖上一版剪辑成片（先写临时文件，成功再替换）
+        fname = f"edit_p{pid}.mp4"
         out_path = st.downloads_dir() / fname
-        sv.burn_ass(video_path, ass_path, out_path)
+        tmp_path = st.downloads_dir() / f"edit_p{pid}.tmp.mp4"
+        sv.burn_ass(video_path, ass_path, tmp_path)
+        os.replace(tmp_path, out_path)
     except Exception as exc:  # noqa: BLE001
+        try:
+            (st.downloads_dir() / f"edit_p{pid}.tmp.mp4").unlink(missing_ok=True)
+        except OSError:
+            pass
         with st.conn() as c:
             st.add_task(c, project_id=pid, step="edit", status="failed", message=str(exc)[:300])
         return _err(f"剪辑成片失败：{exc}")
+    old_edit = row.get("edit_file") or ""
+    old_srt = row.get("subtitle_file") or ""
     with st.conn() as c:
         c.execute(
             "UPDATE ext_talk_studio_projects SET edit_file = ?, subtitle_file = ?, subtitle_json = ?, edit_style = ?, updated_at = ? WHERE id = ?",
@@ -1277,10 +1367,14 @@ def apply_edit(id: Any = None, **_kw: Any) -> dict[str, Any]:
         _register_output(
             c, pid, kind="edit", label="字幕标题版", file_name=fname, source="ffmpeg",
             duration=dur, width=w, height=h,
-            meta={"subs": len(subs)}, set_final=True,
+            meta={"subs": len(subs)}, set_final=True, overwrite=True,
         )
         row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
         full = _project_full(c, row or {})
+    if re.fullmatch(rf"edit_p{pid}_\d+\.mp4", str(old_edit or "")):
+        _drop_old_download(old_edit, fname)  # 只清旧版时间戳命名的同族文件（别误删自动剪辑版）
+    if re.fullmatch(rf"subs_p{pid}_\d+\.srt", str(old_srt or "")):
+        _drop_old_download(old_srt, srt_name)
     return _ok(f"剪辑成片已生成（{len(subs)} 条字幕）", {"project": full, "edit_file": fname, "style": style})
 
 
@@ -1306,10 +1400,14 @@ def export_to_jianying(id: Any = None, **_kw: Any) -> dict[str, Any]:
     video_path = downloads / src_video
     if not video_path.is_file():
         return _err(f"成片文件丢失：{src_video}")
-    bundle_name = f"jianying_p{pid}_{int(time.time())}"
+    # 固定目录名：重复导出直接覆盖上一次的导入包
+    bundle_name = f"jianying_p{pid}"
     bundle = downloads / bundle_name
-    bundle.mkdir(parents=True, exist_ok=True)
     import shutil as _sh
+
+    if bundle.exists():
+        _sh.rmtree(bundle, ignore_errors=True)
+    bundle.mkdir(parents=True, exist_ok=True)
 
     _sh.copyfile(video_path, bundle / "01_视频.mp4")
     files = {"video": str(bundle / "01_视频.mp4")}
@@ -1367,9 +1465,38 @@ def _subs_estimate(text: str, total: float) -> list[dict[str, Any]]:
         acc += d
     return out
 
+_LOCAL_OOM_RETRIES = 2          # 单段显存不足时最多自动降档重试次数
+_LOCAL_VRAM_PREFLIGHT = 0.55    # 可用显存低于总显存 55% 时，先请 ComfyUI 卸载模型、清缓存
+
+
+def _local_submit_chunk(ch: dict[str, Any], url: str) -> str:
+    """按 chunk 里存下来的素材/提示词/显存预算组一张 API 图提交给 ComfyUI，返回 prompt_id。"""
+    api = dh.build_api(
+        image_name=str(ch.get("image") or ""),
+        audio_name=str(ch.get("audio") or ""),
+        dur=float(ch.get("dur") or 0),
+        prompt=str(ch.get("prompt") or ""),
+        seed=int(ch.get("seed") or 0),
+        prefix=str(ch.get("prefix") or "tsdh"),
+        vram_budget=str(ch.get("budget") or "auto"),
+    )
+    return dh.submit(api, url)
+
+
+def _local_pct(chunks: list[dict[str, Any]]) -> int:
+    done = sum(1 for ch in chunks if ch.get("state") == "done")
+    return int(min(95, max(5, done * 100 / max(1, len(chunks)))))
+
+
 def _gen_video_local(pid: int, row: dict[str, Any], av: dict[str, Any], image_path: Path, audio_path: Path,
                      settings: dict[str, Any], duration: Any = "") -> dict[str, Any]:
-    """本地 ComfyUI（MiniMax H3 Tela R2V）数字人：按停顿分片 → 逐段提交 → video_status 里轮询下载拼接。"""
+    """本地 ComfyUI（MiniMax H3 Tela R2V）数字人：按停顿分片 → 串行提交（一次只排一段）→ video_status 里轮询下载拼接。
+
+    显存策略（对齐「人手动在 ComfyUI 里跑工作流」的做法）：
+    - 显存预算默认 auto（Tela 自适应显卡），设置里可指定 24gb / 16gb / 12gb / 8gb；
+    - 一次只往队列里排一段：上一段跑完 → /free 卸载模型清显存 → 再排下一段（等价于人工工作流末尾的 PurgeVRAM）；
+    - 某段爆显存（OOM）时自动降一档预算重试，最多 2 次；段间还会先看 ComfyUI 队列是否忙、显存是否够。
+    """
     url = str(settings.get("comfyui_url") or "").strip()
     alive = dh.comfy_alive(url)
     if not alive.get("ok"):
@@ -1378,17 +1505,31 @@ def _gen_video_local(pid: int, row: dict[str, Any], av: dict[str, Any], image_pa
     if total <= 0:
         return _err("配音时长读不到，无法规划分片")
     cap = _float(duration, 0.0) if str(duration if duration is not None else "").strip() != "" else 0.0
+    # 工作目录固定文件名：每次重新生成前清掉上一轮的中间产物（切片/裁切图），不再越积越多
     work = st.downloads_dir() / "_dh" / f"p{pid}"
+    shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
+    _chunks_dir = st.downloads_dir() / "_chunks" / f"p{pid}"
+    shutil.rmtree(_chunks_dir, ignore_errors=True)
     ts = int(time.time())
     src_audio = audio_path
     if cap > 0 and cap < total - 0.05:
-        src_audio = dh.cut_audio(audio_path, 0.0, cap, work / f"seg_src_{ts}.wav")
+        src_audio = dh.cut_audio(audio_path, 0.0, cap, work / "seg_src.wav")
         total = cap
+
+    # 显存预检：ComfyUI 已经被别的任务占着显存时，先请求它卸载模型、清缓存（手跑前先按一次「清理」）
+    try:
+        vt = float(alive.get("vram_total_gb") or 0)
+        vf = float(alive.get("vram_free_gb") or 0)
+        if vt > 0 and vf < vt * _LOCAL_VRAM_PREFLIGHT:
+            dh.comfy_free(url)
+            time.sleep(1.5)
+    except Exception:  # noqa: BLE001
+        pass
 
     # 1) 人物照裁 9:16 并上传
     crop_x = _float(settings.get("local_dh_crop_x"), 0.5) or 0.5
-    av_dst = work / f"avatar_9x16_{ts}.jpg"
+    av_dst = work / "avatar_9x16.jpg"
     try:
         dh.crop_avatar(image_path, av_dst, crop_x=crop_x)
     except Exception as exc:  # noqa: BLE001
@@ -1411,57 +1552,75 @@ def _gen_video_local(pid: int, row: dict[str, Any], av: dict[str, Any], image_pa
         except Exception:  # noqa: BLE001
             subs = _subs_estimate(text, total)
 
-    # 3) 按停顿分片（每段 <= ~11s；H3 一段约 13 分钟）
+    # 3) 按停顿分片（每段 <= ~11s；H3 一段约 10~15 分钟）
     chunk = max(6.0, min(_float(settings.get("local_dh_chunk_sec"), 10.0) or 10.0, 11.0))
     if total <= chunk + 0.5:
         segments = [(0.0, round(total, 2))]
     else:
         segments = sv.plan_chunks(src_audio, chunk_sec=chunk, min_dur=max(5.0, chunk - 4.0), max_dur=chunk + 1.0)
     seed0 = _int(settings.get("local_dh_seed"), 0)
-    vram = str(settings.get("local_dh_vram") or "16gb").strip()
+    vram = str(settings.get("local_dh_vram") or "auto").strip().lower()
+    if vram not in ("auto", "6gb", "8gb", "12gb", "16gb", "24gb", "32gb"):
+        vram = "auto"
 
+    # 4) 备好每段素材（切 wav / 上传 / 拼六段式提示词）——先不提交，由 video_status 一段一段派发
     chunks: list[dict[str, Any]] = []
     err_msg = ""
     for idx, (off, sdur) in enumerate(segments):
         try:
-            wav = dh.cut_audio(src_audio, off, sdur, work / f"seg{idx:02d}_{ts}.wav")
+            wav = dh.cut_audio(src_audio, off, sdur, work / f"seg{idx:02d}.wav")
             wav_name = dh.upload_file(wav, wav.name, url)
             lines = dh.chunk_lines(subs, off, sdur)
             prompt = dh.build_prompt(lines, sdur)
-            api = dh.build_api(image_name=img_name, audio_name=wav_name, dur=sdur, prompt=prompt,
-                               seed=(seed0 + idx) if seed0 > 0 else (ts + idx * 17),
-                               prefix=f"tsdh_p{pid}_{ts}_{idx:02d}", vram_budget=vram)
-            tid = dh.submit(api, url)
         except Exception as exc:  # noqa: BLE001
             err_msg = str(exc)
             break
-        chunks.append({"task_id": tid, "offset": off, "dur": sdur, "engine": "local", "lines": len(lines)})
-        time.sleep(0.3)
+        chunks.append({
+            "seq": idx, "offset": off, "dur": sdur, "engine": "local", "lines": len(lines),
+            "image": img_name, "audio": wav_name, "prompt": prompt,
+            "seed": (seed0 + idx) if seed0 > 0 else (ts + idx * 17),
+            "prefix": f"tsdh_p{pid}_{idx:02d}",
+            "task_id": "", "state": "pending", "attempt": 0, "budget": vram, "error": "",
+        })
     if err_msg or not chunks:
         with st.conn() as c:
             st.add_task(c, project_id=pid, step="video", status="failed",
-                        message=("提交本地 ComfyUI 数字人失败：" + err_msg)[:300])
-        return _err("提交本地 ComfyUI 数字人任务失败：" + err_msg)
+                        message=("准备本地 ComfyUI 数字人分片失败：" + err_msg)[:300])
+        return _err("准备本地 ComfyUI 数字人分片失败：" + err_msg)
 
-    meta = {"provider": "local_comfyui", "url": url or dh.COMFY_URL, "task_id": chunks[0]["task_id"],
-            "duration": total, "aspect": dh.ASPECT, "avatar_id": av.get("id"), "chunks": chunks}
+    # 5) 只提交第 1 段；后面的段等前一段跑完并 /free 释放显存后，由 video_status 依次提交
+    try:
+        tid = _local_submit_chunk(chunks[0], url)
+    except Exception as exc:  # noqa: BLE001
+        with st.conn() as c:
+            st.add_task(c, project_id=pid, step="video", status="failed",
+                        message=("提交本地 ComfyUI 数字人失败：" + str(exc))[:300])
+        return _err("提交本地 ComfyUI 数字人任务失败：" + str(exc))
+    chunks[0]["task_id"] = tid
+    chunks[0]["state"] = "queued"
+
+    meta = {"provider": "local_comfyui", "url": url or dh.COMFY_URL, "task_id": tid,
+            "duration": total, "aspect": dh.ASPECT, "avatar_id": av.get("id"),
+            "segments": len(chunks), "budget": vram}
     with st.conn() as c:
         c.execute(
             "UPDATE ext_talk_studio_projects SET avatar_id = ?, video_status = 'running', video_task_id = ?, video_chunks = ?, "
             "video_file = '', edit_file = '', updated_at = ? WHERE id = ?",
-            (av["id"], chunks[0]["task_id"], st.dumps(chunks), st.now(), pid),
+            (av["id"], tid, st.dumps(chunks), st.now(), pid),
         )
         st.add_task(
             c, project_id=pid, step="video", status="running",
-            message=f"已提交本地 ComfyUI 数字人任务（{round(total, 1)} 秒，{len(chunks)} 段，每段约 13 分钟）",
-            external_id=chunks[0]["task_id"], result_json=st.dumps(meta),
+            message=f"已提交本地 ComfyUI 数字人任务（{round(total, 1)} 秒，{len(chunks)} 段串行，第 1 段渲染中，显存预算 {vram}）"[:300],
+            external_id=tid, result_json=st.dumps(meta),
         )
         row2 = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
         tasks = st.rows(c, "SELECT * FROM ext_talk_studio_tasks WHERE project_id = ? AND step = 'video' ORDER BY id DESC LIMIT 1", (pid,))
     eta = len(chunks) * 13
+    _ensure_local_watchdog(pid)  # 后台接着把第 2..N 段一段段提交，页面关了也不至于卡在「第 1 段跑完就停」
     return _ok(
-        f"已提交本地 ComfyUI 数字人任务（{round(total, 1)} 秒，{len(chunks)} 段串行，预计约 {eta} 分钟，0 费用）",
-        {"project": _project_view(row2 or {}), "task_id": chunks[0]["task_id"], "chunks": len(chunks),
+        f"已提交本地 ComfyUI 数字人任务（{round(total, 1)} 秒，{len(chunks)} 段串行，预计约 {eta} 分钟，0 费用）。"
+        f"每段跑完会自动释放显存再提交下一段，爆显存会自动降档重试",
+        {"project": _project_view(row2 or {}), "task_id": tid, "chunks": len(chunks),
          "engine": "local_comfyui", "task": tasks[0] if tasks else None},
     )
 
@@ -1478,7 +1637,8 @@ _VIDEO_PROMPT_SYSTEM = """你是数字人口播视频的镜头提示词专家。
 4. 必含：景别与构图（如近景 / 中景、半身照）、人物朝向（正对镜头）、口型与音频同步、表情与眼神自然、镜头是否固定。
 5. 可按口播主题与标题微调语气和表情（干货科普→自然沉稳、生活分享→亲切松弛、带货种草→有感染力、情感故事→温柔克制），补 1 句与主题相称的表情/状态描述；
    但不得编造项目信息里没有的事实（人物身份、服装、具体地点等只能写已经给出的）。
-6. 不要写字幕、BGM、转场、镜头切换、台词，也不要写模型参数。"""
+6. 不要写字幕、BGM、转场、镜头切换、台词，也不要写模型参数。
+7. 若用户给了「补充要求」（例如想加手势、想要某种情绪、想调背景），在不违反上面硬性要求（图片编号必须写对、不得编造项目里没有的事实）的前提下逐条落实进提示词正文；如果补充要求跟硬性要求冲突，以硬性要求为准。"""
 
 _VIDEO_PROMPT_FALLBACK = (
     "近景人物，半身照。主角是图片1的人物，背景保持图片2的场景。"
@@ -1511,13 +1671,18 @@ def _video_prompt_brief(row: dict[str, Any], av: dict[str, Any], settings: dict[
     return "\n".join(parts)
 
 
-def _generate_video_prompt(row: dict[str, Any], av: dict[str, Any], settings: dict[str, Any], scene_file: str = "") -> str:
-    """用内置 LLM（DeepSeek）按项目信息生成镜头提示词；LLM 不可用/失败时退回兜底句。"""
+def _generate_video_prompt(row: dict[str, Any], av: dict[str, Any], settings: dict[str, Any], scene_file: str = "",
+                            extra: str = "") -> str:
+    """用内置 LLM（DeepSeek）按项目信息生成镜头提示词；extra = 用户补充要求；LLM 不可用/失败时退回兜底句。"""
+    extra_txt = str(extra or "").strip()[:600]
+    user_msg = "项目信息：\n" + _video_prompt_brief(row, av, settings, scene_file)
+    if extra_txt:
+        user_msg += "\n\n用户补充要求（必须逐条落实到提示词正文里）：\n" + extra_txt
     try:
         text = sv.deepseek_chat(
             [
                 {"role": "system", "content": _VIDEO_PROMPT_SYSTEM},
-                {"role": "user", "content": "项目信息：\n" + _video_prompt_brief(row, av, settings, scene_file)},
+                {"role": "user", "content": user_msg},
             ],
             temperature=0.6,
             timeout=60,
@@ -1530,8 +1695,8 @@ def _generate_video_prompt(row: dict[str, Any], av: dict[str, Any], settings: di
     return text[:600]
 
 
-def gen_video_prompt(id: Any = None, **_kw: Any) -> dict[str, Any]:
-    """按项目信息（标题、文案、形象、场景图、画面比例）用 LLM 生成镜头提示词，只返回不提交视频。"""
+def gen_video_prompt(id: Any = None, extra: Any = "", **_kw: Any) -> dict[str, Any]:
+    """按项目信息（标题、文案、形象、场景图、画面比例 + 用户补充要求 extra）用 LLM 生成镜头提示词，只返回不提交视频。"""
     pid = _int(id)
     if not pid:
         return _err("缺少项目 id")
@@ -1549,12 +1714,14 @@ def gen_video_prompt(id: Any = None, **_kw: Any) -> dict[str, Any]:
     scene_file = str(settings.get("scene_file") or "").strip()
     if scene_file and not (st.uploads_dir() / scene_file).is_file():
         scene_file = ""
-    prompt = _generate_video_prompt(row, av, settings, scene_file)
-    return _ok("镜头提示词已生成", {"prompt": prompt, "project_id": pid})
+    # 补充要求：显式 extra > 项目里保存的 video_prompt_extra（用户上次填的要求）
+    extra_txt = str(extra or "").strip() or str(row.get("video_prompt_extra") or "").strip()
+    prompt = _generate_video_prompt(row, av, settings, scene_file, extra_txt)
+    return _ok("镜头提示词已生成", {"prompt": prompt, "project_id": pid, "extra": extra_txt})
 
 
 def gen_video(id: Any = None, prompt: Any = "", duration: Any = "", aspect: Any = "", megapixels: Any = "",
-              engine: Any = "", **_kw: Any) -> dict[str, Any]:
+              engine: Any = "", prompt_extra: Any = "", **_kw: Any) -> dict[str, Any]:
     """提交数字人视频任务（人物图 + 音频 -> 口播视频）。
 
     engine = runninghub（默认，付费云应用）| local_comfyui（本机 ComfyUI MiniMax H3 Tela R2V，0 费用，
@@ -1613,9 +1780,12 @@ def gen_video(id: Any = None, prompt: Any = "", duration: Any = "", aspect: Any 
             scene_path = cand
         else:
             scene_file = ""
-    # 提示词留空（且形象没自带 prompt）→ 用内置 LLM 按项目信息动态生成
+    # 提示词留空（且形象没自带 prompt）→ 用内置 LLM 按项目信息动态生成（带上用户补充要求）
     if not prompt_text:
-        prompt_text = _generate_video_prompt(row, av, settings, scene_file if scene_file else "")
+        prompt_text = _generate_video_prompt(
+            row, av, settings, scene_file if scene_file else "",
+            str(prompt_extra or "").strip() or str(row.get("video_prompt_extra") or "").strip(),
+        )
 
     overrides = {
         "306": {"image": "@file:" + str(image_path)},   # 人物图1
@@ -1710,6 +1880,209 @@ def _video_task_id(raw: str) -> str:
     return raw
 
 
+def _video_finish(pid: int, row: dict[str, Any], chunks: list[dict[str, Any]], files: list[Path],
+                  engine: str, task_id: str) -> dict[str, Any]:
+    """全部分段就绪 → 拼接成片（每段裁到精确时长 + 用原始连续配音做音轨，保证不漂移、停顿不丢）。"""
+    fname = f"video_p{pid}_{int(time.time())}.mp4"
+    out_path = st.downloads_dir() / fname
+    audio_name = (row.get("audio_file") or "").strip()
+    audio_path = st.downloads_dir() / audio_name if audio_name else None
+    durs = [float(ch.get("dur") or 0) for ch in chunks]
+    try:
+        if audio_path and audio_path.is_file() and all(d > 0 for d in durs):
+            sv.assemble_chunks(files, durs, audio_path, out_path)
+        else:
+            sv.concat_videos(files, out_path)
+    except Exception as exc:  # noqa: BLE001
+        with st.conn() as c:
+            c.execute("UPDATE ext_talk_studio_projects SET video_status = 'failed', updated_at = ? WHERE id = ?", (st.now(), pid))
+            st.add_task(c, project_id=pid, step="video", status="failed", message=("分段拼接失败：" + str(exc))[:300])
+        return _err(f"分段拼接失败：{exc}")
+    size_mb = round(out_path.stat().st_size / 1024 / 1024, 2)
+    with st.conn() as c:
+        c.execute(
+            "UPDATE ext_talk_studio_projects SET video_file = ?, edit_file = '', video_status = 'done', status = 'video', "
+            "video_chunks = '', updated_at = ? WHERE id = ?",
+            (fname, st.now(), pid),
+        )
+        _vm = _probe_video(out_path)
+        _register_output(c, pid, kind="avatar", label=("数字人原片（本地 ComfyUI）" if engine == "local" else "数字人原片"),
+                         file_name=fname, source=("local_comfyui" if engine == "local" else "runninghub"),
+                         duration=_vm["duration"], width=_vm["width"], height=_vm["height"],
+                         meta={"task_id": task_id, "chunks": len(chunks), "engine": engine}, set_final=True)
+        c.execute(
+            "UPDATE ext_talk_studio_tasks SET status = 'success', message = ?, finished_at = ? "
+            "WHERE project_id = ? AND step = 'video' AND id = (SELECT MAX(id) FROM ext_talk_studio_tasks WHERE project_id = ? AND step = 'video')",
+            (f"成片已生成（{len(chunks)} 段拼接，{size_mb} MB）"[:300], st.now(), pid, pid),
+        )
+        row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+        full = _project_full(c, row or {})
+    return _ok("成片已生成", {"state": "done", "pct": 100, "project": full})
+
+
+_LOCAL_LOCK = threading.Lock()   # 串行推进本地任务（UI 轮询 / 后台看门狗 / Agent 同时调 video_status 也只会提交一段）
+_LOCAL_WATCHDOGS: dict[int, Any] = {}
+_LOCAL_WATCH_SEC = 20            # 后台看门狗轮询间隔（秒）
+_LOCAL_WATCH_MAX_SEC = 10 * 3600
+
+
+def _local_watchdog_loop(pid: int) -> None:
+    """本地引擎后台推进：页面关了 / 没人调 video_status 时，也把下一段接着提交，直到完成或失败。"""
+    deadline = time.time() + _LOCAL_WATCH_MAX_SEC
+    while time.time() < deadline:
+        time.sleep(_LOCAL_WATCH_SEC)
+        try:
+            out = video_status(id=pid)
+        except Exception:  # noqa: BLE001
+            continue
+        if ((out.get("data") or {}).get("state") or "") != "running":
+            return
+
+
+def _ensure_local_watchdog(pid: int) -> None:
+    """保证某个项目有一个活着的本地任务看门狗线程（幂等）。"""
+    old = _LOCAL_WATCHDOGS.get(pid)
+    if old is not None and old.is_alive():
+        return
+    th = threading.Thread(target=_local_watchdog_loop, args=(pid,), daemon=True, name=f"talk_studio_local_{pid}")
+    _LOCAL_WATCHDOGS[pid] = th
+    th.start()
+
+
+def _video_status_local(pid: int, row: dict[str, Any], chunks: list[dict[str, Any]]) -> dict[str, Any]:
+    with _LOCAL_LOCK:
+        return _video_status_local_impl(pid, row, chunks)
+
+
+def _video_status_local_impl(pid: int, row: dict[str, Any], chunks: list[dict[str, Any]]) -> dict[str, Any]:
+    """本地 ComfyUI 进度推进：串行派发（一次只排一段）+ 段间 /free 释放显存 + 显存不足自动降档重试。
+
+    和「人手动在 ComfyUI 里跑」一样：跑完一段 → 清显存 → 再跑下一段；ComfyUI 队列里有别人的活就先等；
+    可用显存偏低先让 ComfyUI 卸载模型、清缓存，再提交。
+    """
+    settings = st.get_settings()
+    comfy_url = str(settings.get("comfyui_url") or "").strip()
+    chunk_dir = st.downloads_dir() / "_chunks" / f"p{pid}"
+    chunk_dir.mkdir(parents=True, exist_ok=True)
+
+    changed = False
+    failed_msg = ""
+    note = ""
+
+    idx = 0
+    while idx < len(chunks):
+        ch = chunks[idx]
+        tid = str(ch.get("task_id") or "")
+        f = chunk_dir / f"{idx:02d}_{tid}.mp4" if tid else None
+        if f is not None and f.is_file() and f.stat().st_size > 1024:
+            if ch.get("state") != "done":
+                ch["state"] = "done"
+                changed = True
+            idx += 1
+            continue
+        if not tid:
+            # —— 这一段还没提交：先看 ComfyUI 队列 / 显存，再提交 ——
+            alive = dh.comfy_alive(comfy_url)
+            if not alive.get("ok"):
+                return _ok("本地 ComfyUI 暂时连不上（可能正在重启），稍后会自动重试…",
+                           {"state": "running", "pct": _local_pct(chunks), "project": _project_view(row)})
+            if alive.get("queue_running") or alive.get("queue_pending"):
+                return _ok(
+                    "ComfyUI 队列正忙（运行 %s / 等待 %s），等它跑完再提交第 %d 段…" % (
+                        alive.get("queue_running", 0), alive.get("queue_pending", 0), idx + 1),
+                    {"state": "running", "pct": _local_pct(chunks), "project": _project_view(row)})
+            try:
+                vt = float(alive.get("vram_total_gb") or 0)
+                vf = float(alive.get("vram_free_gb") or 0)
+                if vt > 0 and vf < vt * _LOCAL_VRAM_PREFLIGHT:
+                    dh.comfy_free(comfy_url)
+                    time.sleep(1.5)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                tid = _local_submit_chunk(ch, comfy_url)
+            except Exception as exc:  # noqa: BLE001
+                failed_msg = f"第 {idx + 1} 段提交失败：{exc}"
+                break
+            ch["task_id"] = tid
+            ch["state"] = "queued"
+            changed = True
+            with st.conn() as c:
+                c.execute("UPDATE ext_talk_studio_projects SET video_task_id = ?, video_chunks = ?, updated_at = ? WHERE id = ?",
+                          (tid, st.dumps(chunks), st.now(), pid))
+                c.execute(
+                    "UPDATE ext_talk_studio_tasks SET message = ? WHERE project_id = ? AND step = 'video' AND id = "
+                    "(SELECT MAX(id) FROM ext_talk_studio_tasks WHERE project_id = ? AND step = 'video')",
+                    (f"本地 ComfyUI 渲染中：第 {idx + 1}/{len(chunks)} 段（显存预算 {ch.get('budget') or 'auto'}）"[:300], pid, pid),
+                )
+            _ensure_local_watchdog(pid)
+            break
+
+        js = dh.job_state(tid, comfy_url)
+        stt = js.get("state")
+        if stt == "done":
+            f = chunk_dir / f"{idx:02d}_{tid}.mp4"
+            if not (f.is_file() and f.stat().st_size > 1024):
+                try:
+                    dh.download(js["file"], f, comfy_url)
+                except Exception as exc:  # noqa: BLE001
+                    return _ok(f"第 {idx + 1} 段下载失败（将重试）：{exc}",
+                               {"state": "running", "pct": _local_pct(chunks), "project": _project_view(row)})
+            ch["state"] = "done"
+            ch["error"] = ""
+            changed = True
+            dh.comfy_free(comfy_url)  # 段间清显存：等价于人工工作流末尾的 PurgeVRAM V2
+            idx += 1
+            continue
+        if stt == "error":
+            err = str(js.get("error") or "本地 ComfyUI 任务失败")
+            if dh.is_oom_error(err) and int(ch.get("attempt") or 0) < _LOCAL_OOM_RETRIES:
+                nxt = dh.next_budget(str(ch.get("budget") or "auto"))
+                if nxt:
+                    ch["attempt"] = int(ch.get("attempt") or 0) + 1
+                    ch["budget"] = nxt
+                    ch["task_id"] = ""
+                    ch["state"] = "pending"
+                    ch["error"] = err[:200]
+                    changed = True
+                    note = f"第 {idx + 1} 段显存不足，已自动降到 {nxt} 显存预算重试（第 {ch['attempt']} 次）"
+                    dh.comfy_free(comfy_url)
+                    continue
+            failed_msg = f"第 {idx + 1} 段：{err}"
+            break
+        break  # running
+
+    if failed_msg:
+        with st.conn() as c:
+            c.execute("UPDATE ext_talk_studio_projects SET video_status = 'failed', video_chunks = '', updated_at = ? WHERE id = ?", (st.now(), pid))
+            c.execute(
+                "UPDATE ext_talk_studio_tasks SET status = 'failed', message = ?, finished_at = ? "
+                "WHERE project_id = ? AND step = 'video' AND id = (SELECT MAX(id) FROM ext_talk_studio_tasks WHERE project_id = ? AND step = 'video')",
+                (("视频生成失败：" + failed_msg)[:300], st.now(), pid, pid),
+            )
+            row2 = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+        hint = ""
+        if dh.is_oom_error(failed_msg):
+            hint = "（显存不足：把「本地分片秒数」调小、关掉其它占显存的程序，或在设置里把显存预算降到 12gb / 8gb 后重试）"
+        return _err(f"视频生成失败：{failed_msg}{hint}", "task_failed")
+
+    if changed:
+        with st.conn() as c:
+            c.execute("UPDATE ext_talk_studio_projects SET video_chunks = ?, updated_at = ? WHERE id = ?",
+                      (st.dumps(chunks), st.now(), pid))
+
+    done = sum(1 for ch in chunks if ch.get("state") == "done")
+    if done < len(chunks):
+        with st.conn() as c:
+            row2 = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+        msg = note or f"视频生成中（本地 ComfyUI {done}/{len(chunks)} 段完成）…"
+        return _ok(msg, {"state": "running", "pct": _local_pct(chunks), "done": done, "total": len(chunks),
+                         "project": _project_view(row2 or row)})
+
+    files = [chunk_dir / f"{i:02d}_{ch.get('task_id')}.mp4" for i, ch in enumerate(chunks)]
+    return _video_finish(pid, row, chunks, files, "local", str(chunks[0].get("task_id") or ""))
+
+
 def video_status(id: Any = None, **_kw: Any) -> dict[str, Any]:
     pid = _int(id)
     if not pid:
@@ -1732,7 +2105,8 @@ def video_status(id: Any = None, **_kw: Any) -> dict[str, Any]:
         return _ok("视频已生成", {"state": "done", "pct": 100, "project": _project_view(row)})
 
     engine = "local" if any(str(ch.get("engine") or "") == "local" for ch in chunks) else "runninghub"
-    comfy_url = str(st.get_settings().get("comfyui_url") or "").strip() if engine == "local" else ""
+    if engine == "local":
+        return _video_status_local(pid, row, chunks)
 
     chunk_dir = st.downloads_dir() / "_chunks" / f"p{pid}"
     chunk_dir.mkdir(parents=True, exist_ok=True)
@@ -1747,21 +2121,6 @@ def video_status(id: Any = None, **_kw: Any) -> dict[str, Any]:
         if f.is_file() and f.stat().st_size > 1024:
             files.append(f)
             done += 1
-            continue
-        if engine == "local":
-            js = dh.job_state(tid, comfy_url)
-            if js.get("state") == "done":
-                try:
-                    dh.download(js["file"], f, comfy_url)
-                except Exception as exc:  # noqa: BLE001
-                    return _ok(f"分段下载失败（将重试）：{exc}", {"state": "running", "pct": 60, "done": done, "total": len(chunks), "project": _project_view(row)})
-                files.append(f)
-                done += 1
-            elif js.get("state") == "error":
-                failed_msg = str(js.get("error") or "本地 ComfyUI 任务失败")[:200]
-                break
-            else:
-                continue
             continue
         try:
             q = sv.rh_query(tid)
@@ -1803,45 +2162,9 @@ def video_status(id: Any = None, **_kw: Any) -> dict[str, Any]:
         pct = int(min(95, max(5, done * 100 / max(1, len(chunks)))))
         with st.conn() as c:
             row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
-        lbl = "本地 ComfyUI" if engine == "local" else "RunningHub"
-        return _ok(f"视频生成中（{lbl} {done}/{len(chunks)} 段完成）…", {"state": "running", "pct": pct, "done": done, "total": len(chunks), "project": _project_view(row or {})})
+        return _ok(f"视频生成中（RunningHub {done}/{len(chunks)} 段完成）…", {"state": "running", "pct": pct, "done": done, "total": len(chunks), "project": _project_view(row or {})})
 
-    # 全部分段就绪 → 拼接成片（每段裁到精确时长 + 用原始连续配音做音轨，保证不漂移、停顿不丢）
-    fname = f"video_p{pid}_{int(time.time())}.mp4"
-    out_path = st.downloads_dir() / fname
-    audio_name = (row.get("audio_file") or "").strip()
-    audio_path = st.downloads_dir() / audio_name if audio_name else None
-    durs = [float(ch.get("dur") or 0) for ch in chunks]
-    try:
-        if audio_path and audio_path.is_file() and all(d > 0 for d in durs):
-            sv.assemble_chunks(files, durs, audio_path, out_path)
-        else:
-            sv.concat_videos(files, out_path)
-    except Exception as exc:  # noqa: BLE001
-        with st.conn() as c:
-            c.execute("UPDATE ext_talk_studio_projects SET video_status = 'failed', updated_at = ? WHERE id = ?", (st.now(), pid))
-            st.add_task(c, project_id=pid, step="video", status="failed", message=("分段拼接失败：" + str(exc))[:300])
-        return _err(f"分段拼接失败：{exc}")
-    size_mb = round(out_path.stat().st_size / 1024 / 1024, 2)
-    with st.conn() as c:
-        c.execute(
-            "UPDATE ext_talk_studio_projects SET video_file = ?, edit_file = '', video_status = 'done', status = 'video', "
-            "video_chunks = '', updated_at = ? WHERE id = ?",
-            (fname, st.now(), pid),
-        )
-        _vm = _probe_video(out_path)
-        _register_output(c, pid, kind="avatar", label=("数字人原片（本地 ComfyUI）" if engine == "local" else "数字人原片"),
-                         file_name=fname, source=("local_comfyui" if engine == "local" else "runninghub"),
-                         duration=_vm["duration"], width=_vm["width"], height=_vm["height"],
-                         meta={"task_id": task_id, "chunks": len(chunks), "engine": engine}, set_final=True)
-        c.execute(
-            "UPDATE ext_talk_studio_tasks SET status = 'success', message = ?, finished_at = ? "
-            "WHERE project_id = ? AND step = 'video' AND id = (SELECT MAX(id) FROM ext_talk_studio_tasks WHERE project_id = ? AND step = 'video')",
-            (f"成片已生成（{len(chunks)} 段拼接，{size_mb} MB）"[:300], st.now(), pid, pid),
-        )
-        row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
-        full = _project_full(c, row or {})
-    return _ok("成片已生成", {"state": "done", "pct": 100, "project": full})
+    return _video_finish(pid, row, chunks, files, "runninghub", task_id)
 
 # ------------------------------------------------------------------ 音色
 
@@ -1862,6 +2185,9 @@ def enroll_voice(name: Any = "", audio_file: Any = "", ref_text: Any = "", model
     settings = st.get_settings()
     model = str(model or "").strip() or settings.get("tts_model") or "cosyvoice-v3.5-plus"
     nice = str(name or "").strip() or path.stem
+    with st.conn() as c:
+        # 同名音色视为「重新创建」→ 覆盖原来那条记录（不再堆出同名重复音色）
+        ex = st.one(c, "SELECT * FROM ext_talk_studio_voices WHERE name = ? ORDER BY id LIMIT 1", (nice,))
     try:
         if sv.is_qwen_tts(model):
             voice_id = sv.enroll_voice_qwen(path, model=model)
@@ -1870,6 +2196,19 @@ def enroll_voice(name: Any = "", audio_file: Any = "", ref_text: Any = "", model
     except Exception as exc:  # noqa: BLE001
         return _err(f"声音复刻失败：{exc}")
     with st.conn() as c:
+        if ex:
+            vid = int(ex["id"])
+            old_vid = str(ex.get("voice_id") or "")
+            c.execute(
+                "UPDATE ext_talk_studio_voices SET voice_id = ?, model = ?, ref_audio = ?, ref_text = ?, status = 'ready', "
+                "created_at = ? WHERE id = ?",
+                (voice_id, model, fname, str(ref_text or ""), st.now(), vid),
+            )
+            if old_vid and old_vid != voice_id:
+                # 复刻出的 voice_id 换了：原来引用旧 id 的项目改指新 id，避免配音时找不到音色回落到默认音色
+                c.execute("UPDATE ext_talk_studio_projects SET voice_id = ? WHERE voice_id = ?", (voice_id, old_vid))
+            row = st.one(c, "SELECT * FROM ext_talk_studio_voices WHERE id = ?", (vid,))
+            return _ok(f"音色「{nice}」已覆盖更新", {"voice": row, "voice_id": voice_id, "overwritten": True})
         has_default = st.one(c, "SELECT id FROM ext_talk_studio_voices WHERE is_default = 1 LIMIT 1")
         cur = c.execute(
             "INSERT INTO ext_talk_studio_voices(name, voice_id, model, ref_audio, ref_text, status, is_default) "
@@ -1914,7 +2253,7 @@ def voice_preview(id: Any = None, **_kw: Any) -> dict[str, Any]:
     voice_id = str(vrow.get("voice_id") or "").strip()
     if voice_id:
         try:
-            fname = f"voice_ref_{vid}_{int(time.time())}.wav"
+            fname = f"voice_ref_{vid}.wav"
             sv.download_voice_ref(voice_id, up / fname)
             with st.conn() as c:
                 c.execute("UPDATE ext_talk_studio_voices SET ref_audio = ? WHERE id = ?", (fname, vid))
@@ -1926,7 +2265,7 @@ def voice_preview(id: Any = None, **_kw: Any) -> dict[str, Any]:
     settings = st.get_settings()
     model = str(vrow.get("model") or settings.get("tts_model") or "cosyvoice-v3.5-plus").strip()
     try:
-        fname = f"voice_preview_{vid}_{int(time.time())}.wav"
+        fname = f"voice_preview_{vid}.wav"
         outp = up / fname
         dur = sv.synth_tts(model=model, voice_id=voice_id, text=_VOICE_PREVIEW_TEXT, out_path=outp,
                            speech_rate=1.0, instruction="", pause_ms=0)
@@ -1980,12 +2319,25 @@ def add_avatar(name: Any = "", image_file: Any = "", prompt: Any = "", width: An
         return _err("形象图片需为 png/jpg/webp")
     w = _int(width) or 512
     h = _int(height) or 768
+    nice = str(name or "").strip() or path.stem
     with st.conn() as c:
+        # 同名形象视为「重新创建」→ 覆盖原来那条记录（不再堆出同名重复形象）
+        ex = st.one(c, "SELECT * FROM ext_talk_studio_avatars WHERE name = ? ORDER BY id LIMIT 1", (nice,))
+        if ex:
+            aid = int(ex["id"])
+            c.execute(
+                "UPDATE ext_talk_studio_avatars SET image_file = ?, prompt = ?, width = ?, height = ?, created_at = ? WHERE id = ?",
+                (fname, str(prompt or ""), w, h, st.now(), aid),
+            )
+            row = st.one(c, "SELECT * FROM ext_talk_studio_avatars WHERE id = ?", (aid,))
+            if row:
+                row["image_url"] = _media_url("uploads", row.get("image_file") or "")
+            return _ok(f"形象「{nice}」已覆盖更新", {"avatar": row, "overwritten": True})
         has_default = st.one(c, "SELECT id FROM ext_talk_studio_avatars WHERE is_default = 1 LIMIT 1")
         cur = c.execute(
             "INSERT INTO ext_talk_studio_avatars(name, image_file, prompt, width, height, is_default) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (str(name or "").strip() or path.stem, fname, str(prompt or ""), w, h, 0 if has_default else 1),
+            (nice, fname, str(prompt or ""), w, h, 0 if has_default else 1),
         )
         aid = int(cur.lastrowid)
         row = st.one(c, "SELECT * FROM ext_talk_studio_avatars WHERE id = ?", (aid,))
@@ -2145,12 +2497,14 @@ def illustrate(id: Any = None, provider: Any = "", prompts: Any = "", count: Any
     ts = int(time.time())
     made: list[dict[str, Any]] = []
     errors: list[str] = []
+    up = st.uploads_dir()
+    # 固定文件名「配图_p{pid}_01.png…」：重复生成配图直接覆盖同名文件 + 复用同一条素材记录
     for i, p in enumerate(prompt_list):
-        fname = f"配图_auto{pid}_{ts}_{i + 1:02d}.png"
-        out_path = st.uploads_dir() / fname
+        fname = f"配图_p{pid}_{i + 1:02d}.png"
+        out_path = up / fname
         try:
             if prov == "comfyui":
-                ill.moss_t2i(p, out_path, seed=1234 + i * 17, prefix=f"talkstudio/p{pid}_{ts}_{i + 1}")
+                ill.moss_t2i(p, out_path, seed=1234 + i * 17, prefix=f"talkstudio/p{pid}_{i + 1:02d}")
             else:
                 app_id = str(settings.get("rh_t2i_app_id") or "").strip()
                 node = str(settings.get("rh_t2i_prompt_node") or "214").strip()
@@ -2160,13 +2514,34 @@ def illustrate(id: Any = None, provider: Any = "", prompts: Any = "", count: Any
             errors.append(f"第 {i + 1} 张失败：{exc}")
             continue
         with st.conn() as c:
-            cur = c.execute(
-                "INSERT INTO ext_talk_studio_materials(project_id, kind, name, file_name, size, created_at) VALUES (?, 'image', ?, ?, ?, ?)",
-                (pid, f"配图{i + 1:02d}", fname, out_path.stat().st_size, st.now()),
-            )
-            mid = int(cur.lastrowid)
+            ex = st.one(c, "SELECT id FROM ext_talk_studio_materials WHERE project_id = ? AND file_name = ? ORDER BY id LIMIT 1",
+                        (pid, fname))
+            if ex:
+                mid = int(ex["id"])
+                c.execute("UPDATE ext_talk_studio_materials SET kind = 'image', name = ?, size = ?, created_at = ? WHERE id = ?",
+                          (f"配图{i + 1:02d}", out_path.stat().st_size, st.now(), mid))
+            else:
+                cur = c.execute(
+                    "INSERT INTO ext_talk_studio_materials(project_id, kind, name, file_name, size, created_at) VALUES (?, 'image', ?, ?, ?, ?)",
+                    (pid, f"配图{i + 1:02d}", fname, out_path.stat().st_size, st.now()),
+                )
+                mid = int(cur.lastrowid)
         made.append({"material_id": mid, "file_name": fname, "name": f"配图{i + 1:02d}", "prompt": p})
-        # 记录进度任务
+    # 清理：本次张数变少时，多出来的旧配图素材（含旧版「配图_auto…」命名）一并删掉
+    if made:
+        keep = {f"配图_p{pid}_{i + 1:02d}.png" for i in range(len(made))}
+        with st.conn() as c:
+            old_mats = st.rows(
+                c, "SELECT id, file_name FROM ext_talk_studio_materials WHERE project_id = ? AND kind = 'image'", (pid,)
+            )
+            for m in old_mats:
+                fn = str(m.get("file_name") or "")
+                if re.fullmatch(rf"配图_(?:auto)?p?{pid}_\d+(?:_\d+)?\.png", fn) and fn not in keep:
+                    c.execute("DELETE FROM ext_talk_studio_materials WHERE id = ?", (m["id"],))
+                    try:
+                        (up / fn).unlink(missing_ok=True)
+                    except OSError:
+                        pass
     with st.conn() as c:
         st.add_task(c, project_id=pid, step="illustrate",
                     status="success" if made else "failed",
@@ -2187,7 +2562,7 @@ def auto_edit(
     tighten: Any = "",
     fade: Any = "",
     pause_target: Any = "",
-    bgm: Any = "",
+    bgm: Any = None,
     bgm_vol: Any = "",
     fps: Any = "",
     crf: Any = "",
@@ -2202,7 +2577,12 @@ def auto_edit(
     set_final: Any = "1",
     **_kw: Any,
 ) -> dict[str, Any]:
-    """内置时间轴引擎：死气口收紧 + 配图空镜叠化 + 逐句字幕 + 标题 + 收尾大字 + BGM，一键出成片。"""
+    """内置时间轴引擎：死气口收紧 + 配图空镜叠化 + 逐句字幕 + 标题 + 收尾大字 + BGM，一键出成片。
+
+    bgm：None（不传）= 沿用项目里保存的 BGM 选择（bgm_material_id，界面下拉选的 / 上次自动剪辑用的）；
+         "m:<素材id>" / "<素材id>" / 文件名 / 绝对路径 = 用这条音频；
+         "" / "none" / "off" = 明确不加 BGM。
+    """
     pid = _int(id)
     if not pid:
         return _err("缺少项目 id")
@@ -2328,6 +2708,11 @@ def auto_edit(
 
         # 5) BGM：只从「项目素材」的音频里选（bgm 传 "m:<素材id>" / 素材 id / 文件名 / 绝对路径；空或 none = 不加）
         bgm_sel = str(bgm or "").strip()
+        if bgm is None:
+            # 没显式传 bgm → 沿用项目里保存的 BGM 选择（界面下拉选的 / 上次自动剪辑用的）
+            saved_mid = _int(row.get("bgm_material_id")) or 0
+            if saved_mid:
+                bgm_sel = f"m:{saved_mid}"
         bgm_path: Path | None = None
         bgm_mid = 0
         if bgm_sel.lower() not in ("", "none", "off", "0"):
@@ -2356,11 +2741,18 @@ def auto_edit(
         fps_i = _int(fps, 0) or _int(settings.get("auto_edit_fps"), 30) or 30
         crf_i = _int(crf, 0) or _int(settings.get("auto_edit_crf"), 20) or 20
         vol = _float(bgm_vol, _float(settings.get("auto_edit_bgm_vol"), 0.12))
-        fname = f"auto_p{pid}_{int(time.time())}.mp4"
+        # 固定文件名：重复「自动剪辑」直接覆盖上一版（先写临时文件，成功再替换）
+        fname = f"auto_p{pid}.mp4"
         out_path = st.downloads_dir() / fname
-        tl.render_timeline(base_video, planned, ass_path, out_path, width=width, height=height, duration=duration,
+        tmp_out = st.downloads_dir() / f"auto_p{pid}.tmp.mp4"
+        tl.render_timeline(base_video, planned, ass_path, tmp_out, width=width, height=height, duration=duration,
                            fps=fps_i, crf=crf_i, bgm=bgm_path, bgm_vol=vol, workdir=rtd)
+        os.replace(tmp_out, out_path)
     except Exception as exc:  # noqa: BLE001
+        try:
+            (st.downloads_dir() / f"auto_p{pid}.tmp.mp4").unlink(missing_ok=True)
+        except OSError:
+            pass
         with st.conn() as c:
             st.add_task(c, project_id=pid, step="auto_edit", status="failed", message=str(exc)[:300])
         return _err(f"自动剪辑失败：{exc}")
@@ -2385,15 +2777,23 @@ def auto_edit(
              (str(bgm_mid) if bgm_mid else ""), st.now(), pid),
         )
         st.add_task(c, project_id=pid, step="auto_edit", status="success",
-                    message=(f"自动剪辑完成：{duration:.1f}s，{len(planned)} 张配图，收紧 {len(cuts)} 处停顿（{round(time.time() - t0, 1)}s）")[:300],
+                    message=(f"自动剪辑完成：{duration:.1f}s，{len(planned)} 张配图，收紧 {len(cuts)} 处停顿，"
+                             f"{('BGM ' + Path(bgm_path).name + f'（音量 {vol:g}）') if bgm_path else '无 BGM'}（{round(time.time() - t0, 1)}s）")[:300],
                     result_json=st.dumps({"edit_file": fname, "timeline": timeline_plan}))
         _register_output(c, pid, kind="edit", label=str(label or "自动剪辑版"), file_name=fname, source="timeline_engine",
                          duration=duration, width=width, height=height,
                          meta={"subs": len(subs), "shots": len(planned), "cuts": len(cuts), "fps": fps_i, "crf": crf_i},
-                         set_final=_bool_on(set_final, True))
+                         set_final=_bool_on(set_final, True), overwrite=True)
         row2 = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
         full = _project_full(c, row2 or {})
-    return _ok(f"自动剪辑完成（{duration:.1f}s，{len(planned)} 张配图，收紧 {len(cuts)} 处停顿）",
+    old_edit = str(row.get("edit_file") or "")
+    old_srt = str(row.get("subtitle_file") or "")
+    if re.fullmatch(rf"auto_p{pid}_\d+\.mp4", old_edit):
+        _drop_old_download(old_edit, fname)
+    if re.fullmatch(rf"subs_p{pid}_\d+\.srt", old_srt):
+        _drop_old_download(old_srt, srt_name)
+    bgm_note = f"，BGM {Path(bgm_path).name}（音量 {vol:g}）" if bgm_path else "，无 BGM"
+    return _ok(f"自动剪辑完成（{duration:.1f}s，{len(planned)} 张配图，收紧 {len(cuts)} 处停顿{bgm_note}）",
                {"project": full, "edit_file": fname, "timeline": timeline_plan})
 
 
@@ -2428,8 +2828,7 @@ def qa_report(id: Any = None, output_id: Any = "", **_kw: Any) -> dict[str, Any]
         gaps = tl.detect_gaps(x)
         long_gaps = [{"start": a, "end": b, "len": round(b - a, 2)} for a, b in gaps if (b - a) >= 0.45 and a > 0.1 and b < dur - 0.1]
         loud = tl.audio_loudness(path)
-        ts = int(time.time())
-        sheet = f"qa_p{pid}_{ts}.jpg"
+        sheet = f"qa_p{pid}.jpg"  # 固定文件名：重复质检覆盖上一张抽帧拼图
         try:
             tl.contact_sheet(path, st.downloads_dir() / sheet)
         except Exception:  # noqa: BLE001

@@ -77,6 +77,7 @@
                 <select id="project-select"></select>
               </label>
               <button type="button" id="btn-run-to-voice" class="btn btn--primary" title="自动完成：改写文案 → 去 AI 味 → 标题话题 → 配音">一键到配音</button>
+              <button type="button" id="btn-reload-project" class="btn" title="在对话里让 AI 改过这个项目后，点这里重新读取最新内容">↻ 刷新项目</button>
               <button type="button" id="btn-delete-project" class="btn btn--ghost">删除项目</button>
             </div>
 
@@ -128,6 +129,11 @@
                   <span class="status" id="status-rewrite"></span>
                 </div>
                 <label class="check"><input type="checkbox" id="rewrite-markers" checked /> 让文案带语气标记（【笑】【停顿】【轻声】…，配音时会演出来）</label>
+                <div class="row">
+                  <input id="rewrite-extra" type="text" placeholder="补充要求（可选）：如「开头更抓人、少用书面词、控制在 250 字」→ AI 改写 / 去 AI 味会照做" />
+                  <button type="button" id="btn-ask-rewrite" class="btn btn--sm" title="把上下文 + 你写的要求送进对话输入框，让对话里的 AI 直接帮你改文案">问 AI</button>
+                  <span class="status" id="status-ask-rewrite"></span>
+                </div>
                 <p class="hint" id="copy-stats"></p>
               </section>
 
@@ -141,6 +147,11 @@
                   <button type="button" id="btn-save-titles" class="btn">保存</button>
                   <span class="status" id="status-titles"></span>
                 </div>
+                <div class="row">
+                  <input id="titles-extra" type="text" placeholder="补充要求（可选）：如「标题带数字、别用问句、面向 30 岁男性创业者」" />
+                  <button type="button" id="btn-ask-titles" class="btn btn--sm" title="把上下文 + 你写的要求送进对话输入框，让对话里的 AI 直接帮你起标题">问 AI</button>
+                  <span class="status" id="status-ask-titles"></span>
+                </div>
               </section>
 
               <!-- 4 配音 -->
@@ -150,6 +161,10 @@
                   <label class="field field--grow">
                     <span>音色</span>
                     <select id="voice-select"></select>
+                  </label>
+                  <label class="field field--grow" title="同一音色可换同家族的模型型号对比（Flash 快 / Plus 更稳）；换到其它家族要在素材库重新复刻音色">
+                    <span>模型</span>
+                    <select id="tts-model-select"></select>
                   </label>
                   <label class="field field--narrow">
                     <span>语速</span>
@@ -167,7 +182,7 @@
                   </label>
                 </div>
                 <p class="hint" id="tts-stats"></p>
-                <p class="hint">文案里可写语气标记，配音会照做：【笑】【叹气】【停顿】【停顿500】【轻声】…【/轻声】【重音】…【/重音】【快】…【/快】【慢】…【/慢】</p>
+                <p class="hint" id="tts-hint">文案里可写语气标记，配音会照做：【笑】【叹气】【停顿】【停顿500】【轻声】…【/轻声】【重音】…【/重音】【快】…【/快】【慢】…【/慢】</p>
                 <div class="row">
                   <button type="button" id="btn-tts" class="btn btn--primary">生成配音</button>
                   <span class="status" id="status-tts"></span>
@@ -186,10 +201,13 @@
                 </div>
                 <details class="details">
                   <summary>镜头提示词（可选）</summary>
-                  <textarea id="video-prompt" rows="3" placeholder="留空 = 生成视频时由 LLM 按项目信息自动生成；也可以点「AI 生成」先看一眼再改"></textarea>
+                  <textarea id="video-prompt" rows="3" placeholder="留空 = 生成视频时由 LLM 按项目信息自动生成；也可以点「AI 生成镜头提示词」先看一眼再改"></textarea>
+                  <textarea id="video-prompt-extra" rows="2" placeholder="补充要求（可选，用户填写，AI 生成镜头提示词时会照做）：如「多用手势、表情更松弛、背景稍虚化、不要推近镜头」"></textarea>
                   <div class="row">
                     <button type="button" id="btn-gen-prompt" class="btn">AI 生成镜头提示词</button>
+                    <button type="button" id="btn-ask-prompt" class="btn btn--sm" title="把上下文 + 你写的要求送进对话输入框，让对话里的 AI 直接帮你改镜头提示词">问 AI</button>
                     <span class="status" id="status-prompt"></span>
+                    <span class="status" id="status-ask-prompt"></span>
                   </div>
                 </details>
                 <p class="hint" id="video-stats"></p>
@@ -263,18 +281,19 @@
                   <p class="hint">配图落点默认按句子边界自动分配项目素材里的图片；不指定就按图片顺序均匀穿插。生成后成片会登记为「自动剪辑版」并设为最终成品。</p>
                   <div class="row">
                     <label class="field field--grow">
-                      <span>BGM（从项目素材里的音频选；剪映曲库无法同步，需要就上传到项目）</span>
+                      <span>BGM（自动剪辑时混进成片；选「不加 BGM」才静音）</span>
                       <select id="auto-bgm-select">
                         <option value="">不加 BGM</option>
                       </select>
                     </label>
                     <label class="field field--grow">
-                      <span>上传 BGM 到项目（mp3 / wav / m4a）</span>
+                      <span>上传 BGM 到项目（mp3 / wav / m4a；选完文件就自动上传并选为 BGM）</span>
                       <input id="auto-bgm-file" type="file" accept="audio/*" />
                     </label>
-                    <button type="button" id="btn-upload-bgm" class="btn">上传 BGM</button>
+                    <button type="button" id="btn-upload-bgm" class="btn btn--sm" title="选择文件后会自动上传；这里可以手动重传">重传 BGM</button>
                     <span class="status" id="status-bgm"></span>
                   </div>
+                  <p class="hint" id="bgm-hint">「自动剪辑，一键出成片」会用上面选中的 BGM。选好文件 → 自动上传 → 下拉自动选中它 → 再点一键出片。</p>
                   <div class="row">
                     <button type="button" id="btn-auto-edit" class="btn btn--primary">自动剪辑，一键出成片</button>
                     <span class="status" id="status-auto-edit"></span>
@@ -451,6 +470,21 @@
               <label class="field">
                 <span>人物照横向裁切中心（0~1，默认 0.5；脸偏左就调小）</span>
                 <input id="set-local-crop-x" type="number" step="0.02" min="0" max="1" />
+              </label>
+              <label class="field">
+                <span>本地 ComfyUI 显存预算（auto = 跟手动跑工作流一致，自适应显卡；爆显存可降到 12gb / 8gb）</span>
+                <select id="set-local-vram">
+                  <option value="auto">auto（推荐）</option>
+                  <option value="24gb">24gb</option>
+                  <option value="16gb">16gb</option>
+                  <option value="12gb">12gb</option>
+                  <option value="8gb">8gb</option>
+                  <option value="6gb">6gb</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>本地分片秒数（6~11 秒，越小每段越省显存；默认 10）</span>
+                <input id="set-local-chunk" type="number" step="1" min="6" max="11" />
               </label>
               <label class="field">
                 <span>单次生成秒数（0 = 整段音频；10 秒约 5 分钟）</span>

@@ -347,6 +347,22 @@ def is_qwen_tts(model: str) -> bool:
     return str(model or "").strip().lower().startswith("qwen-audio") or str(model or "").strip().lower().startswith("qwen-tts") or str(model or "").strip().lower().startswith("qwen3-tts")
 
 
+def tts_model_family(model: str) -> str:
+    """模型家族（qwen / cosyvoice）：同家族内可换型号复用同一个克隆音色，跨家族必须重新复刻。"""
+    m = str(model or "").strip().lower()
+    if m.startswith("qwen"):
+        return "qwen"
+    if m.startswith("cosyvoice"):
+        return "cosyvoice"
+    return m
+
+
+def tts_models_for(model: str) -> list[tuple[str, str]]:
+    """某音色可选的合成模型：同家族、可复用该克隆音色的型号。"""
+    fam = tts_model_family(model)
+    return [(k, label) for k, label in TTS_MODEL_OPTIONS if tts_model_family(k) == fam]
+
+
 def _bailian_cli_paths() -> tuple[Path, Path]:
     root = Path(__file__).resolve().parents[3]
     node = root / "runtime" / "node" / "node.exe"
@@ -410,48 +426,104 @@ def download_voice_ref(voice_id: str, out_path: Path, timeout: int = 120) -> Pat
     return out_path
 
 
+# ---- Qwen-Audio-TTS 合成策略（0.16.0 重做）
+# 旧做法：按空行 + 每个【】标记把文案切成 5~15 个字的小段，每段单独调一次 CLI 合成，
+# 每段裁首尾静音、段间插 450ms 纯静音 → 每小段都从零开始起调（句尾降调被截断、句间无连贯），
+# 元音/停顿机械一致，听感"一字一句蹦出来"。实测 283 字文案被切成 10 次调用（其中一段以「。」开头）。
+# 现做法：**整段一次合成**（模型自己的韵律、停顿、语气连续），只有超过安全长度才按句子边界切成
+# 最少的几大段；不再裁静音（单段时），不再插数字静音。
+# Qwen-Audio-TTS 也不支持【笑】【停顿】等标记与 SSML（实测 <break> 会被念成 "break time 800ms"），
+# 标记在这里统一剥掉，只留正文与标点；语气通过 --instruction，语速通过 --rate。
+_QWEN_MARKER_RE = None
+_QWEN_CHUNK_CHARS = 800     # 单次合成安全长度（实测 720 字单次正常）；超过才按句末标点切
+_QWEN_CHUNK_GAP_MS = 200    # 多段拼接时唯一需要的接缝静音（整段合成时不用）
+
+
+def qwen_plain_text(text: str) -> str:
+    """Qwen TTS 的朗读文本：剥掉【】语气标记，保留正文标点；多段直接连成一段（不加静音）。"""
+    import re
+
+    global _QWEN_MARKER_RE
+    if _QWEN_MARKER_RE is None:
+        _QWEN_MARKER_RE = re.compile(r"【\s*/?\s*(?:笑|叹气|停顿|停|轻声|重音|强调|快|慢)\s*(?:\d+)?\s*】")
+    t = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    t = re.sub(r"^\s*[#>*\-]+\s+", "", t, flags=re.M)
+    t = t.replace("**", "").replace("`", "")
+    t = _QWEN_MARKER_RE.sub("", t)
+    paras = [re.sub(r"[ \t]+", " ", p).strip() for p in re.split(r"\n+", t) if p.strip()]
+    out = ""
+    for p in paras:
+        if out and out[-1].isascii() and out[-1].isalnum() and p[:1].isascii() and p[:1].isalnum():
+            out += " " + p
+        else:
+            out += p
+    return out.strip()
+
+
+def _split_qwen_chunks(text: str, limit: int = _QWEN_CHUNK_CHARS) -> list[str]:
+    """超过安全长度才切：优先在句末标点处切，打包成尽量少的大段。"""
+    import re
+
+    if len(text) <= limit:
+        return [text]
+    sents = [s for s in re.split(r"(?<=[。！？!?…])", text) if s.strip()]
+    chunks: list[str] = []
+    buf = ""
+    for s in sents:
+        if buf and len(buf) + len(s) > limit:
+            chunks.append(buf)
+            buf = s
+        else:
+            buf += s
+    if buf:
+        chunks.append(buf)
+    out: list[str] = []
+    for c in chunks:
+        while len(c) > limit:
+            out.append(c[:limit])
+            c = c[limit:]
+        if c:
+            out.append(c)
+    return out
+
+
 def qwen_tts(*, voice_id: str, text: str, out_path: Path, model: str = "qwen-audio-3.1-tts-plus",
              speech_rate: float = 1.0, instruction: str = "", pause_ms: int = 0) -> float:
-    """Qwen-Audio-TTS 合成：按段落/语气标记切段合成，段间插静音，写出 24k mono 16bit WAV。"""
+    """Qwen-Audio-TTS 合成：整段一次调用（不拆句、不裁静音），写出 24k mono 16bit WAV。
+
+    - instruction：透传 --instruction（语气），空 = 原声不加指令
+    - speech_rate：透传 --rate（0.5~2.0）
+    - pause_ms：保留参数签名；整段合成不需要人工插静音（模型的标点停顿是自然韵律）
+    """
+    import re
     import tempfile
 
-    paras = split_tts_paragraphs(text)
-    seq: list[dict[str, Any]] = []
-    for idx, para in enumerate(paras):
-        if idx > 0 and pause_ms and pause_ms > 0:
-            seq.append({"kind": "pause", "ms": int(pause_ms)})
-        seq.extend(parse_tts_script(para, pause_default_ms=int(pause_ms) if pause_ms else 450))
-    if not any(x["kind"] == "say" for x in seq):
+    flat = qwen_plain_text(text)
+    if not re.search(r"[0-9A-Za-z\u4e00-\u9fff]", flat):
         raise RuntimeError("文案为空（去掉语气标记后没有可朗读的文字）")
+    chunks = _split_qwen_chunks(flat)
+    rate = max(0.5, min(2.0, float(speech_rate or 1.0)))
+    instr = str(instruction or "").strip()[:300]
 
     params: tuple[int, int, int] | None = None
-    parts: list[tuple[str, Any]] = []
+    parts: list[bytes] = []
     with tempfile.TemporaryDirectory() as td:
-        n = 0
-        for it in seq:
-            k = it["kind"]
-            if k == "pause":
-                parts.append(("gap", it["ms"]))
-                continue
-            if k == "laugh":
-                txt = _LAUGH_TEXT
-            elif k == "sigh":
-                txt = _SIGH_TEXT
-            else:
-                txt = it["text"]
-            rate = max(0.5, min(2.0, float(speech_rate or 1.0) * float(it.get("rate", 1.0))))
-            n += 1
+        for n, chunk in enumerate(chunks, 1):
             outp = Path(td) / f"q{n}.wav"
-            args = ["synthesize", "--text", txt, "--model", model, "--voice", voice_id, "--format", "wav", "--out", str(outp)]
+            args = ["synthesize", "--text", chunk, "--model", model, "--voice", voice_id,
+                    "--format", "wav", "--out", str(outp)]
+            if instr:
+                args += ["--instruction", instr]
             if abs(rate - 1.0) > 0.01:
                 args += ["--rate", f"{rate:.2f}"]
-            _bl_speech(args)
+            _bl_speech(args, timeout=900)
             with wave.open(str(outp), "rb") as w:
                 if params is None:
                     params = (w.getnchannels(), w.getsampwidth(), w.getframerate())
                 fr_ = w.readframes(w.getnframes())
-            fr_ = _trim_silence(fr_, params)
-            parts.append(("pcm", fr_))
+            if len(chunks) > 1:
+                fr_ = _trim_silence(fr_, params)  # 只有多段拼接时才裁接缝静音
+            parts.append(fr_)
 
     assert params is not None
     nch, sw, fr = params
@@ -460,11 +532,10 @@ def qwen_tts(*, voice_id: str, text: str, out_path: Path, model: str = "qwen-aud
         w.setnchannels(nch)
         w.setsampwidth(sw)
         w.setframerate(fr)
-        for kind, val in parts:
-            if kind == "gap":
-                w.writeframes(b"\x00" * int(fr * nch * sw * (val / 1000.0)))
-            else:
-                w.writeframes(val)
+        for i, pcm in enumerate(parts):
+            if i > 0:
+                w.writeframes(b"\x00" * int(fr * nch * sw * (_QWEN_CHUNK_GAP_MS / 1000.0)))
+            w.writeframes(pcm)
     return wav_duration(out_path)
 
 
@@ -1266,4 +1337,7 @@ def assemble_chunks(chunks: list[Path], durs: list[float], audio_path: Path, out
                 capture_output=True, text=True, timeout=1800)
     if r.returncode != 0 or not out_path.is_file() or out_path.stat().st_size < 1024:
         raise RuntimeError("音轨合成失败：" + (r.stderr or "")[-200:])
+    # 中间产物（裁齐的分段 + 纯视频轨 + list.txt）用完即删，不再留 {out}_asm 目录
+    import shutil as _shutil
+    _shutil.rmtree(work, ignore_errors=True)
     return out_path

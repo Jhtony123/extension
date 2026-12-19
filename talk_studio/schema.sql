@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS ext_talk_studio_projects (
   bgm_material_id TEXT NOT NULL DEFAULT '',
   jy_export TEXT NOT NULL DEFAULT '',
   video_chunks TEXT NOT NULL DEFAULT '',
+  tts_rate TEXT NOT NULL DEFAULT '',
+  tts_tone TEXT NOT NULL DEFAULT '',
+  tts_model TEXT NOT NULL DEFAULT '',
+  video_prompt_extra TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );

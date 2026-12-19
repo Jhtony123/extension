@@ -25,20 +25,26 @@ description: >-
 - 项目：`create_project`（`title` / `source_text` / `materials` 素材文件名列表）、`update_project`、`delete_project`
 - 项目素材（图片/视频/音频，供后期剪辑）：`list_materials`、`add_material`（`file` = 已上传到插件 uploads 的文件名）、`delete_material`
 - 获取文案：`extract_copy`（抖音分享链接/分享文案 → 下载 + ASR）、`extract_copy_file`（uploads 里本地视频/音频）
-- 文案：`rewrite_copy`（style：natural/hook/concise/pro/warm；`markers` 控制语气标记）、`humanize_copy`（去 AI 味：按 humanizer-zh 规则润色当前文案，不改事实/限定/语气标记）、`gen_titles`
-- 配音：`tts`（克隆音色，返回 audio_file / audio_duration；模型取音色自己绑定的 model，再用设置 `tts_model` 兜底）
-- 可用的百炼配音模型：`cosyvoice-v3.5-plus / cosyvoice-v3.5-flash / cosyvoice-v3-plus / cosyvoice-v3-flash / cosyvoice-v2 / qwen-audio-3.1-tts-plus / qwen-audio-3.1-tts-flash / qwen-audio-3.0-tts-plus / qwen-audio-3.0-tts-flash`（`enroll_voice(model=…)` 克隆音色时指定；voice_id 与模型绑定，换模型要重新克隆）
+- 文案：`rewrite_copy`（style：natural/hook/concise/pro/warm；`markers` 控制语气标记；`extra` 用户补充要求）、`humanize_copy`（去 AI 味：按 humanizer-zh 规则润色当前文案，不改事实/限定/语气标记；`extra` 用户补充要求）、`gen_titles`（`extra` 用户补充要求）
+- 配音：`tts`（克隆音色，返回 audio_file / audio_duration；`model` 可显式指定合成模型对比，不传按 项目上次 `tts_model` > 音色绑定的 model 兜底；同家族可换型号，跨家族会报错要重新复刻音色）
+- 可用的百炼配音模型：`cosyvoice-v3.5-plus / cosyvoice-v3.5-flash / cosyvoice-v3-plus / cosyvoice-v3-flash / cosyvoice-v2 / qwen-audio-3.1-tts-plus / qwen-audio-3.1-tts-flash / qwen-audio-3.0-tts-plus / qwen-audio-3.0-tts-flash`（`enroll_voice(model=…)` 克隆音色时指定；qwen 家族同一 voice_id 可通用于 3.1/3.0 的 plus/flash；cosyvoice 换模型要重新克隆）
 - 一键流水线：`run_pipeline`（steps 默认 `rewrite,humanize,titles,tts`，可只跑其中几步；不会提交视频任务）
 - 视频：`gen_video`（RunningHub 数字人，约 5 分钟/10 秒；`prompt` 留空时先用形象自带 prompt，否则由 LLM 按项目信息动态生成镜头提示词）→ `video_status` 查进度（完成后自动登记一个 `avatar` 成片版本）
-- 镜头提示词：`gen_video_prompt`（按项目标题/口播文案/形象/场景图/画面比例用 LLM 生成镜头提示词，只返回文本，不提交视频、不扣费）
+- 镜头提示词：`gen_video_prompt`（按项目标题/口播文案/形象/场景图/画面比例用 LLM 生成镜头提示词，`extra` = 用户补充要求（不传则用项目里保存的 `video_prompt_extra`），只返回文本，不提交视频、不扣费）
 - 剪辑：`gen_subtitle`（文案分句 + faster-whisper 对齐 → SRT）、`apply_edit`（字幕/标题样式烧进成片，自动登记一个 `edit` 成片版本）、`export_to_jianying`（导出剪映导入包 + 剪映指令）
-- 自动剪辑：`auto_edit`（时间轴引擎出成片；BGM 用 `bgm` 传**项目素材里的音频素材 id**（`m:12` 或 `12`），不传/空 = 不加；剪映曲库同步不了，先把音频用 `add_material` 加进项目素材）
+- 自动剪辑：`auto_edit`（时间轴引擎出成片；BGM 用 `bgm` 传**项目素材里的音频素材 id**（`m:12` 或 `12`）；**不传 bgm = 沿用项目里保存的 BGM 选择（`bgm_material_id`，界面下拉选的）**；传 `""` 或 `none` = 明确不加；剪映曲库同步不了，先把音频用 `add_material` 加进项目素材）
 - 成片版本（多版本 + 选最终成品）：`list_outputs`、`set_final_output`、`delete_output`、`import_output`（把外部成片路径收进项目，默认设为最终成品）
 - 成片另存 / 打开目录：`export_output`（`dest` 传文件夹或完整 .mp4 路径，留空 = 上次导出目录 / 桌面；返回保存后的完整路径）、`open_output_dir`（资源管理器打开成片所在目录并选中文件；可传 `path` 直接打开另存后的文件）、`pick_folder`（弹系统「选择文件夹」框，返回选中路径；取消返回 cancelled=true）
 - 剪映回传：剪映 MCP 导出完成后拿到 `videoPath` → 立即 `talk_studio__import_output(id, path=videoPath, label="剪映成片", kind="jianying")`，成片就同步回项目并成为最终成品
 - 素材库：`list_voices`、`enroll_voice`、`voice_preview`（音色试听：本地参考音频缺失时自动从百炼取回，再不行合成一句试听）、`list_avatars`、`add_avatar`；其他：`list_tasks`、`get_settings`、`save_settings`
 
 ## 常见对话配方
+
+0. **「问 AI」送来的上下文芯片**（`[DESKTOP_AGENT_ASK_WRAP] ### 文案改写 · #11 …` / `标题话题 · #…` / `镜头提示词 · #…`）：
+   用户在管理页的 LLM 功能点填了「补充要求」后点了「问 AI」，宿主把上下文快照附在消息后面。做法：
+   - 先 `get_project(id)` 确认最新状态（快照可能是点按钮那一刻的，可能已过期）；
+   - 按用户要求直接动手：能走内置链路就传 `extra`（`rewrite_copy(id, style, markers, extra)` / `humanize_copy(id, extra)` / `gen_titles(id, extra)` / `gen_video_prompt(id, extra)`）；要逐句精修就直接 `update_project(id, copy_text=…)`（标题用 `title_text` / `topics`）；镜头提示词就回填到回复里，或让用户在界面点「AI 生成镜头提示词」（会把 `video_prompt_extra` 带上）；
+   - 改完提醒用户在工作台点「↻ 刷新项目」看结果；改 `copy_text` 会按既有规则清空下游配音/成片，需要重做。
 
 1. 新建项目 + 素材：`create_project(title, source_text, materials=[...uploads 文件名])`；素材文件须先上传到插件 uploads（界面「新建项目」可一起传）。
 2. 一句话到配音：`run_pipeline(id)`（或 `steps="rewrite,titles"`、`steps="humanize"`、`steps="tts"` 单独跑）。

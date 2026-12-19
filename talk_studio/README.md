@@ -209,3 +209,100 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
 - 新增 action `pick_folder(title, initial)`：在 sidecar 里起一个子进程跑 tkinter `filedialog.askdirectory`（win32 原生目录框，`-topmost` 置前，无黑色控制台），返回选中路径；取消返回 `cancelled=true`
 - UI：第 6 步「成片版本」面板「另存到文件夹」旁新增「选择文件夹…」按钮，选完自动填进输入框，再点「另存最终成品」即可
 - MCP 工具新增 `talk_studio__pick_folder`（共 44 个）
+
+
+## v0.14.0 · 本地 ComfyUI 显存优化（防爆显存）
+
+- 背景：插件跑本地 `minimax_h3` 经常爆显存，人工在 ComfyUI 里跑同一个工作流不会。对比人工工作流 `minimax_h3_tela_R2V.json` 与插件 API 图 + ComfyUI 日志（`[Mie-Tela] render_settings … budget=…` / `dit_load budget_mib=…`），找到 4 个差异：
+  1. 人工工作流 `MieTelaRuntimeSettings.vram_budget = auto`（Tela 自适应显卡，本机 24G 卡 243 帧时 `budget_mib≈20743`）；插件写死 `16gb`（`budget_mib=15422`，被逼流式 + 每跑都有 `heap_parks` 告警）
+  2. 人工工作流末尾挂 `LayerUtility: PurgeVRAM V2 (true,true)`，每跑完一次就卸模型、清显存缓存；插件 API 图里没有这一步
+  3. 插件一次把 N 段全部塞进 ComfyUI 队列，段与段之间不释放显存、不检查队列/显存
+  4. 插件没有任何「显存不足」识别与恢复——OOM 一次就整单失败
+- 改造（对齐「人手动跑」的行为）：
+  - **显存预算默认 auto**：`DEFAULT_SETTINGS.local_dh_vram = "auto"`；旧库里由旧版默认写死的 `16gb` 自动迁移成 `auto`（`local_dh_vram_migrated` 标记只迁一次，之后用户手动选的 16gb 不会再被改）
+  - **串行派发**：`_gen_video_local` 只提交第 1 段，后续段 `state=pending`，由 `video_status`（`_video_status_local`）在前一段完成后依次提交；同一时刻队列里只有 1 段
+  - **段间清显存**：每段下载完立刻 `POST /free {unload_models:true, free_memory:true}` —— ComfyUI 在下一段开跑前 unload + gc + soft_empty_cache，等价于人工工作流末尾的 PurgeVRAM V2
+  - **显存预检**：提交下一段前看 `/system_stats`：可用显存 < 总显存 55% → 先 `/free`；`/queue` 里还有别人的任务（queue_running / queue_pending）→ 不排队，等它跑完再提交
+  - **OOM 自动降档重试**：`/history` 报错命中 `local_dh.is_oom_error`（CUDA out of memory / Insufficient free GPU memory / Tela worker exited …）→ 该段自动降一档预算重试（`auto → 16gb → 12gb → 8gb → 6gb`，最多 2 次，`_LOCAL_OOM_RETRIES`）；仍是 OOM 才判失败，并给出可操作提示（调小分片秒数 / 关其它占显存程序 / 手动降预算）
+  - **设置 / UI**：设置页新增「本地 ComfyUI 显存预算」（auto / 24gb / 16gb / 12gb / 8gb / 6gb）与「本地分片秒数」（6~11）；`save_settings` 支持 `local_dh_vram / local_dh_chunk_sec`
+  - `local_dh.py` 新增 `comfy_free(url)` / `is_oom_error(text)` / `next_budget(current)`；`_video_finish` 抽出拼接收尾逻辑，两条引擎共用
+- 兼容：旧格式 `video_chunks`（只有 task_id/offset/dur）仍可被 `video_status` 处理；已下载的分段文件直接判完成
+
+
+## v0.15.0 · 重新生成的产物一律覆盖 + 语速/语气不再被重置
+
+- 问题：① 配音每次生成都另存 `audio_p{id}_{ts}.wav`，越积越多（实测 16 份 48MB）；② 同名音色/形象重复创建会堆出重复记录；③ 点「生成配音」后语速/语气被 `renderProject()` 重置回设置默认值
+- **固定文件名覆盖**（「成片版本」类除外）：
+  - 配音 `audio_p{pid}.wav`（先写 `.tmp.wav` 再 `os.replace`，失败不破坏上一版；成功后删掉上一版文件及旧时间戳遗留）
+  - 字幕 `subs_p{pid}.srt`、剪辑成片 `edit_p{pid}.mp4`、自动剪辑 `auto_p{pid}.mp4`、质检抽帧 `qa_p{pid}.jpg`、剪映导入包目录 `jianying_p{pid}/`、试听 `voice_preview_{vid}.wav` / `voice_ref_{vid}.wav`、配图 `配图_p{pid}_{i:02d}.png`
+  - 本地 ComfyUI 中间产物：`_dh/p{pid}/seg{idx}.wav`、`avatar_9x16.jpg`、`_runtime/p{pid}/src.mp4|src.mp3` 等固定名，每次重新生成前先清空 `_dh/p{pid}` 与 `_chunks/p{pid}`
+  - 数字人原片 `video_p{pid}_{ts}.mp4` 保持每次新增一个「成片版本」（按约定不覆盖）
+  - 覆盖不新增版本：`_register_output(..., overwrite=True)` 对 `kind=edit` 同 label 的旧版本记录原地更新（剪辑成片 / 自动剪辑版各一条），不再出现多条指向同一文件的重复版本
+  - `services.assemble_chunks` 拼完即删 `video_*_asm` 中间目录
+- **同名音色 / 形象覆盖**：`enroll_voice` 同名（trim 后）→ 更新原记录的 voice_id/model/ref_audio/ref_text（返回 `overwritten: true`，提示「已覆盖更新」）；`add_avatar` 同名同理
+- **语速/语气持久化**：projects 新增列 `tts_rate` / `tts_tone`，`tts` 成功后写回；`tts` 未显式传参时按 项目值 > 全局设置 兜底；UI `renderProject()` 改为回显 `p.tts_rate / p.tts_tone`（之前写死读 settings 默认 → 每次生成完就被重置）；同时回显 `p.voice_id` 到音色下拉
+- **缓存击穿**：`renderOutputs` / 项目卡片视频 URL 统一加 `bust(url)` 时间戳参数（固定文件名下防止浏览器播放旧缓存）
+- **一次性清理**（`legacy_files_swept` 标记，只跑一次）：删掉 downloads 里旧时间戳命名且没有被任何项目 / 成片版本引用的文件（`audio|subs|edit|auto|qa_p{n}_{ts}.ext`）与 `video_*_asm` / `jianying_p{n}_{ts}` 目录；被引用的文件和全部 `video_p*` 原片一律保留
+- UI 刷新：配音进度/状态逻辑不变；`app.js` 增加 `bust()` 辅助函数
+
+## v0.16.0 · Qwen-Audio-TTS 改为「整段一次合成」（配音不自然的根因）
+
+- 排查结论：**不是流式传输**。`services.qwen_tts` 调 `bl speech synthesize` 从未传 `--stream`，走的是非流式 REST（POST 返回音频 URL 再下载）。
+- 真正原因（对 283 字文案实测）：
+  1. **拆段过碎**：按空行 + 每个【】标记把文案切成 10 段（5~82 字不等，其中一段以「。」开头），每段单独一次 API 调用 → 每小段都从零开始起调，句尾降调被截断，段间没有上下文连贯
+  2. **机械静音**：每段 `_trim_silence` 裁首尾（只留 60ms）+ 段间硬插 450ms 全零静音 → 停顿长度高度一致（实测 21 处 ≈0.55~0.60s），呼吸/尾音被剪
+  3. **语气指令没传**：`qwen_tts` 从未把 `instruction` 拼进 `--instruction`，「自然口语 / 热情有活力 / 沉稳可信 / 亲切温柔」对 qwen 音色完全无效
+  4. 【重音】段还把语速乘 0.95 → 段内局部变速更突兀
+- 结果：拆段版 70.6s（4.05 字/秒，偏赶）；整段一次调用 79.5s（3.57 字/秒，与 720 字长文实测 3.59 一致）→ 节奏被压快了约 13%
+- 改造（`services.qwen_tts`）：
+  - `qwen_plain_text()`：剥掉【笑】【叹气】【停顿】【轻声】【重音】【快】【慢】等标记（Qwen 不支持这些标记，实测 SSML `<break>` 也会被念成 "break time 800ms"），段落直接连成一段，只留正文与标点
+  - **整段一次调用**；只有超过 `_QWEN_CHUNK_CHARS=800` 字（实测 720 字单次正常）才按句末标点切成最少的大段，多段时才裁接缝静音 + 200ms 间隔
+  - `--instruction` 真正透传（语气下拉生效）、`--rate` 照传（0.5~2.0）
+  - 单段不再裁静音、不再插数字静音，保留模型自己的停顿与呼吸
+- UI：第 4 步提示语按音色模型切换：Qwen 音色提示「整段一次合成；【】标记只对 CosyVoice 生效，语气用下拉控制」，CosyVoice 音色保持原文案
+- CosyVoice 路径（按标记逐段合成）保持不变
+
+## v0.17.0 · 第 4 步配音新增「模型」下拉（同家族可切换型号对比）
+
+- UI：第 4 步「配音」新增 **模型** 下拉（`#tts-model-select`，在音色后面）：
+  - 按当前音色的**家族**列出可切换的模型：Qwen 音色列出 `qwen-audio-3.1-tts-plus / 3.1-tts-flash / 3.0-tts-plus / 3.0-tts-flash`；CosyVoice 音色列出 cosyvoice 系列
+  - 默认回显：项目上次配音用的 `tts_model` → 音色自己的模型；换音色后同家族内保留当前选择
+  - 提示语 `updateTtsHint()` 也改为按所选模型（而不是音色）判断 Qwen / CosyVoice
+  - 「生成配音」「一键到配音」都会把所选模型传给后端
+- 后端：
+  - `services.tts_model_family()` / `services.tts_models_for()`：模型家族（qwen / cosyvoice）判定与可选模型列表
+  - `actions.tts(..., model="")`：显式 model > 项目上次 `tts_model` > 音色自己的 model；**跨家族直接报错**（提示到素材库重新复刻音色）
+  - `actions.run_pipeline(..., model="")` 透传给 tts
+  - projects 表新增列 `tts_model`（`schema.sql` + `storage._migrate`），配音成功后写回，`get_project` 自动带出
+  - 任务记录 message/result_json 带 `model`
+- config.json：`talk_studio__tts` / `talk_studio__run_pipeline` 的 params 增加 `model`
+- 实测：同一 qwen 克隆音色（qwen-audio-3.1-tts-flash 复刻）可被 3.1-plus / 3.1-flash / 3.0-plus / 3.0-flash 全部正常调用
+
+## v0.18.0 · LLM 功能点加「补充要求」输入框 + 「问 AI」转发 Composer
+
+- **补充要求输入框**（LLM 会照做）：
+  - 第 2 步 `#rewrite-extra`：AI 改写 / 去 AI 味共用，透传 `extra` 给 `rewrite_copy` / `humanize_copy`
+  - 第 3 步 `#titles-extra`：透传 `extra` 给 `gen_titles`
+  - 第 5 步 `#video-prompt-extra`（镜头提示词 details 内）：透传 `extra` 给 `gen_video_prompt` / `gen_video(prompt_extra)`；并写入 projects 新列 `video_prompt_extra`（`update_project` 可存），下次打开还在、留空自动生成时也带上
+  - 「一键到配音」也会带上 `rewrite-extra` / `titles-extra`
+- **「问 AI」按钮**：每个 LLM 功能点（文案改写、标题话题、镜头提示词）各一个，点击用宿主桥
+  `postMessage({ type: "extension:ask-ai", plugin: "talk_studio", text, wraps: [{ label, body }] })` 把「功能点上下文 + 用户要求」送进对话输入框（宿主补 `/ext:talk_studio` 并画芯片）；
+  用户回车发送后主脑按上下文直接调工具介入（`wraps.label` ≤40 字：`文案改写 · #11 贺杰1` / `标题话题 · …` / `镜头提示词 · …`）
+- **工具栏新增「↻ 刷新项目」**（`#btn-reload-project`）：在对话里让 AI 改过项目后，一键重新读取最新内容
+- 后端：`rewrite_copy / humanize_copy / gen_titles / gen_video_prompt` 增加 `extra` 参数；`gen_video` 增加 `prompt_extra`；`_generate_video_prompt` 把补充要求附进 LLM 提示（系统提示新增第 7 条：补充要求逐条落实、冲突时以硬性要求为准）
+- config.json：对应工具 params 补 `extra` / `prompt_extra` / `video_prompt_extra`
+- SKILL.md（page_assist）：补「问 AI 上下文芯片」处理流程与 `extra` 参数说明
+
+## v0.19.0 · 自动剪辑 BGM 不生效修复（选完文件没点「上传 BGM」→ 现在选完自动上传）
+
+- 现象：用户「上传了 BGM」后点「自动剪辑，一键出成片」，成片没有 BGM。
+- 根因（查 sidecar 访问日志）：23:45~23:53 只有 `/mcp-tools/execute` 没有 `/uploads` 请求，uploads 目录也没有新文件、projects 11 没有 audio 素材 → **文件只是选进了 `<input id=auto-bgm-file>`，并没有点「上传 BGM」按钮**；`#auto-bgm-select` 还是「不加 BGM」，auto_edit 收到的 `bgm=""`，timeline 里 `"bgm": ""`。
+  （BGM 混音链路本身没问题：单测 `timeline.render_timeline(bgm=…)` 立体声 mp3 + 单声道视频，ffmpeg 成功，频谱 440Hz 出现）
+- 修复：
+  - `#auto-bgm-file` 的 `change` 事件 → 自动 `uploadBgmAndSelect()`：上传 → `add_material(kind=audio)` → `openProject` → 下拉自动选中新素材 → `update_project(bgm_material_id=…)` 写回项目；选完文件不用再点按钮（「上传 BGM」按钮保留为手动重传）
+  - `#auto-bgm-select` 的 `change` → 立即 `update_project(bgm_material_id=…)`（空 = 不加 BGM），换项目/刷新页面后仍记得选择
+  - `btn-auto-edit`：若文件框里还有未上传的文件 → 先 `uploadBgmAndSelect` 再出片；完成后状态/toast 明确写出「已混入 BGM：xxx（音量 N%）」或「未加 BGM（下拉选的是「不加 BGM」）」
+  - 后端 `auto_edit`：`bgm` 默认值改为 `None`（区分「没传」与「传空」）——不传 bgm（AI/脚本调用）→ 沿用项目保存的 `bgm_material_id`；显式传 `""`/`none`/`off` → 不加；返回 summary 与任务记录带 BGM 文件名/音量
+  - `update_project` 允许字段新增 `bgm_material_id`（config.json params 同步）
+  - index.html：BGM 区块文案改为「选完文件就自动上传并选为 BGM」，加提示「选好文件 → 自动上传 → 下拉自动选中 → 再点一键出片」
+- SKILL.md：`auto_edit` 的 bgm 语义更新（不传 = 用项目保存的 BGM 选择；"" = 不加）

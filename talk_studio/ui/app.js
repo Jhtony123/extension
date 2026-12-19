@@ -59,6 +59,25 @@ function renderBgmOptions() {
   if (want && Array.from(sel.options).some((o) => o.value === want)) sel.value = want;
 }
 
+/* 上传 BGM 文件 → 加入项目素材（audio）→ 选为 BGM → 写回项目 bgm_material_id。返回素材 id。 */
+async function uploadBgmAndSelect(file) {
+  if (!state.project) throw new Error("请先打开一个项目");
+  setStatus("status-bgm", `上传 BGM：${file.name}…`, "warn");
+  const up = await uploadPluginFile(file, 0);
+  const out = await call("add_material", { id: state.project.id, file: up.filename, kind: "audio", name: file.name });
+  const mid = out.data && out.data.id;
+  if (!mid) throw new Error("BGM 上传后没有拿到素材 id");
+  await openProject(state.project.id);
+  const sel = $("auto-bgm-select");
+  if (sel) sel.value = "m:" + mid;
+  // 写回项目：下次打开页面 / 一键出片（没传 bgm 时）都记得这条 BGM
+  await call("update_project", { id: state.project.id, bgm_material_id: String(mid) }).catch(() => {});
+  if (state.project) state.project.bgm_material_id = String(mid);
+  setStatus("status-bgm", `已上传并选为 BGM：${file.name}`, "ok");
+  toast("BGM 已加入项目并选为 BGM", "ok");
+  return mid;
+}
+
 const state = {
   projects: [],
   project: null,
@@ -204,6 +223,12 @@ async function withBusy(btnId, fn) {
   finally { if (btn) btn.disabled = false; }
 }
 
+/* 覆盖式产物（配音/剪辑成片/自动剪辑…）文件名固定，媒体 URL 加时间戳防止浏览器用旧缓存 */
+function bust(url) {
+  if (!url) return url;
+  return url + (url.includes("?") ? "&" : "?") + "t=" + Date.now();
+}
+
 /* ------------------------------------------------------------------ 环境状态 */
 
 async function refreshEnv() {
@@ -240,7 +265,7 @@ function renderProjectCards() {
     card.className = "proj-card";
     card.setAttribute("data-open", String(p.id));
     const media = p.final_url
-      ? `<video src="${escapeAttr(p.final_url)}" controls preload="metadata" playsinline></video>`
+      ? `<video src="${escapeAttr(bust(p.final_url))}" controls preload="metadata" playsinline></video>`
       : `<div class="ph">${p.video_file ? "成片已生成，点开查看" : "还没有成片"}</div>`;
     const badge = p.final_url ? `<span class="badge">${escapeHtml(p.final_label || "最终成品")}</span>` : "";
     card.innerHTML = `
@@ -353,7 +378,7 @@ function renderOutputs(items) {
     const dur = o.duration ? ` · ${Number(o.duration).toFixed(1)} 秒` : "";
     const size = o.width && o.height ? ` · ${o.width}×${o.height}` : "";
     el.innerHTML = `
-      <div class="out-item__media"><video src="${escapeAttr(o.url)}" controls preload="metadata" playsinline></video></div>
+      <div class="out-item__media"><video src="${escapeAttr(bust(o.url))}" controls preload="metadata" playsinline></video></div>
       <div class="out-item__body">
         <div class="out-item__title">${escapeHtml(o.label || OUT_KIND_LABEL[o.kind] || o.kind)} ${o.is_final ? '<span class="badge">最终成品</span>' : ""}</div>
         <div class="out-item__meta">#${o.id} · ${escapeHtml(OUT_KIND_LABEL[o.kind] || o.kind)} · ${escapeHtml(o.created_at || "")}${dur}${size}</div>
@@ -377,7 +402,8 @@ function renderProject() {
   updateStats(p);
   $("title-text").value = p.title_text || "";
   $("topics-text").value = p.topics || "";
-  if (p.id) $("speech-rate").value = state.settings.speech_rate || "1.0";
+  // 语速/语气：优先用该项目上次配音时的值（tts 成功后写回项目），没有才回落到全局设置默认
+  if (p.id) $("speech-rate").value = p.tts_rate || state.settings.speech_rate || "1.0";
 
   setDot("dot-copy", p.source_text ? "is-ok" : "");
   setDot("dot-rewrite", p.copy_text ? "is-ok" : "");
@@ -415,8 +441,13 @@ function renderProject() {
     $("video-progress").style.width = "0%";
   }
   if (p.id) $("video-prompt").value = "";
+  if ($("video-prompt-extra") && p.id) $("video-prompt-extra").value = p.video_prompt_extra || "";
   if (p.id) $("rewrite-style").value = state.settings.rewrite_style || "natural";
-  if (p.id) $("tts-tone").value = state.settings.tts_tone || "none";
+  if (p.id) $("tts-tone").value = p.tts_tone || state.settings.tts_tone || "none";
+  // 音色下拉也回显该项目的配音音色（列表里存在才切，避免删过的音色把下拉清空）
+  const vsel = $("voice-select");
+  if (vsel && p.voice_id && Array.from(vsel.options).some((o) => o.value === p.voice_id)) vsel.value = p.voice_id;
+  fillTtsModelOptions();
 
   /* ---- 第6步 成片剪辑 ---- */
   const eplayer = $("edit-player");
@@ -446,6 +477,51 @@ function renderProject() {
   if (Array.isArray(p.materials)) renderMaterials(p.materials);
   renderBgmOptions();
   if (Array.isArray(p.outputs)) renderOutputs(p.outputs);
+}
+
+function ttsModelFamily(m) {
+  const s = String(m || "").trim().toLowerCase();
+  if (s.startsWith("qwen")) return "qwen";
+  if (s.startsWith("cosyvoice")) return "cosyvoice";
+  return s;
+}
+
+/* 第4步「模型」下拉：按当前音色的家族列出可切换的合成模型（同家族共用一个克隆音色） */
+function fillTtsModelOptions(prefer) {
+  const sel = $("tts-model-select");
+  if (!sel) return;
+  const vsel = $("voice-select");
+  const vid = vsel ? vsel.value : "";
+  const v = (state.voices || []).find((x) => x.voice_id === vid);
+  const voiceModel = (v && v.model) || state.settings.tts_model || "cosyvoice-v3.5-plus";
+  const fam = ttsModelFamily(voiceModel);
+  let list = TTS_MODELS.filter(([m]) => ttsModelFamily(m) === fam);
+  if (!list.length) list = [[voiceModel, voiceModel]];
+  const p = state.project || {};
+  const has = (m) => !!m && list.some(([x]) => x === m);
+  const want = has(prefer) ? prefer : has(p.tts_model) ? p.tts_model : has(voiceModel) ? voiceModel : list[0][0];
+  sel.innerHTML = "";
+  for (const [m, label] of list) {
+    const opt = document.createElement("option");
+    opt.value = m;
+    opt.textContent = label;
+    sel.appendChild(opt);
+  }
+  sel.value = want;
+  updateTtsHint();
+}
+
+function updateTtsHint() {
+  const el = $("tts-hint");
+  if (!el) return;
+  const msel = $("tts-model-select");
+  const vsel = $("voice-select");
+  const v = (state.voices || []).find((x) => x.voice_id === (vsel ? vsel.value : ""));
+  const model = (msel && msel.value) || (v && v.model) || "";
+  const isQwen = ttsModelFamily(model) === "qwen";
+  el.textContent = isQwen
+    ? "当前是 Qwen-Audio-TTS：整段一次合成（保留模型自己的语调、停顿与呼吸）。【】语气标记只对 CosyVoice 音色生效，Qwen 下会被忽略；语气用上面的「语气」下拉，语速用「语速」。模型可切换对比：Flash 更快，Plus 更稳。"
+    : "文案里可写语气标记，配音会照做：【笑】【叹气】【停顿】【停顿500】【轻声】…【/轻声】【重音】…【/重音】【快】…【/快】【慢】…【/慢】";
 }
 
 const EDIT_FIELDS = [
@@ -515,6 +591,107 @@ async function saveField(fields, okMsg) {
   await loadProjects(state.project.id);
 }
 
+/* ------------------------------------------------------------------ 问 AI（宿主 Composer 桥）
+ * 把「功能点上下文 + 用户写的要求」用宿主 extension:ask-ai 消息送进对话输入框：
+ * 宿主负责补 /ext:talk_studio 并画上下文芯片；用户回车发送后，对话里的 AI 拿到上下文，
+ * 可以直接调本插件工具（改文案 / 起标题 / 改镜头提示词）精确介入。 */
+function _askClip(s, n) {
+  s = String(s == null ? "" : s).trim();
+  if (!s) return "";
+  return s.length > n ? s.slice(0, n) + "…" : s;
+}
+
+function _askTitle(p) {
+  return "#" + p.id + " " + _askClip(p.title || "未命名项目", 16);
+}
+
+function askAi(wraps, text, statusId) {
+  try {
+    window.parent.postMessage({ type: "extension:ask-ai", plugin: PLUGIN, text: text || "", wraps }, "*");
+  } catch (e) { /* ignore */ }
+  if (statusId) setStatus(statusId, "已送进对话输入框 → 回车发送，AI 就会接手", "ok");
+  toast("已送进对话输入框：补一句后回车发送，AI 就能精确介入", "ok");
+}
+
+/* 第2步 文案改写 / 去 AI 味 */
+function askAiCopy() {
+  const p = state.project;
+  if (!p) { toast("请先打开一个项目", "bad"); return; }
+  const req = ($("rewrite-extra").value || "").trim();
+  const sel = $("rewrite-style");
+  const styleV = sel.value || "natural";
+  const styleTxt = sel.selectedOptions && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : styleV;
+  const body = [
+    "【口播工作台 · 文案改写上下文】",
+    "项目: " + _askTitle(p),
+    "改写风格: " + styleV + "（" + styleTxt + "）",
+    "语气标记【】: " + ($("rewrite-markers").checked ? "开" : "关"),
+    "",
+    "原文案 source_text:",
+    _askClip($("source-text").value || p.source_text || "（空）", 3000) || "（空）",
+    "",
+    "当前文案 copy_text（输入框里的最新内容）:",
+    _askClip($("copy-text").value || p.copy_text || "（空）", 3000) || "（空）",
+    "",
+    "用户补充要求: " + (req || "（未填，按你的判断来）"),
+  ].join("\n");
+  askAi([{ label: "文案改写 · " + _askTitle(p), body }],
+    req ? ("请按这个要求帮我改文案：" + req) : "请帮我把这个项目的文案再改好一点，改完直接保存",
+    "status-ask-rewrite");
+}
+
+/* 第3步 标题话题 */
+function askAiTitles() {
+  const p = state.project;
+  if (!p) { toast("请先打开一个项目", "bad"); return; }
+  const req = ($("titles-extra").value || "").trim();
+  const body = [
+    "【口播工作台 · 标题话题上下文】",
+    "项目: " + _askTitle(p),
+    "",
+    "口播文案:",
+    _askClip($("copy-text").value || p.copy_text || p.source_text || "（空）", 2000) || "（空）",
+    "",
+    "当前标题候选:",
+    _askClip($("title-text").value || "（空）", 600) || "（空）",
+    "当前话题:",
+    _askClip($("topics-text").value || "（空）", 400) || "（空）",
+    "",
+    "用户补充要求: " + (req || "（未填，按你的判断来）"),
+  ].join("\n");
+  askAi([{ label: "标题话题 · " + _askTitle(p), body }],
+    req ? ("请按这个要求帮我起标题和话题：" + req) : "请帮我给这个项目重新起标题和话题，改完直接保存",
+    "status-ask-titles");
+}
+
+/* 第5步 镜头提示词 */
+function askAiVideoPrompt() {
+  const p = state.project;
+  if (!p) { toast("请先打开一个项目", "bad"); return; }
+  const req = ($("video-prompt-extra").value || "").trim();
+  const avSel = $("avatar-select");
+  const avTxt = avSel && avSel.selectedOptions && avSel.selectedOptions[0] ? avSel.selectedOptions[0].textContent : "";
+  const s = state.settings || {};
+  const body = [
+    "【口播工作台 · 镜头提示词上下文】",
+    "项目: " + _askTitle(p),
+    "数字人形象: " + (avTxt || "（未选）"),
+    "画面比例: " + (s.rh_aspect || "9:16"),
+    "场景图: " + (s.scene_file ? s.scene_file : "无（背景用人物图自带环境）"),
+    "",
+    "口播文案（前 400 字）:",
+    _askClip($("copy-text").value || p.copy_text || p.source_text || "（空）", 400) || "（空）",
+    "",
+    "当前镜头提示词（输入框里的内容）:",
+    _askClip($("video-prompt").value || "（空，还没生成）", 1500) || "（空，还没生成）",
+    "",
+    "用户补充要求: " + (req || "（未填，按你的判断来）"),
+  ].join("\n");
+  askAi([{ label: "镜头提示词 · " + _askTitle(p), body }],
+    req ? ("请按这个要求帮我改镜头提示词：" + req) : "请帮我优化这个项目的镜头提示词",
+    "status-ask-prompt");
+}
+
 /* ------------------------------------------------------------------ 配音 / 形象下拉 */
 
 async function loadVoices() {
@@ -534,7 +711,9 @@ async function loadVoices() {
     opt.textContent = v.name + (v.model ? " · " + v.model : "") + (v.is_default ? "（默认）" : "");
     sel.appendChild(opt);
   }
-  if (state.project && state.project.voice_id) sel.value = state.project.voice_id;
+  const want = state.project && state.project.voice_id;
+  if (want && Array.from(sel.options).some((o) => o.value === want)) sel.value = want;
+  fillTtsModelOptions();
   renderVoiceCards();
 }
 
@@ -696,6 +875,8 @@ async function loadSettings() {
     if ($("set-video-engine")) $("set-video-engine").value = s.video_engine || "runninghub";
     if ($("set-comfyui-url")) $("set-comfyui-url").value = s.comfyui_url || "http://127.0.0.1:8188";
     if ($("set-local-crop-x")) $("set-local-crop-x").value = s.local_dh_crop_x || "0.5";
+    if ($("set-local-vram")) $("set-local-vram").value = s.local_dh_vram || "auto";
+    if ($("set-local-chunk")) $("set-local-chunk").value = s.local_dh_chunk_sec || "10";
     $("set-max-duration").value = s.max_duration || "0";
     $("set-speech-rate").value = s.speech_rate || "";
     $("set-tts-tone").value = s.tts_tone || "none";
@@ -721,6 +902,21 @@ function bind() {
   });
 
   $("btn-cancel-new").addEventListener("click", () => { $("new-project-panel").hidden = true; });
+
+  if ($("voice-select")) $("voice-select").addEventListener("change", () => fillTtsModelOptions($("tts-model-select").value));
+  if ($("tts-model-select")) $("tts-model-select").addEventListener("change", updateTtsHint);
+
+  /* ---- 问 AI：把上下文 + 要求送进对话输入框（宿主 extension:ask-ai） ---- */
+  if ($("btn-ask-rewrite")) $("btn-ask-rewrite").addEventListener("click", askAiCopy);
+  if ($("btn-ask-titles")) $("btn-ask-titles").addEventListener("click", askAiTitles);
+  if ($("btn-ask-prompt")) $("btn-ask-prompt").addEventListener("click", askAiVideoPrompt);
+
+  /* ---- 在对话里让 AI 改过项目后，重新读取最新内容 ---- */
+  $("btn-reload-project").addEventListener("click", () => withBusy("btn-reload-project", async () => {
+    if (!state.project) { toast("请先打开一个项目", "bad"); return; }
+    await openProject(state.project.id);
+    toast("已重新读取项目最新内容", "ok");
+  }));
 
   $("btn-refresh-projects").addEventListener("click", () => withBusy("btn-refresh-projects", async () => {
     await loadProjects();
@@ -1020,17 +1216,17 @@ function bind() {
     await call("update_project", { id: pid, source_text: $("source-text").value });
     setStatus("status-rewrite", "① 改写文案…", "warn");
     setDot("dot-rewrite", "is-run");
-    let out = await call("rewrite_copy", { id: pid, style: $("rewrite-style").value || "natural" });
+    let out = await call("rewrite_copy", { id: pid, style: $("rewrite-style").value || "natural", extra: $("rewrite-extra").value.trim() });
     state.project = out.data.project;
     renderProject();
     setStatus("status-rewrite", "① 改写完成，去 AI 味…", "warn");
-    out = await call("humanize_copy", { id: pid });
+    out = await call("humanize_copy", { id: pid, extra: $("rewrite-extra").value.trim() });
     state.project = out.data.project;
     renderProject();
     setStatus("status-rewrite", "① " + (out.summary || "去 AI 味完成"), "ok");
     setStatus("status-titles", "② 生成标题话题…", "warn");
     setDot("dot-titles", "is-run");
-    out = await call("gen_titles", { id: pid });
+    out = await call("gen_titles", { id: pid, extra: $("titles-extra").value.trim() });
     state.project = out.data.project;
     renderProject();
     setStatus("status-titles", "② " + (out.summary || "已生成"), "ok");
@@ -1041,6 +1237,7 @@ function bind() {
       voice_id: $("voice-select").value || "",
       speech_rate: $("speech-rate").value || "1.0",
       tone: $("tts-tone").value || "natural",
+      model: $("tts-model-select").value || "",
     });
     state.project = out.data.project;
     renderProject();
@@ -1056,7 +1253,11 @@ function bind() {
     setStatus("status-rewrite", "大模型改写中…", "warn");
     setDot("dot-rewrite", "is-run");
     try {
-      const out = await call("rewrite_copy", { id: state.project.id, style: $("rewrite-style").value || "natural" });
+      const out = await call("rewrite_copy", {
+        id: state.project.id,
+        style: $("rewrite-style").value || "natural",
+        extra: $("rewrite-extra").value.trim(),
+      });
       state.project = out.data.project;
       renderProject();
       setStatus("status-rewrite", out.summary || "已改写", "ok");
@@ -1075,7 +1276,7 @@ function bind() {
     setStatus("status-rewrite", "去 AI 味润色中…", "warn");
     setDot("dot-rewrite", "is-run");
     try {
-      const out = await call("humanize_copy", { id: state.project.id });
+      const out = await call("humanize_copy", { id: state.project.id, extra: $("rewrite-extra").value.trim() });
       state.project = out.data.project;
       renderProject();
       setStatus("status-rewrite", out.summary || "去 AI 味完成", "ok");
@@ -1099,7 +1300,7 @@ function bind() {
     setStatus("status-titles", "生成中…", "warn");
     setDot("dot-titles", "is-run");
     try {
-      const out = await call("gen_titles", { id: state.project.id });
+      const out = await call("gen_titles", { id: state.project.id, extra: $("titles-extra").value.trim() });
       state.project = out.data.project;
       renderProject();
       setStatus("status-titles", out.summary || "已生成", "ok");
@@ -1128,6 +1329,7 @@ function bind() {
         voice_id: $("voice-select").value || "",
         speech_rate: $("speech-rate").value || "1.0",
         tone: $("tts-tone").value || "natural",
+        model: $("tts-model-select").value || "",
       });
       state.project = out.data.project;
       renderProject();
@@ -1143,9 +1345,15 @@ function bind() {
 
   $("btn-gen-prompt").addEventListener("click", () => withBusy("btn-gen-prompt", async () => {
     if (!state.project) { toast("请先新建项目", "bad"); return; }
-    setStatus("status-prompt", "LLM 正在按项目信息生成镜头提示词…", "warn");
+    const extra = $("video-prompt-extra").value.trim();
+    setStatus("status-prompt", extra ? "LLM 正在按项目信息 + 你的补充要求生成镜头提示词…" : "LLM 正在按项目信息生成镜头提示词…", "warn");
     try {
-      const out = await call("gen_video_prompt", { id: state.project.id });
+      // 补充要求先存进项目（下次打开还在；生成视频自动出提示词时也会带上）
+      if ((state.project.video_prompt_extra || "") !== extra) {
+        await call("update_project", { id: state.project.id, video_prompt_extra: extra });
+        state.project.video_prompt_extra = extra;
+      }
+      const out = await call("gen_video_prompt", { id: state.project.id, extra });
       const text = (out.data && out.data.prompt) || "";
       if (text) $("video-prompt").value = text;
       setStatus("status-prompt", "已生成，可以改完再生成视频（或清空让系统自动生成）", "ok");
@@ -1165,7 +1373,7 @@ function bind() {
       if (!$("video-prompt").value.trim()) {
         setStatus("status-video", "LLM 正在按项目信息生成镜头提示词…", "warn");
         try {
-          const gp = await call("gen_video_prompt", { id: state.project.id });
+          const gp = await call("gen_video_prompt", { id: state.project.id, extra: $("video-prompt-extra").value.trim() });
           if (gp.data && gp.data.prompt) $("video-prompt").value = gp.data.prompt;
           setStatus("status-prompt", "已按项目信息自动生成镜头提示词", "ok");
         } catch { /* 生成失败就交给后端兜底 */ }
@@ -1174,6 +1382,7 @@ function bind() {
       const out = await call("gen_video", {
         id: state.project.id,
         prompt: $("video-prompt").value || "",
+        prompt_extra: $("video-prompt-extra").value.trim(),
       });
       state.project = out.data.project;
       renderProject();
@@ -1229,25 +1438,57 @@ function bind() {
     if (!state.project) { toast("请先打开一个项目", "bad"); return; }
     const f = $("auto-bgm-file").files;
     if (!f || !f.length) { toast("请先选择 BGM 音频文件", "bad"); return; }
-    setStatus("status-bgm", "上传 BGM…", "warn");
     try {
-      const up = await uploadPluginFile(f[0], 0);
-      const out = await call("add_material", { id: state.project.id, file: up.filename, kind: "audio", name: f[0].name });
+      await uploadBgmAndSelect(f[0]);
       $("auto-bgm-file").value = "";
-      await openProject(state.project.id);
-      const sel = $("auto-bgm-select");
-      if (sel && out.data && out.data.id) sel.value = "m:" + out.data.id;
-      setStatus("status-bgm", "已加入项目素材并选为 BGM", "ok");
-      toast("BGM 已加入项目", "ok");
     } catch (err) {
       setStatus("status-bgm", String(err.message || err), "bad");
       throw err;
     }
   }));
 
+  /* 选完 BGM 文件就自动上传 + 加进项目素材 + 选为 BGM（不用再点按钮） */
+  $("auto-bgm-file").addEventListener("change", () => withBusy("btn-upload-bgm", async () => {
+    if (!state.project) { toast("请先打开一个项目", "bad"); return; }
+    const f = $("auto-bgm-file").files;
+    if (!f || !f.length) return;
+    try {
+      await uploadBgmAndSelect(f[0]);
+    } catch (err) {
+      setStatus("status-bgm", String(err.message || err), "bad");
+      throw err;
+    } finally {
+      $("auto-bgm-file").value = "";
+    }
+  }));
+
+  /* 切换 BGM 下拉：写回项目 bgm_material_id，下次打开/一键出片都记得 */
+  $("auto-bgm-select").addEventListener("change", () => {
+    const p = state.project;
+    if (!p) return;
+    const v = $("auto-bgm-select").value || "";
+    const mid = v.startsWith("m:") ? v.slice(2) : "";
+    p.bgm_material_id = mid;
+    const name = mid ? (Array.from($("auto-bgm-select").selectedOptions || []).map((o) => o.textContent.replace("（项目素材）", "")).join("") || ("素材 " + mid)) : "";
+    setStatus("status-bgm", mid ? `BGM 已选：${name}` : "BGM：不加", "ok");
+    call("update_project", { id: p.id, bgm_material_id: mid }).catch(() => {});
+  });
+
   $("btn-auto-edit").addEventListener("click", () => withBusy("btn-auto-edit", async () => {
     if (!state.project) { toast("请先新建项目", "bad"); return; }
     if (!state.project.video_file) { toast("请先生成数字人视频", "bad"); return; }
+    try {
+      // 文件框里选了 BGM 但还没上传（或上传请求没发出去）：这里兜底先上传并选为 BGM
+      const pend = $("auto-bgm-file").files;
+      if (pend && pend.length) {
+        await uploadBgmAndSelect(pend[0]);
+        $("auto-bgm-file").value = "";
+      }
+    } catch (err) {
+      setStatus("status-bgm", String(err.message || err), "bad");
+      throw err;
+    }
+    const bgmVal = $("auto-bgm-select") ? $("auto-bgm-select").value || "" : "";
     setStatus("status-auto-edit", "自动剪辑中（收紧停顿 / 字幕对齐 / 合成，约 2-4 分钟）…", "warn");
     try {
       const c = readEditControls();
@@ -1261,14 +1502,19 @@ function bind() {
         sub_size: c.sub_size,
         sub_y: c.sub_y,
         title_size: c.title_size,
-        bgm: $("auto-bgm-select") ? $("auto-bgm-select").value || "" : "",
+        bgm: bgmVal,
         label: "自动剪辑版",
         set_final: "1",
       });
       state.project = out.data.project;
       renderProject();
-      setStatus("status-auto-edit", out.summary || "自动剪辑完成", "ok");
-      toast(out.summary || "自动剪辑完成", "ok");
+      const tl = (out.data && out.data.timeline) || {};
+      const bgmNote = tl.bgm
+        ? `；已混入 BGM：${tl.bgm}（音量 ${Math.round((Number(tl.bgm_vol) || 0) * 100)}%）`
+        : "；未加 BGM（下拉选的是「不加 BGM」）";
+      const okMsg = (out.summary || "自动剪辑完成") + bgmNote;
+      setStatus("status-auto-edit", okMsg, "ok");
+      toast(okMsg, "ok");
       await loadProjects(state.project.id);
       void loadTasks();
     } catch (err) {
@@ -1397,6 +1643,8 @@ function bind() {
       video_engine: $("set-video-engine") ? $("set-video-engine").value : "",
       comfyui_url: $("set-comfyui-url") ? $("set-comfyui-url").value : "",
       local_dh_crop_x: $("set-local-crop-x") ? $("set-local-crop-x").value : "",
+      local_dh_vram: $("set-local-vram") ? $("set-local-vram").value : "",
+      local_dh_chunk_sec: $("set-local-chunk") ? $("set-local-chunk").value : "",
       max_duration: $("set-max-duration").value,
       speech_rate: $("set-speech-rate").value,
       tts_tone: $("set-tts-tone").value,

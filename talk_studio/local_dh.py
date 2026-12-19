@@ -61,6 +61,48 @@ def comfy_alive(url: str = "") -> dict[str, Any]:
         return {"ok": False, "error": str(exc)[:200]}
 
 
+def comfy_free(url: str = "", unload_models: bool = True) -> bool:
+    """请求 ComfyUI 在下一段开始前卸载模型、清空显存缓存。
+
+    等价于人工工作流末尾的 LayerUtility: PurgeVRAM V2 —— ComfyUI 收到 /free 后会打好
+    unload_models / free_memory 两个队列 flag，在下一段 prompt 开跑前执行 unload + gc + soft_empty_cache。
+    """
+    try:
+        comfy_post("/free", {"unload_models": bool(unload_models), "free_memory": True}, url, timeout=20)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_OOM_RE = re.compile(
+    r"(out of memory|OutOfMemory|Insufficient free GPU memory|would exceed allowed memory|"
+    r"allocation on device|failed to allocate|not enough memory|cudaMalloc|CUDA error|"
+    r"device-side assert|Tela worker exited|worker exited)",
+    re.I,
+)
+
+
+def is_oom_error(text: str) -> bool:
+    """判断 ComfyUI / Tela 返回的错误是不是显存不足（含 Tela worker 撑挂）。"""
+    return bool(_OOM_RE.search(str(text or "")))
+
+
+# Tela 的显存预算（MieTelaRuntimeSettings.vram_budget）：auto = 用满显卡，数字是 Tela 自己的显存上限。
+# 爆显存时的降档顺序：先回到能用的最大档，再逐级收紧，逼 Tela 把权重流式化（更省显存、更慢）。
+BUDGET_LADDER = ("auto", "16gb", "12gb", "8gb", "6gb")
+
+
+def next_budget(current: str) -> str:
+    """OOM 重试用的下一档显存预算；已经是最后一档时返回空串（不能再降）。"""
+    cur = str(current or "auto").strip().lower() or "auto"
+    if cur not in BUDGET_LADDER:
+        return "16gb"
+    i = BUDGET_LADDER.index(cur)
+    if i + 1 >= len(BUDGET_LADDER):
+        return ""
+    return BUDGET_LADDER[i + 1]
+
+
 def upload_file(local_path: Path | str, name: str | None = None, url: str = "") -> str:
     """上传图片/音频到 ComfyUI input 目录，返回 ComfyUI 里的文件名。"""
     name = name or os.path.basename(str(local_path))

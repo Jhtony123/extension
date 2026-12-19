@@ -1,6 +1,6 @@
 {
   "name": "talk_studio",
-  "version": "0.13.1",
+  "version": "0.19.0",
   "display_name": "口播工作台",
   "description": "口播数字人工作台：多项目 → 文案改写 → 配音（CosyVoice / Qwen-Audio-TTS 可选）→ 数字人口播视频（引擎可选：RunningHub 付费云 / 本地 ComfyUI MiniMax H3 R2V 零费用，按停顿分片拼接）→ 配图可选 → 内置时间轴自动剪辑 → 质检报告 → 剪映工程；全部操作都有 MCP 工具。",
   "entry_script": "run.py",
@@ -108,7 +108,7 @@
     },
     {
       "name": "talk_studio__update_project",
-      "description": "更新口播项目字段（文案、标题、话题、音色、形象等）；修改文案会清空下游配音/成片。",
+      "description": "更新口播项目字段（文案、标题、话题、音色、形象、镜头提示词补充要求 video_prompt_extra、自动剪辑 BGM 选择 bgm_material_id 等）；修改文案会清空下游配音/成片。",
       "permission": "action",
       "action": "update_project",
       "params": [
@@ -119,7 +119,9 @@
         "voice_id",
         "avatar_id",
         "source_text",
-        "title"
+        "title",
+        "video_prompt_extra",
+        "bgm_material_id"
       ]
     },
     {
@@ -184,36 +186,39 @@
     },
     {
       "name": "talk_studio__rewrite_copy",
-      "description": "用大模型把原文案改写成全新的口播文案（style 改写风格；markers=1 让文案带【笑】【停顿】等语气标记，TTS 会演出来）。",
+      "description": "用大模型把原文案改写成全新的口播文案（style 改写风格；markers=1 让文案带【笑】【停顿】等语气标记，TTS 会演出来；extra=用户补充要求，如「开头更抓人、少用书面词」）。",
       "permission": "action",
       "action": "rewrite_copy",
       "params": [
         "id",
         "style",
-        "markers"
+        "markers",
+        "extra"
       ]
     },
     {
       "name": "talk_studio__humanize_copy",
-      "description": "去 AI 味：按 humanizer-zh 规则（31 条模式 + 口播补充）把当前文案润色成自然人话——合并短句连发、控制设问密度、去掉套话与拔高，同时不新增事实、保留限定词与【】语气标记。",
+      "description": "去 AI 味：按 humanizer-zh 规则（31 条模式 + 口播补充）把当前文案润色成自然人话——合并短句连发、控制设问密度、去掉套话与拔高，同时不新增事实、保留限定词与【】语气标记。extra=用户补充要求。",
       "permission": "action",
       "action": "humanize_copy",
       "params": [
-        "id"
+        "id",
+        "extra"
       ]
     },
     {
       "name": "talk_studio__gen_titles",
-      "description": "用大模型生成标题候选与话题标签。",
+      "description": "用大模型生成标题候选与话题标签（extra=用户补充要求）。",
       "permission": "action",
       "action": "gen_titles",
       "params": [
-        "id"
+        "id",
+        "extra"
       ]
     },
     {
       "name": "talk_studio__tts",
-      "description": "用克隆音色合成配音（百炼 CosyVoice）：解析文案里的【笑】【叹气】【停顿】【轻声】【重音】【快】【慢】标记；tone 语气 natural/lively/calm/warm；instruction 自定义语气。",
+      "description": "用克隆音色合成配音（百炼 CosyVoice / Qwen-Audio-TTS）：解析文案里的【笑】【叹气】【停顿】【轻声】【重音】【快】【慢】标记（仅 CosyVoice）；tone 语气 natural/lively/calm/warm；instruction 自定义语气；model 可切换同家族模型型号对比（如 qwen-audio-3.1-tts-flash ↔ qwen-audio-3.1-tts-plus）。",
       "permission": "action",
       "action": "tts",
       "params": [
@@ -221,12 +226,13 @@
         "voice_id",
         "speech_rate",
         "tone",
-        "instruction"
+        "instruction",
+        "model"
       ]
     },
     {
       "name": "talk_studio__run_pipeline",
-      "description": "一键执行文案→配音流水线：steps 默认 rewrite,humanize,titles,tts（humanize=去AI味）；可传 style/tone/markers/speech_rate/voice_id。不会提交 RunningHub 视频任务。",
+      "description": "一键执行文案→配音流水线：steps 默认 rewrite,humanize,titles,tts（humanize=去AI味）；可传 style/tone/markers/speech_rate/voice_id/model。不会提交 RunningHub 视频任务。",
       "permission": "action",
       "action": "run_pipeline",
       "params": [
@@ -236,21 +242,23 @@
         "markers",
         "speech_rate",
         "voice_id",
-        "steps"
+        "steps",
+        "model"
       ]
     },
     {
       "name": "talk_studio__gen_video_prompt",
-      "description": "按项目信息用 LLM 生成数字人视频镜头提示词（标题、口播文案、形象、场景图、画面比例），只返回提示词文本，不提交视频、不扣费。",
+      "description": "按项目信息用 LLM 生成数字人视频镜头提示词（标题、口播文案、形象、场景图、画面比例），extra=用户补充要求（如「多用手势、表情更松弛」；不传则用项目里保存的 video_prompt_extra），只返回提示词文本，不提交视频、不扣费。",
       "permission": "action",
       "action": "gen_video_prompt",
       "params": [
-        "id"
+        "id",
+        "extra"
       ]
     },
     {
       "name": "talk_studio__gen_video",
-      "description": "提交数字人口播视频任务（人物图+音频）。prompt 留空时：先用形象自带 prompt，否则由 LLM 按项目信息（标题/文案/形象/场景图/画面比例）动态生成镜头提示词（也可先调 gen_video_prompt 预览）。引擎由 engine 或设置 video_engine 决定：runninghub（付费，长音频按 video_chunk_sec 分 15 秒段，每段约 8 分钟）或 local_comfyui（本地 ComfyUI MiniMax H3 Tela R2V，0 费用，自动把人物照裁 9:16、按停顿分片，每段约 10 秒、约 13 分钟，串行排队）。",
+      "description": "提交数字人口播视频任务（人物图+音频）。prompt 留空时：先用形象自带 prompt，否则由 LLM 按项目信息（标题/文案/形象/场景图/画面比例 + prompt_extra 用户补充要求）动态生成镜头提示词（也可先调 gen_video_prompt 预览）。引擎由 engine 或设置 video_engine 决定：runninghub（付费，长音频按 video_chunk_sec 分 15 秒段，每段约 8 分钟）或 local_comfyui（本地 ComfyUI MiniMax H3 Tela R2V，0 费用，自动把人物照裁 9:16、按停顿分片，每段约 10 秒、约 13 分钟，串行排队）。",
       "permission": "action",
       "action": "gen_video",
       "params": [
@@ -259,7 +267,8 @@
         "duration",
         "aspect",
         "megapixels",
-        "engine"
+        "engine",
+        "prompt_extra"
       ]
     },
     {
@@ -545,7 +554,7 @@
     },
     {
       "name": "talk_studio__auto_edit",
-      "description": "内置时间轴引擎一键成片：死气口收紧 + 配图空镜叠化 + 逐句字幕 + 片头标题 + 收尾大字 + BGM 混音。bgm 传项目素材里的音频素材 id（如 m:12 或 12），不传/空 = 不加 BGM（剪映曲库同步不了，先用 add_material 把音频加进项目素材）。shots 可传 JSON 指定配图落点（file/start/end，默认按原时间轴），不传则按句子边界自动分配。",
+      "description": "内置时间轴引擎一键成片：死气口收紧 + 配图空镜叠化 + 逐句字幕 + 片头标题 + 收尾大字 + BGM 混音。bgm 传项目素材里的音频素材 id（如 m:12 或 12）；不传（省略 bgm）= 沿用项目里保存的 BGM 选择（bgm_material_id，界面下拉选的 / 上次自动剪辑用的）；传空串或 none = 明确不加 BGM。剪映曲库同步不了，先用 add_material 把音频加进项目素材。shots 可传 JSON 指定配图落点（file/start/end，默认按原时间轴），不传则按句子边界自动分配。",
       "permission": "action",
       "action": "auto_edit",
       "params": [
