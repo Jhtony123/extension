@@ -3,3 +3,5 @@ __pycache__/
 *.db
 uploads/
 .DS_Store
+*.bak*
+*.bak_*

@@ -1,0 +1,525 @@
+{
+  "name": "talk_studio",
+  "version": "0.8.0",
+  "display_name": "口播工作台",
+  "description": "口播数字人工作台：多项目 → 文案改写 → 配音（CosyVoice / Qwen-Audio-TTS 可选）→ 数字人口播视频（引擎可选：RunningHub 付费云 / 本地 ComfyUI MiniMax H3 R2V 零费用，按停顿分片拼接）→ 配图可选 → 内置时间轴自动剪辑 → 质检报告 → 剪映工程；全部操作都有 MCP 工具。",
+  "entry_script": "run.py",
+  "allowed_domains": [
+    "dashscope.aliyuncs.com",
+    "api.deepseek.com",
+    "localhost",
+    "127.0.0.1"
+  ],
+  "table_prefix": "ext_talk_studio_",
+  "cdp_endpoint": "http://127.0.0.1:9222",
+  "job_lock_name": "talk_studio.job",
+  "ui_entry": "ui/index.html",
+  "ui": {
+    "mode": "custom",
+    "pages": [
+      {
+        "id": "workbench",
+        "title": "工作台",
+        "hash": "#/workbench",
+        "default": true
+      },
+      {
+        "id": "assets",
+        "title": "素材库",
+        "hash": "#/assets"
+      },
+      {
+        "id": "tasks",
+        "title": "任务记录",
+        "hash": "#/tasks"
+      },
+      {
+        "id": "settings",
+        "title": "设置",
+        "hash": "#/settings"
+      }
+    ]
+  },
+  "activate_group": "ext_talk_studio",
+  "skills": [
+    "page_assist"
+  ],
+  "data_dir_policy": "both",
+  "auth": {
+    "mode": "none",
+    "profile": "",
+    "login_url": "",
+    "domains": []
+  },
+  "sources": [
+    {
+      "id": "primary",
+      "type": "plugin_script",
+      "label": "插件脚本",
+      "config": {}
+    }
+  ],
+  "task_links": {
+    "task_id": "",
+    "script_name": "",
+    "on_job": "none"
+  },
+  "async_hooks": {
+    "on_start": "notify_ui",
+    "on_progress": "none",
+    "on_finish": "notify_ui"
+  },
+  "mcp_tools": [
+    {
+      "name": "talk_studio__check_env",
+      "description": "检查口播工作台依赖是否就绪：百炼配音 Key、大模型 Key、RunningHub Key 与余额。",
+      "permission": "action",
+      "action": "check_env",
+      "params": []
+    },
+    {
+      "name": "talk_studio__list_projects",
+      "description": "列出口播项目（最近优先）。",
+      "permission": "action",
+      "action": "list_projects",
+      "params": [
+        "limit"
+      ]
+    },
+    {
+      "name": "talk_studio__get_project",
+      "description": "读取单个口播项目全部字段、素材列表（materials）与成片版本列表（outputs / final_url）。",
+      "permission": "action",
+      "action": "get_project",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__create_project",
+      "description": "新建口播项目（可带原文案、标题、materials 素材文件名列表）；每个项目是独立工程。",
+      "permission": "action",
+      "action": "create_project",
+      "params": [
+        "source_text",
+        "title",
+        "materials"
+      ]
+    },
+    {
+      "name": "talk_studio__update_project",
+      "description": "更新口播项目字段（文案、标题、话题、音色、形象等）；修改文案会清空下游配音/成片。",
+      "permission": "action",
+      "action": "update_project",
+      "params": [
+        "id",
+        "copy_text",
+        "title_text",
+        "topics",
+        "voice_id",
+        "avatar_id",
+        "source_text",
+        "title"
+      ]
+    },
+    {
+      "name": "talk_studio__delete_project",
+      "description": "删除口播项目。",
+      "permission": "action",
+      "action": "delete_project",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__list_materials",
+      "description": "列出口播项目里用户补充的素材（图片/视频/音频）。",
+      "permission": "action",
+      "action": "list_materials",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__add_material",
+      "description": "把一个已上传到插件 uploads 目录的文件登记为该项目的素材（图片/视频/音频，供后期剪辑使用）。",
+      "permission": "action",
+      "action": "add_material",
+      "params": [
+        "id",
+        "file",
+        "kind",
+        "name"
+      ]
+    },
+    {
+      "name": "talk_studio__delete_material",
+      "description": "删除项目里的一条素材记录。",
+      "permission": "action",
+      "action": "delete_material",
+      "params": [
+        "id",
+        "material_id"
+      ]
+    },
+    {
+      "name": "talk_studio__extract_copy",
+      "description": "粘贴抖音分享链接/分享文案，自动下载视频并转写成原文案（source_text）。",
+      "permission": "action",
+      "action": "extract_copy",
+      "params": [
+        "id",
+        "link"
+      ]
+    },
+    {
+      "name": "talk_studio__extract_copy_file",
+      "description": "用已上传到素材的本地视频/音频文件，转写成原文案（source_text）。",
+      "permission": "action",
+      "action": "extract_copy_file",
+      "params": [
+        "id",
+        "file"
+      ]
+    },
+    {
+      "name": "talk_studio__rewrite_copy",
+      "description": "用大模型把原文案改写成全新的口播文案（style 改写风格；markers=1 让文案带【笑】【停顿】等语气标记，TTS 会演出来）。",
+      "permission": "action",
+      "action": "rewrite_copy",
+      "params": [
+        "id",
+        "style",
+        "markers"
+      ]
+    },
+    {
+      "name": "talk_studio__gen_titles",
+      "description": "用大模型生成标题候选与话题标签。",
+      "permission": "action",
+      "action": "gen_titles",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__tts",
+      "description": "用克隆音色合成配音（百炼 CosyVoice）：解析文案里的【笑】【叹气】【停顿】【轻声】【重音】【快】【慢】标记；tone 语气 natural/lively/calm/warm；instruction 自定义语气。",
+      "permission": "action",
+      "action": "tts",
+      "params": [
+        "id",
+        "voice_id",
+        "speech_rate",
+        "tone",
+        "instruction"
+      ]
+    },
+    {
+      "name": "talk_studio__run_pipeline",
+      "description": "一键执行文案→配音流水线：steps 默认 rewrite,titles,tts；可传 style/tone/markers/speech_rate/voice_id。不会提交 RunningHub 视频任务。",
+      "permission": "action",
+      "action": "run_pipeline",
+      "params": [
+        "id",
+        "style",
+        "tone",
+        "markers",
+        "speech_rate",
+        "voice_id",
+        "steps"
+      ]
+    },
+    {
+      "name": "talk_studio__gen_video",
+      "description": "提交数字人口播视频任务（人物图+音频）。引擎由 engine 或设置 video_engine 决定：runninghub（付费，长音频按 video_chunk_sec 分 15 秒段，每段约 8 分钟）或 local_comfyui（本地 ComfyUI MiniMax H3 Tela R2V，0 费用，自动把人物照裁 9:16、按停顿分片，每段约 10 秒、约 13 分钟，串行排队）。",
+      "permission": "action",
+      "action": "gen_video",
+      "params": [
+        "id",
+        "prompt",
+        "duration",
+        "aspect",
+        "megapixels",
+        "engine"
+      ]
+    },
+    {
+      "name": "talk_studio__video_status",
+      "description": "查询数字人视频任务进度（RunningHub 或本地 ComfyUI 均可），全部片段完成后自动下载并拼接成片。",
+      "permission": "action",
+      "action": "video_status",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__gen_subtitle",
+      "description": "自动生成字幕：把文案分句并对齐配音时间，产出 SRT（存入项目 subtitle_file）。",
+      "permission": "action",
+      "action": "gen_subtitle",
+      "params": [
+        "id",
+        "max_chars"
+      ]
+    },
+    {
+      "name": "talk_studio__apply_edit",
+      "description": "成片剪辑：按样式参数把字幕/标题烧进成片（字体、字号、颜色、描边、X/Y 百分比位置），生成剪辑成片 edit_file。",
+      "permission": "action",
+      "action": "apply_edit",
+      "params": [
+        "id",
+        "font",
+        "sub_enabled",
+        "sub_size",
+        "sub_color",
+        "sub_outline_color",
+        "sub_outline_w",
+        "sub_x",
+        "sub_y",
+        "title_enabled",
+        "title_text",
+        "title_size",
+        "title_color",
+        "title_outline_color",
+        "title_outline_w",
+        "title_x",
+        "title_y",
+        "max_chars"
+      ]
+    },
+    {
+      "name": "talk_studio__export_to_jianying",
+      "description": "导出剪映导入包（成片+配音+SRT+标题+文案+导入指令），之后交给剪映 MCP（/jianying-create）建多轨工程。",
+      "permission": "action",
+      "action": "export_to_jianying",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__list_outputs",
+      "description": "列出项目的全部成片版本（数字人原片/字幕标题版/剪映成片/外部导入），含是否最终成品。",
+      "permission": "action",
+      "action": "list_outputs",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__set_final_output",
+      "description": "把某个成片版本设为该项目的「最终成品」（项目卡片据此预览）。",
+      "permission": "action",
+      "action": "set_final_output",
+      "params": [
+        "id",
+        "output_id"
+      ]
+    },
+    {
+      "name": "talk_studio__delete_output",
+      "description": "删除项目的一个成片版本。",
+      "permission": "action",
+      "action": "delete_output",
+      "params": [
+        "id",
+        "output_id"
+      ]
+    },
+    {
+      "name": "talk_studio__import_output",
+      "description": "把外部成片（如剪映导出的 mp4 本地路径）同步进项目的成片版本，默认设为最终成品。",
+      "permission": "action",
+      "action": "import_output",
+      "params": [
+        "id",
+        "path",
+        "label",
+        "kind",
+        "source",
+        "set_final"
+      ]
+    },
+    {
+      "name": "talk_studio__enroll_voice",
+      "description": "上传参考音频创建克隆音色（百炼 CosyVoice v3.5）。",
+      "permission": "action",
+      "action": "enroll_voice",
+      "params": [
+        "name",
+        "audio_file",
+        "ref_text",
+        "model"
+      ]
+    },
+    {
+      "name": "talk_studio__list_voices",
+      "description": "列出已克隆的音色。",
+      "permission": "action",
+      "action": "list_voices",
+      "params": []
+    },
+    {
+      "name": "talk_studio__set_default_voice",
+      "description": "把某个音色设为默认。",
+      "permission": "action",
+      "action": "set_default_voice",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__delete_voice",
+      "description": "删除音色记录。",
+      "permission": "action",
+      "action": "delete_voice",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__list_avatars",
+      "description": "列出数字人形象。",
+      "permission": "action",
+      "action": "list_avatars",
+      "params": []
+    },
+    {
+      "name": "talk_studio__add_avatar",
+      "description": "添加数字人形象（上传的人物图片）。",
+      "permission": "action",
+      "action": "add_avatar",
+      "params": [
+        "name",
+        "image_file",
+        "prompt",
+        "width",
+        "height"
+      ]
+    },
+    {
+      "name": "talk_studio__set_default_avatar",
+      "description": "把某个形象设为默认。",
+      "permission": "action",
+      "action": "set_default_avatar",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__delete_avatar",
+      "description": "删除数字人形象记录。",
+      "permission": "action",
+      "action": "delete_avatar",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__list_tasks",
+      "description": "列出生成任务记录。",
+      "permission": "action",
+      "action": "list_tasks",
+      "params": [
+        "limit",
+        "project_id"
+      ]
+    },
+    {
+      "name": "talk_studio__get_settings",
+      "description": "读取工作台设置。",
+      "permission": "action",
+      "action": "get_settings",
+      "params": []
+    },
+    {
+      "name": "talk_studio__save_settings",
+      "description": "保存工作台设置（RunningHub 应用 ID、画面比例、提示词、语速、视频引擎、本地 ComfyUI 地址、配音模型、配图来源、自动剪辑等）。",
+      "permission": "action",
+      "action": "save_settings",
+      "params": [
+        "rh_app_id",
+        "rh_aspect",
+        "rh_megapixels",
+        "scene_file",
+        "tts_model",
+        "tts_tone",
+        "tts_pause_ms",
+        "video_prompt",
+        "max_duration",
+        "speech_rate",
+        "rewrite_style",
+        "rewrite_markers",
+        "video_chunk_sec",
+        "illustrate_provider",
+        "illustrate_count",
+        "rh_t2i_app_id",
+        "rh_t2i_prompt_node",
+        "auto_edit_fps",
+        "auto_edit_crf",
+        "auto_edit_fade",
+        "auto_edit_tighten",
+        "auto_edit_pause_target",
+        "auto_edit_bgm_mode",
+        "auto_edit_bgm_vol",
+        "video_engine",
+        "comfyui_url",
+        "local_dh_chunk_sec",
+        "local_dh_crop_x",
+        "local_dh_vram",
+        "local_dh_seed"
+      ]
+    },
+    {
+      "name": "talk_studio__illustrate",
+      "description": "按口播文案生成配图（可选）：provider=comfyui（本地 ComfyUI MOSS 文生图）|runninghub；不传 prompts 时用大模型按文案自动生成提示词；生成后自动登记为项目素材。",
+      "permission": "action",
+      "action": "illustrate",
+      "params": [
+        "id",
+        "provider",
+        "prompts",
+        "count"
+      ]
+    },
+    {
+      "name": "talk_studio__auto_edit",
+      "description": "内置时间轴引擎一键成片：死气口收紧 + 配图空镜叠化 + 逐句字幕 + 片头标题 + 收尾大字 + BGM混音。shots 可传 JSON 指定配图落点（file/start/end，默认按原时间轴），不传则按句子边界自动分配。",
+      "permission": "action",
+      "action": "auto_edit",
+      "params": [
+        "id",
+        "shots",
+        "title_text",
+        "ending_text",
+        "tighten",
+        "fade",
+        "pause_target",
+        "bgm",
+        "bgm_vol",
+        "fps",
+        "crf",
+        "sub_font",
+        "sub_size",
+        "sub_y",
+        "title_font",
+        "title_size",
+        "ending_size",
+        "ending_start",
+        "label",
+        "set_final"
+      ]
+    },
+    {
+      "name": "talk_studio__qa_report",
+      "description": "成片质检：长停顿列表 / 响度 LUFS / 字幕回读 CER / 抽帧拼图，结果写入项目 qa_json。",
+      "permission": "action",
+      "action": "qa_report",
+      "params": [
+        "id",
+        "output_id"
+      ]
+    }
+  ]
+}
