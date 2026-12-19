@@ -180,3 +180,13 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
 - **生成视频 `gen_video`**：`prompt` 显式传入 > 形象自带 `prompt` > **LLM 动态生成**（原来第三级读 settings.video_prompt 已删除）
 - **新 MCP 工具** `talk_studio__gen_video_prompt(id)`：只生成并返回提示词，不提交视频、不扣费
 - **UI**：第 5 步「镜头提示词」新增「AI 生成镜头提示词」按钮；点「生成视频」时若输入框为空，先用 LLM 生成并填进输入框（留档可见），再提交
+
+## v0.12.0 · 音色试听修复（素材库「我的音色」预览不响）
+
+- 根因：种子音色的 `ref_audio = 音色.mp3` 在 uploads 里已不存在（被清掉），`list_voices` 仍返回 `ref_audio_url` → `<audio>` 404 无法播放
+- 修复：
+  - `list_voices` 只在本地参考音频文件真实存在时才返回 `ref_audio_url`
+  - 新增 action `voice_preview(id)`：① 本地参考音频在 → 直接返回 URL；② 不在 → 调百炼 `bl speech voice preview --id <voice_id>` 取回参考音频，存 uploads 并回填 `ref_audio`（不扣费）；③ 仍失败 → 用该音色合成一句「你好，这是我的声音试听。谢谢。」（走一次 TTS）
+  - `services.download_voice_ref(voice_id, out_path)`：调用 voice preview 并落盘（兼容只返回 resource_link 的情况）
+  - 素材库音色卡片常驻 `<audio>` + 「试听」按钮（按需取音频，不自动请求）
+  - MCP 工具新增 `talk_studio__voice_preview`

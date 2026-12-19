@@ -547,8 +547,9 @@ function renderVoiceCards() {
       <div class="card__title">${escapeHtml(v.name)} ${v.is_default ? '<span class="badge">默认</span>' : ""}</div>
       <div class="card__meta">${escapeHtml(v.voice_id)}</div>
       <div class="card__meta">模型 ${escapeHtml(v.model || "")}</div>
-      ${v.ref_audio_url ? `<audio controls preload="none" src="${escapeAttr(v.ref_audio_url)}"></audio>` : ""}
+      <audio controls preload="none" ${v.ref_audio_url ? `src="${escapeAttr(v.ref_audio_url)}"` : ""}></audio>
       <div class="card__actions">
+        <button class="btn btn--sm" data-voice-preview="${v.id}">试听</button>
         ${v.is_default ? "" : `<button class="btn btn--sm" data-voice-default="${v.id}">设为默认</button>`}
         <button class="btn btn--sm btn--ghost" data-voice-del="${v.id}">删除</button>
       </div>`;
@@ -1265,6 +1266,22 @@ function bind() {
     if (!(t instanceof HTMLElement)) return;
     const defId = t.getAttribute("data-voice-default");
     const delId = t.getAttribute("data-voice-del");
+    const prevId = t.getAttribute("data-voice-preview");
+    if (prevId) void withBusy(null, async () => {
+      const card = t.closest(".card");
+      const audio = card ? card.querySelector("audio") : null;
+      try {
+        const out = await call("voice_preview", { id: Number(prevId) });
+        const url = (out.data && out.data.url) || "";
+        if (!url || !audio) { toast("试听音频获取失败", "bad"); return; }
+        audio.src = url + (url.includes("?") ? "&" : "?") + "t=" + Date.now();
+        audio.hidden = false;
+        try { await audio.play(); } catch { /* 自动播放被拦时用户可点播放条 */ }
+        if (out.data && out.data.kind === "sample") toast(out.summary || "已合成试听", "ok");
+      } catch (err) {
+        toast(String(err.message || err), "bad");
+      }
+    });
     if (defId) void withBusy(null, async () => { await call("set_default_voice", { id: Number(defId) }); await loadVoices(); toast("已设为默认音色", "ok"); });
     if (delId) void withBusy(null, async () => {
       if (!confirm("删除这个音色记录？（不会删除百炼账户里的音色）")) return;

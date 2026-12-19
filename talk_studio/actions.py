@@ -1702,8 +1702,53 @@ def list_voices(**_kw: Any) -> dict[str, Any]:
     with st.conn() as c:
         items = st.rows(c, "SELECT * FROM ext_talk_studio_voices ORDER BY is_default DESC, id DESC")
     for it in items:
-        it["ref_audio_url"] = _media_url("uploads", it.get("ref_audio") or "")
+        ref = (it.get("ref_audio") or "").strip()
+        # 本地参考音频还在才给 URL（本地被清掉时前端改为调 voice_preview 现取/现合成）
+        it["ref_audio_url"] = _media_url("uploads", ref) if (ref and (st.uploads_dir() / ref).is_file()) else ""
     return _ok(f"共 {len(items)} 个音色", {"items": items})
+
+
+_VOICE_PREVIEW_TEXT = "你好，这是我的声音试听。谢谢。"
+
+
+def voice_preview(id: Any = None, **_kw: Any) -> dict[str, Any]:
+    """音色试听：优先用本地参考音频；本地缺失就从百炼取回参考音频；再不行用该音色合成一句试听。"""
+    vid = _int(id)
+    if not vid:
+        return _err("缺少音色 id")
+    st.ensure_seed()
+    with st.conn() as c:
+        vrow = st.one(c, "SELECT * FROM ext_talk_studio_voices WHERE id = ?", (vid,))
+    if not vrow:
+        return _err(f"音色不存在：{vid}", "not_found")
+    up = st.uploads_dir()
+    ref = (vrow.get("ref_audio") or "").strip()
+    if ref and (up / ref).is_file():
+        return _ok("参考音频", {"url": _media_url("uploads", ref), "kind": "ref"})
+
+    # 1) 从百炼取回克隆音色的参考音频（不扣费）
+    voice_id = str(vrow.get("voice_id") or "").strip()
+    if voice_id:
+        try:
+            fname = f"voice_ref_{vid}_{int(time.time())}.wav"
+            sv.download_voice_ref(voice_id, up / fname)
+            with st.conn() as c:
+                c.execute("UPDATE ext_talk_studio_voices SET ref_audio = ? WHERE id = ?", (fname, vid))
+            return _ok("已从百炼取回参考音频", {"url": _media_url("uploads", fname), "kind": "ref"})
+        except Exception:  # noqa: BLE001
+            pass
+
+    # 2) 兜底：用该音色合成一句试听
+    settings = st.get_settings()
+    model = str(vrow.get("model") or settings.get("tts_model") or "cosyvoice-v3.5-plus").strip()
+    try:
+        fname = f"voice_preview_{vid}_{int(time.time())}.wav"
+        outp = up / fname
+        dur = sv.synth_tts(model=model, voice_id=voice_id, text=_VOICE_PREVIEW_TEXT, out_path=outp,
+                           speech_rate=1.0, instruction="", pause_ms=0)
+    except Exception as exc:  # noqa: BLE001
+        return _err(f"试听失败：{exc}")
+    return _ok(f"已合成试听（{dur} 秒）", {"url": _media_url("uploads", fname), "kind": "sample", "duration": dur})
 
 
 def set_default_voice(id: Any = None, **_kw: Any) -> dict[str, Any]:

@@ -387,6 +387,29 @@ def enroll_voice_qwen(audio_path: Path, model: str = "qwen-audio-3.1-tts-plus") 
     return str(vid)
 
 
+def download_voice_ref(voice_id: str, out_path: Path, timeout: int = 120) -> Path:
+    """从百炼取回克隆音色的参考音频（voice preview），下载到 out_path。返回文件路径。"""
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out = _bl_speech(["voice", "preview", "--id", str(voice_id), "--out", str(out_path)], timeout=timeout)
+    if out_path.is_file() and out_path.stat().st_size > 1000:
+        return out_path
+    # 有些版本只返回 resource_link 不落盘 → 自己下载
+    try:
+        data = json.loads(out)
+    except Exception:  # noqa: BLE001
+        data = {}
+    url = str(data.get("resource_link") or (data.get("output") or {}).get("resource_link") or "").strip()
+    if not url:
+        raise RuntimeError("百炼未返回该音色的参考音频（" + (out or "")[:180] + "）")
+    req = urllib.request.Request(url, headers={"User-Agent": "talk_studio"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        out_path.write_bytes(r.read())
+    if not out_path.is_file() or out_path.stat().st_size < 1000:
+        raise RuntimeError("参考音频下载失败")
+    return out_path
+
+
 def qwen_tts(*, voice_id: str, text: str, out_path: Path, model: str = "qwen-audio-3.1-tts-plus",
              speech_rate: float = 1.0, instruction: str = "", pause_ms: int = 0) -> float:
     """Qwen-Audio-TTS 合成：按段落/语气标记切段合成，段间插静音，写出 24k mono 16bit WAV。"""
