@@ -887,7 +887,11 @@ function bind() {
     let out = await call("rewrite_copy", { id: pid, style: $("rewrite-style").value || "natural" });
     state.project = out.data.project;
     renderProject();
-    setStatus("status-rewrite", "① 改写完成", "ok");
+    setStatus("status-rewrite", "① 改写完成，去 AI 味…", "warn");
+    out = await call("humanize_copy", { id: pid });
+    state.project = out.data.project;
+    renderProject();
+    setStatus("status-rewrite", "① " + (out.summary || "去 AI 味完成"), "ok");
     setStatus("status-titles", "② 生成标题话题…", "warn");
     setDot("dot-titles", "is-run");
     out = await call("gen_titles", { id: pid });
@@ -920,6 +924,25 @@ function bind() {
       state.project = out.data.project;
       renderProject();
       setStatus("status-rewrite", out.summary || "已改写", "ok");
+      await loadProjects(state.project.id);
+      void loadTasks();
+    } catch (err) {
+      setDot("dot-rewrite", "is-bad");
+      setStatus("status-rewrite", String(err.message || err), "bad");
+      throw err;
+    }
+  }));
+
+  $("btn-humanize").addEventListener("click", () => withBusy("btn-humanize", async () => {
+    if (!state.project) { toast("请先新建项目", "bad"); return; }
+    await call("update_project", { id: state.project.id, copy_text: $("copy-text").value });
+    setStatus("status-rewrite", "去 AI 味润色中…", "warn");
+    setDot("dot-rewrite", "is-run");
+    try {
+      const out = await call("humanize_copy", { id: state.project.id });
+      state.project = out.data.project;
+      renderProject();
+      setStatus("status-rewrite", out.summary || "去 AI 味完成", "ok");
       await loadProjects(state.project.id);
       void loadTasks();
     } catch (err) {

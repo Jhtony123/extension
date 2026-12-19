@@ -148,3 +148,13 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
 - **设置新增**：`video_engine / comfyui_url / local_dh_chunk_sec / local_dh_crop_x / local_dh_vram / local_dh_seed`
 - **UI**：设置页新增「数字人视频引擎」「本地 ComfyUI 地址」「人物照横向裁切中心」；视频生成状态文案改为引擎无关。
 - 注意：本地引擎要求 ComfyUI 在跑（默认 127.0.0.1:8188）；ComfyUI 不在会直接报错提示。每段 17 帧栅格会让实际帧数 ≥ 请求时长，由拼接阶段裁齐。
+
+## v0.9.0 · 文案去 AI 味（humanizer-zh）
+
+- 来源：`explainer-video-studio/references/humanizer-zh.md`（31 条 AI 味模式 + 口播场景补充），提示词收敛在 `actions._HUMANIZE_SYSTEM`
+- 铁律：不新增事实/数字/引文；保留否定、范围、条件、归因与限定词（可能/据称/传说…）；不改观点不做摘要；原文已有【笑】【停顿】【轻声】等语气标记原样保留；保留分段；只输出正文
+- 重点改法：短句连发（连续 5 句以上 ≤10 字判断句）合并成 8–35 字自然长句、设问自答 ≤4–5 处、删起跑式铺垫/假对比/套话收尾/AI 高频空泛词/句尾拔高、中文「的」层叠与「进行+动词」等；长度 ±10%
+- 新增 action `humanize_copy(id)`：润色当前 `copy_text`（空则用 `source_text`）→ 写回 `copy_text`，任务记录 step=`humanize`；模型仍为 DeepSeek `deepseek-flash`（temperature 0.7）
+- `run_pipeline` 默认 steps 改为 `rewrite,humanize,titles,tts`，也支持单跑 `steps="humanize"`
+- UI：「AI 改写」旁新增「去 AI 味」按钮；「一键到配音」在改写后自动去 AI 味
+- MCP 工具新增 `talk_studio__humanize_copy`（共 39 个）

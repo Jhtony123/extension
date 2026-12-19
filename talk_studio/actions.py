@@ -460,7 +460,7 @@ def import_output(id: Any = None, path: Any = "", label: Any = "", kind: Any = "
     return _ok(f"\u5df2\u6536\u8fdb\u6210\u7247\u7248\u672c\u300c{lbl}\u300d", {"output_id": oid, "project": full})
 
 
-def run_pipeline(id: Any = None, style: Any = "", tone: Any = "", markers: Any = None, speech_rate: Any = "", voice_id: Any = "", steps: Any = "rewrite,titles,tts", **_kw: Any) -> dict[str, Any]:
+def run_pipeline(id: Any = None, style: Any = "", tone: Any = "", markers: Any = None, speech_rate: Any = "", voice_id: Any = "", steps: Any = "rewrite,humanize,titles,tts", **_kw: Any) -> dict[str, Any]:
     """\u4e00\u952e\u5230\u914d\u97f3\uff1a\u6309 steps \u4f9d\u6b21\u6267\u884c \u6539\u5199\u2192\u6807\u9898\u8bdd\u9898\u2192\u914d\u97f3\uff08\u4e0d\u4f1a\u63d0\u4ea4\u4ed8\u8d39\u7684\u89c6\u9891\u4efb\u52a1\uff09\u3002"""
     pid = _int(id)
     if not pid:
@@ -472,12 +472,14 @@ def run_pipeline(id: Any = None, style: Any = "", tone: Any = "", markers: Any =
     else:
         want = [s.strip().lower() for s in re.split(r"[,\s]+", str(steps or "")) if s.strip()]
     if not want:
-        want = ["rewrite", "titles", "tts"]
+        want = ["rewrite", "humanize", "titles", "tts"]
     done: list[str] = []
     summary: list[str] = []
     for step in want:
         if step in ("rewrite", "copy"):
             out = rewrite_copy(id=pid, style=style, markers=markers)
+        elif step in ("humanize", "deai", "human"):
+            out = humanize_copy(id=pid)
         elif step in ("titles", "title"):
             out = gen_titles(id=pid)
         elif step in ("tts", "voice"):
@@ -722,6 +724,70 @@ def rewrite_copy(id: Any = None, style: Any = "", markers: Any = None, **_kw: An
         )
         row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
     return _ok(f"文案已改写（{len(text)} 字）", {"project": _project_view(row or {})})
+
+
+# ------------------------------------------------------------------ 去 AI 味（humanizer-zh）
+
+_HUMANIZE_SYSTEM = """你是中文口播文案的「去 AI 味」润色编辑（依据 humanizer-zh 规则）。
+
+铁律（优先级从高到低）：
+1. 保留信息与确定程度：不新增原文没有的事实、数字、名字、日期、经历、引文、来源；不丢独立信息；保留否定、比较对象、范围、条件、时间、完成状态、归因和限定词（「可能」「据称」「有部认为」「传说」「据说」「未证实」等是事实的一部分，不许删，也不许把可能改成确定）。
+2. 只做润色：不改观点、不加评论、不扩写不缩写观点、不做摘要。允许合并重复的同一信息、删掉纯空泛的套话。
+3. 原文里已有的【笑】【叹气】【停顿】【轻声】…【/轻声】【重音】【快】【慢】语气标记必须原样保留（包括闭合标签），不新增、不删除、不改写法。
+4. 保留原文分段结构（段落数尽量不变）；段落用换行分隔。
+5. 只输出润色后的口播文案正文：不要标题、不要序号、不要解释、不要引号、不要 markdown、不要 emoji。
+
+重点检查并修改（只改真有问题的地方，没问题的句子原样保留，不要为改而改）：
+- 短句连发（最大 AI 味来源）：连续 5 句以上都是 10 字以内的判断句（「这就是X。」「答案是Y。」） → 把 2～3 个碎片合并成一个有从句、有连接词的自然长句，让句长在 8～35 字之间起伏；每段只保留 1～2 个真正需要重击的短句。
+- 设问自答过密：全篇「那到底是谁……？」式设问只留 4～5 处以内，且只放在真正的叙事转折点；模板式连续设问改成陈述。
+- 讲述的呼吸感：可以用少量「有意思的是」「问题就出在这里」「经里写得非常具体」这类讲述性过渡，但每段至多一处。
+- 删掉：起跑式铺垫（「接下来我们看看」「以下是你需要知道的」）、「不是 X，而是 Y」式假对比（除非两部分都提供信息或纠正真实误解）、与假想敌辩论（「别误会，我不是在…」）、格言式伪深度、句尾拔高（「彰显了…的意义」）、套话收尾（「总而言之」「让我们拭目以待」）、AI 高频空泛词（赋能/至关重要/深入探讨/无缝/闭环）、强凑三段式、句首复读、破折号滥用（保留解释/插入/转折用法）、限定词堆叠（「也许可能」）、客服腔问候、首句复读标题、谈论上一稿。
+- 中文表达：层叠的「的」、「进行＋动词」、被字句堆叠、空泛四字词排比、「随着……的发展」式开头 → 改成直接自然的说法；汉语四字节奏本身不是错，只改空泛堆叠。
+- 数字与专名保持原样，不要为了顺口删改或改数值；不要自己编造换算。
+- 长度控制在原文 ±10% 左右（合并短句或删套话后可能略短），不要为凑字数注水。
+
+改完自检：逐句对照输入，确认没有新增断言、没有把可能写成确定、没有丢失限定和归因、语气标记与原文一致。"""
+
+
+def humanize_copy(id: Any = None, **_kw: Any) -> dict[str, Any]:
+    """去 AI 味：把当前文案（copy_text，空则用 source_text）按 humanizer-zh 规则润色成自然人话。"""
+    pid = _int(id)
+    if not pid:
+        return _err("缺少项目 id")
+    with st.conn() as c:
+        row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+    if not row:
+        return _err(f"项目不存在：{pid}", "not_found")
+    src = (row.get("copy_text") or "").strip() or (row.get("source_text") or "").strip()
+    if not src:
+        return _err("还没有文案，先改写或粘贴文案")
+    t0 = time.time()
+    try:
+        text = sv.deepseek_chat(
+            [
+                {"role": "system", "content": _HUMANIZE_SYSTEM},
+                {"role": "user", "content": "请对下面这段口播文案做去 AI 味润色：\n" + src},
+            ],
+            temperature=0.7,
+        )
+    except Exception as exc:  # noqa: BLE001
+        with st.conn() as c:
+            st.add_task(c, project_id=pid, step="humanize", status="failed", message=str(exc)[:300])
+        return _err(f"去 AI 味失败：{exc}")
+    text = text.strip().strip('"').strip("“”")
+    if not text:
+        return _err("大模型没有返回文案")
+    with st.conn() as c:
+        c.execute(
+            "UPDATE ext_talk_studio_projects SET copy_text = ?, status = 'copy', updated_at = ? WHERE id = ?",
+            (text, st.now(), pid),
+        )
+        st.add_task(
+            c, project_id=pid, step="humanize", status="success",
+            message=f"去 AI 味完成（{len(re.sub(r'\s+', '', strip_markers(text)))} 字，{round(time.time() - t0, 1)}s）",
+        )
+        row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+    return _ok(f"去 AI 味完成（{len(re.sub(r'\s+', '', strip_markers(text)))} 字）", {"project": _project_view(row or {})})
 
 
 _TITLES_SYSTEM = """你是短视频运营专家。根据口播文案给出发布用的标题与话题。

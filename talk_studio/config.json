@@ -194,6 +194,15 @@
       ]
     },
     {
+      "name": "talk_studio__humanize_copy",
+      "description": "去 AI 味：按 humanizer-zh 规则（31 条模式 + 口播补充）把当前文案润色成自然人话——合并短句连发、控制设问密度、去掉套话与拔高，同时不新增事实、保留限定词与【】语气标记。",
+      "permission": "action",
+      "action": "humanize_copy",
+      "params": [
+        "id"
+      ]
+    },
+    {
       "name": "talk_studio__gen_titles",
       "description": "用大模型生成标题候选与话题标签。",
       "permission": "action",
@@ -217,7 +226,7 @@
     },
     {
       "name": "talk_studio__run_pipeline",
-      "description": "一键执行文案→配音流水线：steps 默认 rewrite,titles,tts；可传 style/tone/markers/speech_rate/voice_id。不会提交 RunningHub 视频任务。",
+      "description": "一键执行文案→配音流水线：steps 默认 rewrite,humanize,titles,tts（humanize=去AI味）；可传 style/tone/markers/speech_rate/voice_id。不会提交 RunningHub 视频任务。",
       "permission": "action",
       "action": "run_pipeline",
       "params": [
