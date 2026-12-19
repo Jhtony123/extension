@@ -34,6 +34,7 @@ description: >-
 - 剪辑：`gen_subtitle`（文案分句 + faster-whisper 对齐 → SRT）、`apply_edit`（字幕/标题样式烧进成片，自动登记一个 `edit` 成片版本）、`export_to_jianying`（导出剪映导入包 + 剪映指令）
 - 自动剪辑：`auto_edit`（时间轴引擎出成片；BGM 用 `bgm` 传**项目素材里的音频素材 id**（`m:12` 或 `12`），不传/空 = 不加；剪映曲库同步不了，先把音频用 `add_material` 加进项目素材）
 - 成片版本（多版本 + 选最终成品）：`list_outputs`、`set_final_output`、`delete_output`、`import_output`（把外部成片路径收进项目，默认设为最终成品）
+- 成片另存 / 打开目录：`export_output`（`dest` 传文件夹或完整 .mp4 路径，留空 = 上次导出目录 / 桌面；返回保存后的完整路径）、`open_output_dir`（资源管理器打开成片所在目录并选中文件；可传 `path` 直接打开另存后的文件）
 - 剪映回传：剪映 MCP 导出完成后拿到 `videoPath` → 立即 `talk_studio__import_output(id, path=videoPath, label="剪映成片", kind="jianying")`，成片就同步回项目并成为最终成品
 - 素材库：`list_voices`、`enroll_voice`、`voice_preview`（音色试听：本地参考音频缺失时自动从百炼取回，再不行合成一句试听）、`list_avatars`、`add_avatar`；其他：`list_tasks`、`get_settings`、`save_settings`
 

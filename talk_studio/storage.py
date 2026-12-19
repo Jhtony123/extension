@@ -50,6 +50,8 @@ DEFAULT_SETTINGS = {
     "auto_edit_pause_target": "0.32",
     "auto_edit_bgm_mode": "none",
     "auto_edit_bgm_vol": "0.12",
+    # 成片另存目录（留空 = 桌面）
+    "export_dir": "",
 }
 
 # 已在百炼账户中创建的克隆音色（首次建库时写入，可在素材库删改）

@@ -1,6 +1,6 @@
 {
   "name": "talk_studio",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "display_name": "口播工作台",
   "description": "口播数字人工作台：多项目 → 文案改写 → 配音（CosyVoice / Qwen-Audio-TTS 可选）→ 数字人口播视频（引擎可选：RunningHub 付费云 / 本地 ComfyUI MiniMax H3 R2V 零费用，按停顿分片拼接）→ 配图可选 → 内置时间轴自动剪辑 → 质检报告 → 剪映工程；全部操作都有 MCP 工具。",
   "entry_script": "run.py",
@@ -346,6 +346,29 @@
       ]
     },
     {
+      "name": "talk_studio__export_output",
+      "description": "把成片另存到指定文件夹/文件路径（默认存到设置 export_dir，留空=桌面）。dest 可传文件夹或完整 .mp4 路径，不存在会自动创建；output_id 不传=最终成品。返回保存后的完整路径。",
+      "permission": "action",
+      "action": "export_output",
+      "params": [
+        "id",
+        "output_id",
+        "dest",
+        "filename"
+      ]
+    },
+    {
+      "name": "talk_studio__open_output_dir",
+      "description": "在资源管理器里打开成片所在目录并选中该文件（不传 path/output_id 时打开项目当前成片的下载目录）。",
+      "permission": "action",
+      "action": "open_output_dir",
+      "params": [
+        "id",
+        "output_id",
+        "path"
+      ]
+    },
+    {
       "name": "talk_studio__import_output",
       "description": "把外部成片（如剪映导出的 mp4 本地路径）同步进项目的成片版本，默认设为最终成品。",
       "permission": "action",
@@ -494,7 +517,8 @@
         "local_dh_chunk_sec",
         "local_dh_crop_x",
         "local_dh_vram",
-        "local_dh_seed"
+        "local_dh_seed",
+        "export_dir"
       ]
     },
     {

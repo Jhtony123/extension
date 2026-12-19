@@ -299,6 +299,9 @@ async function openProject(id) {
   renderProject();
   renderMaterials(state.project.materials || []);
   renderBgmOptions();
+  if ($("out-export-dir") && !$("out-export-dir").value.trim() && state.settings && state.settings.export_dir) {
+    $("out-export-dir").value = state.settings.export_dir;
+  }
   renderOutputs(state.project.outputs || []);
   if (state.project && state.project.video_status === "running" && state.project.video_task_id) {
     startVideoPolling();
@@ -356,6 +359,8 @@ function renderOutputs(items) {
         <div class="out-item__meta">#${o.id} · ${escapeHtml(OUT_KIND_LABEL[o.kind] || o.kind)} · ${escapeHtml(o.created_at || "")}${dur}${size}</div>
         <div class="out-item__actions">
           ${o.is_final ? "" : `<button type="button" class="btn btn--sm btn--primary" data-out-final="${o.id}">设为最终成品</button>`}
+          <button type="button" class="btn btn--sm" data-out-export="${o.id}" title="另存到上面的文件夹">另存为</button>
+          <button type="button" class="btn btn--sm" data-out-open="${o.id}" title="在资源管理器中打开所在目录">打开目录</button>
           <button type="button" class="btn btn--sm btn--ghost" data-out-del="${o.id}">删除</button>
         </div>
       </div>`;
@@ -698,6 +703,7 @@ async function loadSettings() {
     $("set-rh-aspect").value = s.rh_aspect || "9:16 (Portrait Widescreen)";
     $("set-rh-megapixels").value = s.rh_megapixels || "1";
     $("rewrite-style").value = s.rewrite_style || "natural";
+    if ($("out-export-dir")) $("out-export-dir").value = s.export_dir || "";
     setStatus("status-scene", s.scene_file ? `当前场景图：${s.scene_file}` : "未设置（用人物图背景）");
   } catch (err) {
     toast(String(err.message || err), "bad");
@@ -808,6 +814,36 @@ function bind() {
     if (!(t instanceof HTMLElement) || !state.project) return;
     const fin = t.getAttribute("data-out-final");
     const del = t.getAttribute("data-out-del");
+    const expId = t.getAttribute("data-out-export");
+    const openId = t.getAttribute("data-out-open");
+    if (expId) {
+      void withBusy(null, async () => {
+        setStatus("status-export", "另存中…", "warn");
+        try {
+          const out = await call("export_output", {
+            id: state.project.id,
+            output_id: Number(expId),
+            dest: ($("out-export-dir") && $("out-export-dir").value.trim()) || "",
+          });
+          setStatus("status-export", out.summary || "已另存", "ok");
+          toast(out.summary || "已另存", "ok");
+        } catch (err) {
+          setStatus("status-export", String(err.message || err), "bad");
+        }
+      });
+      return;
+    }
+    if (openId) {
+      void withBusy(null, async () => {
+        try {
+          const out = await call("open_output_dir", { id: state.project.id, output_id: Number(openId) });
+          setStatus("status-export", out.summary || "已打开目录", "ok");
+        } catch (err) {
+          setStatus("status-export", String(err.message || err), "bad");
+        }
+      });
+      return;
+    }
     if (fin) {
       void withBusy(null, async () => {
         const out = await call("set_final_output", { id: state.project.id, output_id: Number(fin) });
@@ -827,6 +863,33 @@ function bind() {
       });
     }
   });
+
+  $("btn-export-final").addEventListener("click", () => withBusy("btn-export-final", async () => {
+    if (!state.project) { toast("请先打开一个项目", "bad"); return; }
+    setStatus("status-export", "另存中…", "warn");
+    try {
+      const out = await call("export_output", {
+        id: state.project.id,
+        dest: $("out-export-dir").value.trim(),
+      });
+      setStatus("status-export", out.summary || "已另存", "ok");
+      toast(out.summary || "已另存", "ok");
+    } catch (err) {
+      setStatus("status-export", String(err.message || err), "bad");
+      throw err;
+    }
+  }));
+
+  $("btn-open-dir").addEventListener("click", () => withBusy("btn-open-dir", async () => {
+    if (!state.project) { toast("请先打开一个项目", "bad"); return; }
+    try {
+      const out = await call("open_output_dir", { id: state.project.id });
+      setStatus("status-export", out.summary || "已打开目录", "ok");
+    } catch (err) {
+      setStatus("status-export", String(err.message || err), "bad");
+      throw err;
+    }
+  }));
 
   /* ---- 剪映成片同步回项目 ---- */
   $("btn-sync-jy-path").addEventListener("click", () => withBusy("btn-sync-jy-path", async () => {

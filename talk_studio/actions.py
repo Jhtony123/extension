@@ -5,8 +5,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -458,6 +460,133 @@ def import_output(id: Any = None, path: Any = "", label: Any = "", kind: Any = "
         st.add_task(c, project_id=pid, step="import_output", status="success",
                     message=f"{lbl}\uff1a{fname}", result_json=st.dumps({"output_id": oid}))
     return _ok(f"\u5df2\u6536\u8fdb\u6210\u7247\u7248\u672c\u300c{lbl}\u300d", {"output_id": oid, "project": full})
+
+
+# ------------------------------------------------------------------ 成片另存 / 打开目录
+
+def _default_export_dir() -> Path:
+    """默认导出目录：设置 export_dir > 桌面 > 用户主目录。"""
+    s = st.get_settings()
+    d = str(s.get("export_dir") or "").strip()
+    if d:
+        return Path(os.path.expandvars(os.path.expanduser(d)))
+    for cand in (Path.home() / "Desktop", Path.home() / "OneDrive" / "Desktop", Path.home()):
+        if cand.is_dir():
+            return cand
+    return Path.home()
+
+
+def _safe_filename(name: str) -> str:
+    s = re.sub(r'[\\/:*?"<>|\r\n]+', "_", str(name or "")).strip(" .")
+    return s[:60] or "成片"
+
+
+def _resolve_output_path(out_row: dict[str, Any] | None, row: dict[str, Any]) -> Path | None:
+    """把成片版本记录（或项目当前成片）解析成本地文件路径。"""
+    fname = ""
+    if out_row:
+        fname = str(out_row.get("file_name") or "").strip()
+    if not fname:
+        fname = str(row.get("edit_file") or "").strip() or str(row.get("video_file") or "").strip()
+    if not fname:
+        return None
+    p = st.downloads_dir() / fname
+    return p if p.is_file() else None
+
+
+def _pick_output(c: Any, pid: int, output_id: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """取成片版本：优先 output_id；否则最终成品；否则项目当前 edit_file/video_file。"""
+    oid = _int(output_id)
+    row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+    if not row:
+        return None, None
+    if oid:
+        orow = st.one(c, "SELECT * FROM ext_talk_studio_outputs WHERE id = ? AND project_id = ?", (oid, pid))
+        return row, orow
+    orow = st.one(c, "SELECT * FROM ext_talk_studio_outputs WHERE project_id = ? AND is_final = 1 ORDER BY id DESC LIMIT 1", (pid,))
+    if not orow:
+        orow = st.one(c, "SELECT * FROM ext_talk_studio_outputs WHERE project_id = ? ORDER BY id DESC LIMIT 1", (pid,))
+    return row, orow
+
+
+def export_output(id: Any = None, output_id: Any = "", dest: Any = "", filename: Any = "", **_kw: Any) -> dict[str, Any]:
+    """另存成片到指定文件夹/文件路径（默认存到设置 export_dir 或桌面），返回保存后的完整路径。
+
+    dest 可以是文件夹（不存在会自动创建），也可以是完整的 .mp4 路径；留空 = 设置 export_dir / 桌面。
+    """
+    pid = _int(id)
+    if not pid:
+        return _err("缺少项目 id")
+    st.ensure_seed()
+    with st.conn() as c:
+        row, orow = _pick_output(c, pid, output_id)
+    if not row:
+        return _err(f"项目不存在：{pid}", "not_found")
+    src = _resolve_output_path(orow, row)
+    if not src:
+        return _err("还没有成片可另存：先生成数字人视频 / 剪辑成片")
+    raw = str(dest or "").strip().strip('"')
+    dp = Path(os.path.expandvars(os.path.expanduser(raw))) if raw else _default_export_dir()
+    looks_file = dp.suffix.lower() in {".mp4", ".mov", ".mkv", ".webm", ".m4v"} and not dp.is_dir()
+    try:
+        if looks_file:
+            target = dp
+            target.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            dp.mkdir(parents=True, exist_ok=True)
+            if str(filename or "").strip():
+                base = Path(str(filename).strip()).name
+            else:
+                ttl = _safe_filename(str(row.get("title") or "").strip() or f"项目{pid}")
+                lbl = _safe_filename(str((orow or {}).get("label") or "").strip() or "成片")
+                stamp = time.strftime("%Y%m%d_%H%M%S")
+                base = f"{ttl}_{lbl}_{stamp}{src.suffix.lower() or '.mp4'}"
+            target = dp / base
+        if target.resolve() != src.resolve():
+            shutil.copyfile(src, target)
+        try:
+            st.put_settings({"export_dir": str(target.parent)})
+        except Exception:  # noqa: BLE001
+            pass
+    except Exception as exc:  # noqa: BLE001
+        return _err(f"另存失败：{exc}")
+    size_mb = round(target.stat().st_size / 1048576.0, 2) if target.is_file() else 0
+    with st.conn() as c:
+        st.add_task(c, project_id=pid, step="export_output", status="success",
+                    message=f"另存成片 → {target}"[:300], result_json=st.dumps({"path": str(target)}))
+    return _ok(f"已另存到：{target}", {"path": str(target), "dir": str(target.parent), "name": target.name, "size_mb": size_mb})
+
+
+def open_output_dir(id: Any = None, output_id: Any = "", path: Any = "", **_kw: Any) -> dict[str, Any]:
+    """在资源管理器中打开成片所在目录（并选中该文件）。path 可传已另存的路径；不传则打开项目当前成片的下载目录。"""
+    import subprocess as _sp
+
+    pid = _int(id)
+    raw = str(path or "").strip().strip('"')
+    target: Path | None = None
+    if raw:
+        p = Path(os.path.expandvars(os.path.expanduser(raw)))
+        target = p if p.is_file() else None
+    if target is None and pid:
+        st.ensure_seed()
+        with st.conn() as c:
+            row, orow = _pick_output(c, pid, output_id)
+        if row:
+            target = _resolve_output_path(orow, row)
+    target_dir = target.parent if target is not None else st.downloads_dir()
+    try:
+        if sys.platform.startswith("win"):
+            if target is not None and target.is_file():
+                _sp.Popen(["explorer", "/select,", str(target)])
+            else:
+                os.startfile(str(target_dir))  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            _sp.Popen(["open", str(target_dir)])
+        else:
+            _sp.Popen(["xdg-open", str(target_dir)])
+    except Exception as exc:  # noqa: BLE001
+        return _err(f"打开目录失败：{exc}")
+    return _ok(f"已打开目录：{target_dir}", {"dir": str(target_dir), "path": str(target) if target else ""})
 
 
 def run_pipeline(id: Any = None, style: Any = "", tone: Any = "", markers: Any = None, speech_rate: Any = "", voice_id: Any = "", steps: Any = "rewrite,humanize,titles,tts", **_kw: Any) -> dict[str, Any]:
@@ -1865,7 +1994,8 @@ def save_settings(**_kw: Any) -> dict[str, Any]:
                "illustrate_provider", "illustrate_count", "rh_t2i_app_id", "rh_t2i_prompt_node",
                "auto_edit_fps", "auto_edit_crf", "auto_edit_fade", "auto_edit_tighten", "auto_edit_pause_target",
                "auto_edit_bgm_mode", "auto_edit_bgm_vol",
-               "video_engine", "comfyui_url", "local_dh_chunk_sec", "local_dh_crop_x", "local_dh_vram", "local_dh_seed"}
+               "video_engine", "comfyui_url", "local_dh_chunk_sec", "local_dh_crop_x", "local_dh_vram", "local_dh_seed",
+               "export_dir"}
     patch: dict[str, Any] = {}
     for k, v in _kw.items():
         if k not in allowed or v is None:

@@ -310,6 +310,14 @@
                 <p class="hint">每次生成的数字人原片、字幕标题版、剪映成片都会留在这里；点「设为最终成品」，项目卡片就用它做预览。</p>
                 <div class="row">
                   <label class="field field--grow">
+                    <span>另存到文件夹（留空 = 上次用过的目录 / 桌面；不存在会自动创建）</span>
+                    <input id="out-export-dir" type="text" placeholder="例如 D:\口播成片" />
+                  </label>
+                  <button type="button" id="btn-export-final" class="btn btn--primary" title="把最终成品另存到上面的文件夹">另存最终成品</button>
+                  <button type="button" id="btn-open-dir" class="btn" title="在资源管理器中打开成片所在目录">打开成片目录</button>
+                  <span class="status" id="status-export"></span>
+                </div>
+                  <label class="field field--grow">
                     <span>剪映导出后同步回项目：粘贴本机 mp4 路径</span>
                     <input id="jy-sync-path" type="text" placeholder="例如 I:\JianyingPro Drafts\…\导出.mp4" />
                   </label>

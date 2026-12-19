@@ -195,3 +195,11 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
 
 - 根因：`apply_edit` / `auto_edit` 取顶部标题时，若「标题和话题」为空会回落到 `row.title`（项目名，常是人名/备注，如「贺韬」），于是每条成片头顶都烧出这个名字
 - 修复：顶部标题只取「标题和话题」第一条或显式传入的 `title_text`，都没有就不烧标题（不再回落项目名）
+
+## v0.13.0 · 成片另存到指定路径 + 打开成片目录
+
+- 新增 action `export_output(id, output_id, dest, filename)`：把成片另存到指定文件夹/完整文件路径（不存在自动创建），默认用上次导出目录 / 桌面；文件名默认 `项目名_版本名_时间戳.mp4`；成功后记住 `export_dir` 设置
+- 新增 action `open_output_dir(id, output_id, path)`：资源管理器打开成片所在目录并选中该文件（`explorer /select,`）
+- 设置新增 `export_dir`（允许保存）
+- UI：第 6 步「成片版本」面板新增「另存到文件夹」输入框 + 「另存最终成品」「打开成片目录」按钮；每个成片版本卡片增加「另存为」「打开目录」按钮
+- MCP 工具新增 `talk_studio__export_output`、`talk_studio__open_output_dir`（共 43 个）
