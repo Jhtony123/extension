@@ -26,10 +26,12 @@ description: >-
 - 项目素材（图片/视频/音频，供后期剪辑）：`list_materials`、`add_material`（`file` = 已上传到插件 uploads 的文件名）、`delete_material`
 - 获取文案：`extract_copy`（抖音分享链接/分享文案 → 下载 + ASR）、`extract_copy_file`（uploads 里本地视频/音频）
 - 文案：`rewrite_copy`（style：natural/hook/concise/pro/warm；`markers` 控制语气标记）、`humanize_copy`（去 AI 味：按 humanizer-zh 规则润色当前文案，不改事实/限定/语气标记）、`gen_titles`
-- 配音：`tts`（克隆音色，返回 audio_file / audio_duration）
+- 配音：`tts`（克隆音色，返回 audio_file / audio_duration；模型取音色自己绑定的 model，再用设置 `tts_model` 兜底）
+- 可用的百炼配音模型：`cosyvoice-v3.5-plus / cosyvoice-v3.5-flash / cosyvoice-v3-plus / cosyvoice-v3-flash / cosyvoice-v2 / qwen-audio-3.1-tts-plus / qwen-audio-3.1-tts-flash / qwen-audio-3.0-tts-plus / qwen-audio-3.0-tts-flash`（`enroll_voice(model=…)` 克隆音色时指定；voice_id 与模型绑定，换模型要重新克隆）
 - 一键流水线：`run_pipeline`（steps 默认 `rewrite,humanize,titles,tts`，可只跑其中几步；不会提交视频任务）
 - 视频：`gen_video`（RunningHub 数字人，约 5 分钟/10 秒）→ `video_status` 查进度（完成后自动登记一个 `avatar` 成片版本）
 - 剪辑：`gen_subtitle`（文案分句 + faster-whisper 对齐 → SRT）、`apply_edit`（字幕/标题样式烧进成片，自动登记一个 `edit` 成片版本）、`export_to_jianying`（导出剪映导入包 + 剪映指令）
+- 自动剪辑：`auto_edit`（时间轴引擎出成片；BGM 用 `bgm` 传**项目素材里的音频素材 id**（`m:12` 或 `12`），不传/空 = 不加；剪映曲库同步不了，先把音频用 `add_material` 加进项目素材）
 - 成片版本（多版本 + 选最终成品）：`list_outputs`、`set_final_output`、`delete_output`、`import_output`（把外部成片路径收进项目，默认设为最终成品）
 - 剪映回传：剪映 MCP 导出完成后拿到 `videoPath` → 立即 `talk_studio__import_output(id, path=videoPath, label="剪映成片", kind="jianying")`，成片就同步回项目并成为最终成品
 - 素材库：`list_voices`、`enroll_voice`、`list_avatars`、`add_avatar`；其他：`list_tasks`、`get_settings`、`save_settings`

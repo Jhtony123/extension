@@ -258,6 +258,20 @@
                   </div>
                   <p class="hint">配图落点默认按句子边界自动分配项目素材里的图片；不指定就按图片顺序均匀穿插。生成后成片会登记为「自动剪辑版」并设为最终成品。</p>
                   <div class="row">
+                    <label class="field field--grow">
+                      <span>BGM（从项目素材里的音频选；剪映曲库无法同步，需要就上传到项目）</span>
+                      <select id="auto-bgm-select">
+                        <option value="">不加 BGM</option>
+                      </select>
+                    </label>
+                    <label class="field field--grow">
+                      <span>上传 BGM 到项目（mp3 / wav / m4a）</span>
+                      <input id="auto-bgm-file" type="file" accept="audio/*" />
+                    </label>
+                    <button type="button" id="btn-upload-bgm" class="btn">上传 BGM</button>
+                    <span class="status" id="status-bgm"></span>
+                  </div>
+                  <div class="row">
                     <button type="button" id="btn-auto-edit" class="btn btn--primary">自动剪辑，一键出成片</button>
                     <span class="status" id="status-auto-edit"></span>
                   </div>
@@ -326,6 +340,10 @@
                 <span>参考音频</span>
                 <input id="voice-file" type="file" accept="audio/*" />
               </label>
+              <label class="field field--grow">
+                <span>克隆用的配音模型（音色与模型绑定）</span>
+                <select id="voice-model"></select>
+              </label>
               <button type="button" id="btn-enroll" class="btn btn--primary">创建音色</button>
             </div>
             <label class="field">
@@ -391,14 +409,8 @@
                 <input id="set-rh-app-id" type="text" placeholder="2132020791385616385" />
               </label>
               <label class="field">
-                <span>配音模型（换模型需到「素材库」用同一段录音重新复刻一次音色）</span>
-                <input id="set-tts-model" type="text" list="tts-model-list" placeholder="cosyvoice-v3.5-plus" />
-                <datalist id="tts-model-list">
-                  <option value="cosyvoice-v3.5-plus"></option>
-                  <option value="cosyvoice-v3.5-flash"></option>
-                  <option value="qwen-audio-3.1-tts-plus"></option>
-                  <option value="qwen-audio-3.1-tts-flash"></option>
-                </datalist>
+                <span>配音模型（百炼 TTS；换模型需到「素材库」用同一段录音重新复刻一次音色）</span>
+                <select id="set-tts-model"></select>
               </label>
               <label class="field">
                 <span>配图生成来源（可选，纯口播可留「不生成配图」）</span>
@@ -426,13 +438,6 @@
               <label class="field">
                 <span>人物照横向裁切中心（0~1，默认 0.5；脸偏左就调小）</span>
                 <input id="set-local-crop-x" type="number" step="0.02" min="0" max="1" />
-              </label>
-              <label class="field">
-                <span>自动剪辑 BGM</span>
-                <select id="set-auto-bgm-mode">
-                  <option value="guzheng">内置古筝（自动合成）</option>
-                  <option value="none">不加 BGM</option>
-                </select>
               </label>
               <label class="field">
                 <span>单次生成秒数（0 = 整段音频；10 秒约 5 分钟）</span>

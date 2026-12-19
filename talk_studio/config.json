@@ -1,6 +1,6 @@
 {
   "name": "talk_studio",
-  "version": "0.8.0",
+  "version": "0.10.0",
   "display_name": "口播工作台",
   "description": "口播数字人工作台：多项目 → 文案改写 → 配音（CosyVoice / Qwen-Audio-TTS 可选）→ 数字人口播视频（引擎可选：RunningHub 付费云 / 本地 ComfyUI MiniMax H3 R2V 零费用，按停顿分片拼接）→ 配图可选 → 内置时间轴自动剪辑 → 质检报告 → 剪映工程；全部操作都有 MCP 工具。",
   "entry_script": "run.py",
@@ -352,7 +352,7 @@
     },
     {
       "name": "talk_studio__enroll_voice",
-      "description": "上传参考音频创建克隆音色（百炼 CosyVoice v3.5）。",
+      "description": "上传参考音频创建克隆音色（百炼 TTS：cosyvoice-v3.5-plus/flash、cosyvoice-v3-plus/flash、cosyvoice-v2、qwen-audio-3.1/3.0-tts-plus/flash）。model 不传则用设置里的配音模型；音色与模型绑定，换模型要重新克隆。",
       "permission": "action",
       "action": "enroll_voice",
       "params": [
@@ -444,7 +444,7 @@
     },
     {
       "name": "talk_studio__save_settings",
-      "description": "保存工作台设置（RunningHub 应用 ID、画面比例、提示词、语速、视频引擎、本地 ComfyUI 地址、配音模型、配图来源、自动剪辑等）。",
+      "description": "保存工作台设置（RunningHub 应用 ID、画面比例、提示词、语速、视频引擎、本地 ComfyUI 地址、配音模型（tts_model）、配图来源、自动剪辑等）。",
       "permission": "action",
       "action": "save_settings",
       "params": [
@@ -494,7 +494,7 @@
     },
     {
       "name": "talk_studio__auto_edit",
-      "description": "内置时间轴引擎一键成片：死气口收紧 + 配图空镜叠化 + 逐句字幕 + 片头标题 + 收尾大字 + BGM混音。shots 可传 JSON 指定配图落点（file/start/end，默认按原时间轴），不传则按句子边界自动分配。",
+      "description": "内置时间轴引擎一键成片：死气口收紧 + 配图空镜叠化 + 逐句字幕 + 片头标题 + 收尾大字 + BGM 混音。bgm 传项目素材里的音频素材 id（如 m:12 或 12），不传/空 = 不加 BGM（剪映曲库同步不了，先用 add_material 把音频加进项目素材）。shots 可传 JSON 指定配图落点（file/start/end，默认按原时间轴），不传则按句子边界自动分配。",
       "permission": "action",
       "action": "auto_edit",
       "params": [

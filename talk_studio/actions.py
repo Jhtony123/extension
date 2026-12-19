@@ -2002,23 +2002,31 @@ def auto_edit(
         ass_path = rtd / "auto.ass"
         ass_path.write_text(ass_text, encoding="utf-8-sig")
 
-        # 5) BGM
-        bgm_mode = str(bgm or settings.get("auto_edit_bgm_mode") or "none").strip()
+        # 5) BGM：只从「项目素材」的音频里选（bgm 传 "m:<素材id>" / 素材 id / 文件名 / 绝对路径；空或 none = 不加）
+        bgm_sel = str(bgm or "").strip()
         bgm_path: Path | None = None
-        if bgm_mode.lower() == "guzheng":
-            bgm_path = rtd / "bgm_guzheng.wav"
-            if not bgm_path.is_file() or _probe_video(str(bgm_path)).get("duration", 0) < duration:
-                tl.synth_guzheng(bgm_path, duration=max(60.0, duration + 4.0))
-        elif bgm_mode.lower() not in ("", "none", "off", "0"):
-            cand = Path(bgm_mode)
-            if not cand.is_file():
-                cand = st.uploads_dir() / bgm_mode
-            if not cand.is_file():
-                cand = st.downloads_dir() / bgm_mode
-            if cand.is_file():
-                bgm_path = cand
+        bgm_mid = 0
+        if bgm_sel.lower() not in ("", "none", "off", "0"):
+            if bgm_sel.lower().startswith("m:"):
+                bgm_sel = bgm_sel[2:].strip()
+            if bgm_sel.isdigit():
+                bgm_mid = int(bgm_sel)
+                with st.conn() as c:
+                    mrow = st.one(c, "SELECT * FROM ext_talk_studio_materials WHERE id = ? AND project_id = ?", (bgm_mid, pid))
+                if not mrow or not mrow.get("file_name"):
+                    return _err(f"找不到 BGM 素材：{bgm_mid}（先把音频加进项目素材）")
+                bgm_path = st.uploads_dir() / mrow["file_name"]
+                if not bgm_path.is_file():
+                    return _err(f"BGM 素材文件丢失：{mrow['file_name']}")
             else:
-                return _err(f"找不到 BGM 文件：{bgm_mode}")
+                cand = Path(bgm_sel)
+                if not cand.is_file():
+                    cand = st.uploads_dir() / bgm_sel
+                if not cand.is_file():
+                    cand = st.downloads_dir() / bgm_sel
+                if not cand.is_file():
+                    return _err(f"找不到 BGM 文件：{bgm_sel}")
+                bgm_path = cand
 
         # 6) 合成
         fps_i = _int(fps, 0) or _int(settings.get("auto_edit_fps"), 30) or 30
@@ -2048,8 +2056,9 @@ def auto_edit(
     with st.conn() as c:
         c.execute(
             "UPDATE ext_talk_studio_projects SET edit_file = ?, subtitle_file = ?, subtitle_json = ?, edit_style = ?, "
-            "timeline_json = ?, updated_at = ? WHERE id = ?",
-            (fname, srt_name, st.dumps(subs), st.dumps(style), st.dumps(timeline_plan), st.now(), pid),
+            "timeline_json = ?, bgm_material_id = ?, updated_at = ? WHERE id = ?",
+            (fname, srt_name, st.dumps(subs), st.dumps(style), st.dumps(timeline_plan),
+             (str(bgm_mid) if bgm_mid else ""), st.now(), pid),
         )
         st.add_task(c, project_id=pid, step="auto_edit", status="success",
                     message=(f"自动剪辑完成：{duration:.1f}s，{len(planned)} 张配图，收紧 {len(cuts)} 处停顿（{round(time.time() - t0, 1)}s）")[:300],

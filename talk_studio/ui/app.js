@@ -8,6 +8,57 @@ const PAGES = [
 
 const $ = (id) => document.getElementById(id);
 
+/* 百炼 TTS 模型目录（与 services.TTS_MODEL_OPTIONS 保持一致；voice_id 与模型绑定） */
+const TTS_MODELS = [
+  ["cosyvoice-v3.5-plus", "CosyVoice v3.5 Plus（声音复刻 · 高保真）"],
+  ["cosyvoice-v3.5-flash", "CosyVoice v3.5 Flash（声音复刻 · 快）"],
+  ["cosyvoice-v3-plus", "CosyVoice v3 Plus"],
+  ["cosyvoice-v3-flash", "CosyVoice v3 Flash"],
+  ["cosyvoice-v2", "CosyVoice v2"],
+  ["qwen-audio-3.1-tts-plus", "Qwen-Audio-TTS 3.1 Plus（百炼最新 · 声音复刻 · 高保真）"],
+  ["qwen-audio-3.1-tts-flash", "Qwen-Audio-TTS 3.1 Flash（百炼最新 · 声音复刻 · 快）"],
+  ["qwen-audio-3.0-tts-plus", "Qwen-Audio-TTS 3.0 Plus"],
+  ["qwen-audio-3.0-tts-flash", "Qwen-Audio-TTS 3.0 Flash"],
+];
+
+function fillModelSelect(sel, cur) {
+  if (!sel) return;
+  const list = TTS_MODELS.slice();
+  if (cur && !list.some(([v]) => v === cur)) list.unshift([cur, cur + "（当前值）"]);
+  sel.innerHTML = "";
+  for (const [v, label] of list) {
+    const opt = document.createElement("option");
+    opt.value = v;
+    opt.textContent = label;
+    sel.appendChild(opt);
+  }
+  if (cur) sel.value = cur;
+}
+
+function fillModelSelects(cur) {
+  fillModelSelect($("set-tts-model"), cur || "cosyvoice-v3.5-plus");
+  fillModelSelect($("voice-model"), cur || "cosyvoice-v3.5-plus");
+}
+
+/* 自动剪辑 BGM 下拉：只列项目素材里的音频（value = m:<素材id>），选中项随项目保存 */
+function renderBgmOptions() {
+  const sel = $("auto-bgm-select");
+  if (!sel) return;
+  const prev = sel.value;
+  const mats = (state.project && state.project.materials) || [];
+  const audios = mats.filter((m) => m.kind === "audio");
+  sel.innerHTML = '<option value="">不加 BGM</option>';
+  for (const m of audios) {
+    const opt = document.createElement("option");
+    opt.value = "m:" + m.id;
+    opt.textContent = (m.name || m.file_name) + "（项目素材）";
+    sel.appendChild(opt);
+  }
+  const saved = state.project && state.project.bgm_material_id ? "m:" + state.project.bgm_material_id : "";
+  const want = saved || prev;
+  if (want && Array.from(sel.options).some((o) => o.value === want)) sel.value = want;
+}
+
 const state = {
   projects: [],
   project: null,
@@ -247,6 +298,7 @@ async function openProject(id) {
   showWorkbenchView("editor");
   renderProject();
   renderMaterials(state.project.materials || []);
+  renderBgmOptions();
   renderOutputs(state.project.outputs || []);
   if (state.project && state.project.video_status === "running" && state.project.video_task_id) {
     startVideoPolling();
@@ -387,6 +439,7 @@ function renderProject() {
     setStatus("status-jy", "");
   }
   if (Array.isArray(p.materials)) renderMaterials(p.materials);
+  renderBgmOptions();
   if (Array.isArray(p.outputs)) renderOutputs(p.outputs);
 }
 
@@ -473,7 +526,7 @@ async function loadVoices() {
   for (const v of state.voices) {
     const opt = document.createElement("option");
     opt.value = v.voice_id;
-    opt.textContent = v.name + (v.is_default ? "（默认）" : "");
+    opt.textContent = v.name + (v.model ? " · " + v.model : "") + (v.is_default ? "（默认）" : "");
     sel.appendChild(opt);
   }
   if (state.project && state.project.voice_id) sel.value = state.project.voice_id;
@@ -630,10 +683,10 @@ async function loadSettings() {
     const s = (out.data && out.data.settings) || {};
     state.settings = s;
     $("set-rh-app-id").value = s.rh_app_id || "";
-    $("set-tts-model").value = s.tts_model || "";
+    fillModelSelect($("set-tts-model"), s.tts_model || "cosyvoice-v3.5-plus");
+    fillModelSelect($("voice-model"), s.tts_model || "cosyvoice-v3.5-plus");
     if ($("set-illustrate-provider")) $("set-illustrate-provider").value = s.illustrate_provider || "none";
     if ($("set-rh-t2i-app-id")) $("set-rh-t2i-app-id").value = s.rh_t2i_app_id || "";
-    if ($("set-auto-bgm-mode")) $("set-auto-bgm-mode").value = s.auto_edit_bgm_mode || "guzheng";
     if ($("set-video-engine")) $("set-video-engine").value = s.video_engine || "runninghub";
     if ($("set-comfyui-url")) $("set-comfyui-url").value = s.comfyui_url || "http://127.0.0.1:8188";
     if ($("set-local-crop-x")) $("set-local-crop-x").value = s.local_dh_crop_x || "0.5";
@@ -1065,6 +1118,26 @@ function bind() {
     }
   }));
 
+  $("btn-upload-bgm").addEventListener("click", () => withBusy("btn-upload-bgm", async () => {
+    if (!state.project) { toast("请先打开一个项目", "bad"); return; }
+    const f = $("auto-bgm-file").files;
+    if (!f || !f.length) { toast("请先选择 BGM 音频文件", "bad"); return; }
+    setStatus("status-bgm", "上传 BGM…", "warn");
+    try {
+      const up = await uploadPluginFile(f[0], 0);
+      const out = await call("add_material", { id: state.project.id, file: up.filename, kind: "audio", name: f[0].name });
+      $("auto-bgm-file").value = "";
+      await openProject(state.project.id);
+      const sel = $("auto-bgm-select");
+      if (sel && out.data && out.data.id) sel.value = "m:" + out.data.id;
+      setStatus("status-bgm", "已加入项目素材并选为 BGM", "ok");
+      toast("BGM 已加入项目", "ok");
+    } catch (err) {
+      setStatus("status-bgm", String(err.message || err), "bad");
+      throw err;
+    }
+  }));
+
   $("btn-auto-edit").addEventListener("click", () => withBusy("btn-auto-edit", async () => {
     if (!state.project) { toast("请先新建项目", "bad"); return; }
     if (!state.project.video_file) { toast("请先生成数字人视频", "bad"); return; }
@@ -1081,7 +1154,7 @@ function bind() {
         sub_size: c.sub_size,
         sub_y: c.sub_y,
         title_size: c.title_size,
-        bgm: (state.settings && state.settings.auto_edit_bgm_mode) || "guzheng",
+        bgm: $("auto-bgm-select") ? $("auto-bgm-select").value || "" : "",
         label: "自动剪辑版",
         set_final: "1",
       });
@@ -1140,6 +1213,7 @@ function bind() {
       name: $("voice-name").value || "",
       audio_file: up.filename,
       ref_text: $("voice-ref-text").value || "",
+      model: $("voice-model") ? $("voice-model").value || "" : "",
     });
     setStatus("status-enroll", out.summary || "音色已创建", "ok");
     $("voice-file").value = "";
@@ -1197,7 +1271,6 @@ function bind() {
       tts_model: $("set-tts-model").value,
       illustrate_provider: $("set-illustrate-provider") ? $("set-illustrate-provider").value : "",
       rh_t2i_app_id: $("set-rh-t2i-app-id") ? $("set-rh-t2i-app-id").value : "",
-      auto_edit_bgm_mode: $("set-auto-bgm-mode") ? $("set-auto-bgm-mode").value : "",
       video_engine: $("set-video-engine") ? $("set-video-engine").value : "",
       comfyui_url: $("set-comfyui-url") ? $("set-comfyui-url").value : "",
       local_dh_crop_x: $("set-local-crop-x") ? $("set-local-crop-x").value : "",
@@ -1245,6 +1318,7 @@ async function boot() {
     const out = await call("get_settings");
     state.settings = (out.data && out.data.settings) || {};
   } catch { /* ignore */ }
+  fillModelSelects(state.settings.tts_model);
   await loadVoices();
   await loadAvatars();
   await loadProjects();

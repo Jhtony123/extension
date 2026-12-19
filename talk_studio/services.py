@@ -326,6 +326,20 @@ def cosyvoice_tts(
 
 # ---------------------------------------------------------------- Qwen-Audio-TTS（可选配音引擎，走捆绑百炼 CLI）
 
+# 百炼 TTS 模型目录（设置页「配音模型」/ 素材库「克隆音色模型」下拉用）。
+# 注意：voice_id 与模型绑定，换模型要用同一段录音重新复刻音色。
+TTS_MODEL_OPTIONS: list[tuple[str, str]] = [
+    ("cosyvoice-v3.5-plus", "CosyVoice v3.5 Plus（声音复刻 · 高保真）"),
+    ("cosyvoice-v3.5-flash", "CosyVoice v3.5 Flash（声音复刻 · 快）"),
+    ("cosyvoice-v3-plus", "CosyVoice v3 Plus"),
+    ("cosyvoice-v3-flash", "CosyVoice v3 Flash"),
+    ("cosyvoice-v2", "CosyVoice v2"),
+    ("qwen-audio-3.1-tts-plus", "Qwen-Audio-TTS 3.1 Plus（百炼最新 · 声音复刻 · 高保真）"),
+    ("qwen-audio-3.1-tts-flash", "Qwen-Audio-TTS 3.1 Flash（百炼最新 · 声音复刻 · 快）"),
+    ("qwen-audio-3.0-tts-plus", "Qwen-Audio-TTS 3.0 Plus"),
+    ("qwen-audio-3.0-tts-flash", "Qwen-Audio-TTS 3.0 Flash"),
+]
+
 QWEN_TTS_MODELS = ("qwen-audio-3.1-tts-plus", "qwen-audio-3.1-tts-flash")
 
 

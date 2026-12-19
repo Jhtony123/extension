@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS ext_talk_studio_projects (
   subtitle_json TEXT NOT NULL DEFAULT '',
   edit_file TEXT NOT NULL DEFAULT '',
   edit_style TEXT NOT NULL DEFAULT '',
+  bgm_material_id TEXT NOT NULL DEFAULT '',
   jy_export TEXT NOT NULL DEFAULT '',
   video_chunks TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),

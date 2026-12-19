@@ -158,3 +158,15 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
 - `run_pipeline` 默认 steps 改为 `rewrite,humanize,titles,tts`，也支持单跑 `steps="humanize"`
 - UI：「AI 改写」旁新增「去 AI 味」按钮；「一键到配音」在改写后自动去 AI 味
 - MCP 工具新增 `talk_studio__humanize_copy`（共 39 个）
+
+## v0.10.0 · 配音模型下拉补齐（百炼 TTS）+ 自动剪辑 BGM 改为项目素材上传
+
+- **配音模型**：设置页「配音模型」从 `input + datalist`（下拉会被当前值过滤，只看到 cosyvoice-v3.5-plus）改为真正的 `<select>`，列出百炼 TTS 模型目录 `services.TTS_MODEL_OPTIONS`：
+  `cosyvoice-v3.5-plus / cosyvoice-v3.5-flash / cosyvoice-v3-plus / cosyvoice-v3-flash / cosyvoice-v2 / qwen-audio-3.1-tts-plus / qwen-audio-3.1-tts-flash / qwen-audio-3.0-tts-plus / qwen-audio-3.0-tts-flash`
+  - 素材库「创建音色」新增「克隆用的配音模型」下拉（`voice-model`），`enroll_voice(model=…)`；音色与模型绑定，换模型要重新克隆
+  - 配音下拉选项显示 `名称 · 模型`，方便区分 cosyvoice 与 qwen-audio 音色
+- **自动剪辑 BGM**：剪映音乐库没有对外接口/MCP（剪映 MCP 只有建工程/提交任务/导出等），无法同步 → **移除内置古筝（合成）选项**，改为**项目内上传 BGM**：
+  - `auto_edit(bgm=...)`：传项目素材里的音频素材 id（`m:12` 或 `12`，也兼容文件名/绝对路径）；空或 `none` = 不加 BGM；原来 `guzheng` 分支已删除
+  - projects 新增列 `bgm_material_id`（`_migrate` 自动补），记住上次选用的 BGM 素材
+  - UI 第 6 步「自动剪辑」面板新增 BGM 下拉（只列项目素材的音频）+ 「上传 BGM 到项目」文件选择（走 uploads → `add_material(kind=audio)` 并自动选中）
+  - 设置页删除「自动剪辑 BGM」选项（`auto_edit_bgm_mode` 旧值不再参与）

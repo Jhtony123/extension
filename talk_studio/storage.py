@@ -50,7 +50,7 @@ DEFAULT_SETTINGS = {
     "auto_edit_fade": "0.4",
     "auto_edit_tighten": "1",
     "auto_edit_pause_target": "0.32",
-    "auto_edit_bgm_mode": "guzheng",
+    "auto_edit_bgm_mode": "none",
     "auto_edit_bgm_vol": "0.12",
 }
 
@@ -95,7 +95,7 @@ def conn() -> Iterator[sqlite3.Connection]:
 def _migrate(c: sqlite3.Connection) -> None:
     cols = [r[1] for r in c.execute("PRAGMA table_info(ext_talk_studio_projects)").fetchall()]
     for col in ("source_url", "subtitle_file", "subtitle_json", "edit_file", "edit_style", "jy_export", "video_chunks",
-                "timeline_json", "qa_json"):
+                "timeline_json", "qa_json", "bgm_material_id"):
         if col not in cols:
             c.execute(f"ALTER TABLE ext_talk_studio_projects ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
 
