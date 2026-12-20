@@ -323,3 +323,13 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
   - 修 bug：字幕强调底线取错对象（`s.accent` 应为 `props.accent`）→ accent 改为显式传参给 Caption，`tsc --noEmit` 通过
 - config.json：新增 `talk_studio__remotion_edit`；`export_to_jianying` / `list_outputs` / 顶层 description 更新
 - 任务记录 STEP_LABEL 补 auto_edit / remotion / apply_edit / jianying / import_output / qa
+
+## v0.20.1 · 卡片底部控件自适应修复（「删除」按钮被卡片裁掉）
+
+- 现象：页面宽度变化时，「成片版本」卡片底部的「删除」按钮看不到（截图：4 个按钮一行，「删除」被卡片右边缘切掉）。
+- 根因：`.out-item__actions` 是不换行的 flex 行，4 个 `.btn`（`white-space: nowrap` + `flex: 1 1 auto`，min-width=auto）最小总宽 278px；卡片在 `out-list: minmax(220px, 1fr)` 下内容宽只有 199~249px → 行溢出 29~79px，被 `.out-item { overflow: hidden }` 裁掉（实测 scrollWidth 278 > clientWidth 249@1500 / 199@980）。
+- 修复（styles.css）：
+  - `.out-item__actions` 加 `flex-wrap: wrap`；`.btn` 加 `min-width: 0; padding: 4px 8px`
+  - `.out-item__actions .btn--primary { flex: 1 1 100% }`：「设为最终成品」独占一行，其余「另存为 / 打开目录 / 删除」在下一行等分卡片宽度（已是最终成品的卡片没有主按钮 → 三个按钮一行等分）
+  - `.proj-card__actions` 加 `flex-wrap: wrap` + `.btn { min-width: 0 }`；`.card__actions`（音色/形象卡片）加 `flex-wrap: wrap` 兜底
+- 验证（Playwright，项目 #11，1500/1180/980/820/700/600/480 七档宽度）：所有卡片子元素越界数 = 0；`row.scrollWidth === row.clientWidth`；抽帧确认主按钮整行、次按钮一行三等分

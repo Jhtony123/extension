@@ -120,7 +120,7 @@ audio, video { width: 100%; margin-top: 10px; border-radius: var(--radius-md); b
 .card__title { font-weight: 700; display: flex; align-items: center; gap: 6px; }
 .card__meta { font-size: 11px; color: var(--fg-muted); word-break: break-all; }
 .card__img { width: 100%; border-radius: 6px; background: #000; max-height: 180px; object-fit: contain; }
-.card__actions { display: flex; gap: 6px; margin-top: auto; }
+.card__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .badge { font-size: 10px; background: var(--acid); color: var(--acid-ink); padding: 1px 6px; border-radius: 999px; font-weight: 700; }
 
 .tbl { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
@@ -169,8 +169,8 @@ audio, video { width: 100%; margin-top: 10px; border-radius: var(--radius-md); b
 .proj-card__body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
 .proj-card__title { font-weight: 700; display: flex; align-items: center; gap: 6px; }
 .proj-card__title .id { color: var(--fg-muted); font-weight: 400; font-size: 11px; }
-.proj-card__actions { display: flex; gap: 6px; margin-top: 4px; }
-.proj-card__actions .btn { flex: 1 1 auto; }
+.proj-card__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.proj-card__actions .btn { flex: 1 1 auto; min-width: 0; }
 
 /* ---- 项目素材 ---- */
 .mat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
@@ -191,5 +191,7 @@ audio, video { width: 100%; margin-top: 10px; border-radius: var(--radius-md); b
 .out-item__body { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 .out-item__title { font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 6px; }
 .out-item__meta { font-size: 11px; color: var(--fg-muted); }
-.out-item__actions { display: flex; gap: 6px; }
-.out-item__actions .btn { flex: 1 1 auto; }
+.out-item__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.out-item__actions .btn { flex: 1 1 auto; min-width: 0; padding: 4px 8px; }
+/* 主按钮「设为最终成品」独占一行；其余（另存为/打开目录/删除）在下一行等分卡片宽度，窄卡片也不会把「删除」挤出卡片被裁掉 */
+.out-item__actions .btn--primary { flex: 1 1 100%; }
