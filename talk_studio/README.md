@@ -306,3 +306,20 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
   - `update_project` 允许字段新增 `bgm_material_id`（config.json params 同步）
   - index.html：BGM 区块文案改为「选完文件就自动上传并选为 BGM」，加提示「选好文件 → 自动上传 → 下拉自动选中 → 再点一键出片」
 - SKILL.md：`auto_edit` 的 bgm 语义更新（不传 = 用项目保存的 BGM 选择；"" = 不加）
+
+## v0.20.0 · Remotion 精剪上线；剪映只留「导入包」手动剪辑（不再让 AI 代剪）
+
+- **剪映链路收口**（实测剪映 MCP 的 AI 剪辑不可用 → 移除）：
+  - `export_to_jianying`：只导出素材包到 `downloads/jianying_p{id}/`（01_视频.mp4 / 02_配音.wav / 03_字幕.srt / 04_标题.txt / 05_文案.txt + 手动导入说明 `guide`）；**不再生成「剪映指令」prompt**，不引导 Agent 用剪映 MCP 建工程；旧 `jy_export.prompt` 自动清掉
+  - UI 第 6 步：删掉「剪映指令」textarea 和「复制剪映指令」按钮 → 换成「打开导入包文件夹」（`open_output_dir(path=…/jianying_p{id})`，`open_output_dir` 现在也接受目录）
+  - 成片版本区：「剪映导出后同步回项目」改称「外部成片同步回项目」（自己用剪映手动导出 / 其它软件剪的 mp4），`import_output` 的 label 用「剪映成片（手动）」
+- **Remotion 精剪（第 6 步新引擎，替代/升级 ffmpeg 时间轴）**：
+  - 插件目录 `remotion/`：Remotion 4.0.550 + React 19 + TS 独立小工程（`src/index.ts` → `Root.tsx` → `Main.tsx`）
+  - 成片效果：逐句字幕 spring 弹入（缩放+上滑+淡出）+ 黄色强调底线；顶部标题开场滑入 4.2s 后淡出；收尾大字居中 overshoot 放大定格；配图空镜按句子边界叠化盖在主视频上；BGM 循环 + 淡入 1.2s / 淡出 2.4s；底部进度条；首 8 帧淡入 / 尾 10 帧淡出
+  - 新模块 `remotion_edit.py`：`ensure_runtime()`（缺 node_modules 自动 npm install）、`render(...)`（input.mp4 / shot_XX / bgm 拷进 `<plugin_data>/_runtime/p{id}/remotion/public/`，props 写 `props.json`，调 `node node_modules/@remotion/cli/remotion-cli.js render src/index.ts Main <out> --props=… --public-dir=… --codec=h264 --crf --pixel-format=yuv420p --browser-executable=<本机 Edge/Chrome>`；不额外下载 Chrome Headless Shell）
+  - 新动作 `talk_studio__remotion_edit`：字幕优先用项目 `subtitle_json`（没有就现场对齐生成并写 SRT）；字体/字号/颜色/描边/Y 位置照「字幕样式 / 标题样式」控件（与 `_edit_style` 同源）；收尾大字起点 = max(片长-1.15s, 末句 start+0.3)；配图按 `timeline.auto_plan_shots` 句子边界分配；BGM 语义同 `auto_edit`（省略 = 沿用 `bgm_material_id`，""/"none" = 不加，`m:<id>` / 文件名 / 绝对路径 = 指定）；产物 `downloads/remotion_p{id}.mp4`，登记成片版本「Remotion 精剪版」（source=remotion，覆盖式更新，默认设最终成品），`timeline_json` 记 `engine: remotion` 的计划
+  - UI：第 6 步新增「Remotion 精剪（推荐）」折叠块（`btn-remotion-edit` / `status-remotion-edit`）；BGM 区独立成块（自动剪辑 / Remotion 精剪共用）；「应用样式」按钮改名「应用样式，生成静态字幕版」；自动剪辑折叠块默认收起
+  - 性能（本机 RTX 3090 / 8 核实测）：53.4s 768×1376 成片（1601 帧，并发 4）约 4 分钟；300 帧基准 c4=77s < c6=86s < c8=127s（并发不是越高越好）；`--hardware-acceleration=if-possible --gl=angle --image-format=jpeg` 反而更慢（90s），保持默认 CPU 编码
+  - 修 bug：字幕强调底线取错对象（`s.accent` 应为 `props.accent`）→ accent 改为显式传参给 Caption，`tsc --noEmit` 通过
+- config.json：新增 `talk_studio__remotion_edit`；`export_to_jianying` / `list_outputs` / 顶层 description 更新
+- 任务记录 STEP_LABEL 补 auto_edit / remotion / apply_edit / jianying / import_output / qa

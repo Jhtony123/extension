@@ -333,7 +333,7 @@ async function openProject(id) {
   }
 }
 
-const OUT_KIND_LABEL = { avatar: "数字人原片", edit: "字幕标题版", jianying: "剪映成片", upload: "外部成片" };
+const OUT_KIND_LABEL = { avatar: "数字人原片", edit: "剪辑成片", jianying: "剪映成片", upload: "外部成片" };
 
 function renderMaterials(items) {
   const box = $("material-list");
@@ -369,7 +369,7 @@ function renderOutputs(items) {
   $("outputs-count").textContent = items.length ? `${items.length} 个版本` : "";
   box.innerHTML = "";
   if (!items.length) {
-    box.innerHTML = '<div class="empty" style="grid-column:1/-1">还没有成片版本：生成数字人视频 / 剪辑成片 / 同步剪映成片后会出现在这里</div>';
+    box.innerHTML = '<div class="empty" style="grid-column:1/-1">还没有成片版本：生成数字人视频 / Remotion 精剪 / 自动剪辑 / 同步外部成片后会出现在这里</div>';
     return;
   }
   for (const o of items) {
@@ -467,12 +467,17 @@ function renderProject() {
   fillEditControls(p.edit_style);
   let jy = null;
   try { jy = p.jy_export ? JSON.parse(p.jy_export) : null; } catch { jy = null; }
-  if (jy && jy.prompt) {
-    $("jy-prompt").value = jy.prompt;
-    setStatus("status-jy", "导入包已导出", "ok");
+  if (jy && jy.bundle) {
+    setStatus("status-jy", "导入包已导出（手动导入剪映）", "ok");
+    if (jy.guide) $("jy-hint").textContent = jy.guide;
   } else {
-    $("jy-prompt").value = "";
     setStatus("status-jy", "");
+  }
+  const remOut = (p.outputs || []).find((o) => o.source === "remotion");
+  if (remOut) {
+    setStatus("status-remotion-edit", `Remotion 精剪版已生成${remOut.is_final ? "（当前最终成品）" : ""} · ${Number(remOut.duration || 0).toFixed(1)} 秒 · 可在下方 ▶ 预览`, "ok");
+  } else {
+    setStatus("status-remotion-edit", "");
   }
   if (Array.isArray(p.materials)) renderMaterials(p.materials);
   renderBgmOptions();
@@ -835,7 +840,7 @@ function startVideoPolling() {
 
 /* ------------------------------------------------------------------ 任务 / 设置 */
 
-const STEP_LABEL = { extract: "提取文案", rewrite: "文案改写", titles: "标题话题", tts: "配音", video: "数字人视频" };
+const STEP_LABEL = { extract: "提取文案", rewrite: "文案改写", titles: "标题话题", tts: "配音", video: "数字人视频", auto_edit: "自动剪辑", remotion: "Remotion 精剪", apply_edit: "剪辑成片", jianying: "剪映导入包", import_output: "同步外部成片", qa: "质检" };
 const STATUS_LABEL = { success: "成功", failed: "失败", running: "进行中" };
 
 async function loadTasks() {
@@ -1111,13 +1116,13 @@ function bind() {
   $("btn-sync-jy-path").addEventListener("click", () => withBusy("btn-sync-jy-path", async () => {
     if (!state.project) { toast("请先打开一个项目", "bad"); return; }
     const path = $("jy-sync-path").value.trim();
-    if (!path) { toast("请先粘贴剪映导出的 mp4 路径", "bad"); return; }
-    setStatus("status-sync", "正在同步剪映成片…", "warn");
+    if (!path) { toast("请先粘贴外部成片的 mp4 路径", "bad"); return; }
+    setStatus("status-sync", "正在同步成片…", "warn");
     try {
-      const out = await call("import_output", { id: state.project.id, path, label: "剪映成片", kind: "jianying" });
+      const out = await call("import_output", { id: state.project.id, path, label: "剪映成片（手动）", kind: "jianying" });
       $("jy-sync-path").value = "";
       setStatus("status-sync", out.summary || "已同步", "ok");
-      toast(out.summary || "已同步剪映成片", "ok");
+      toast(out.summary || "已同步成片", "ok");
       await loadProjects(state.project.id);
     } catch (err) {
       setStatus("status-sync", String(err.message || err), "bad");
@@ -1128,17 +1133,17 @@ function bind() {
   $("btn-sync-jy-file").addEventListener("click", () => withBusy("btn-sync-jy-file", async () => {
     if (!state.project) { toast("请先打开一个项目", "bad"); return; }
     const f = $("jy-sync-file").files;
-    if (!f || !f.length) { toast("请先选择剪映导出的视频文件", "bad"); return; }
+    if (!f || !f.length) { toast("请先选择外部成片的视频文件", "bad"); return; }
     setStatus("status-sync", "上传视频…", "warn");
     try {
       const form = new FormData();
       form.append("file", f[0]);
       const up = await postForm(`/agent/extensions/${PLUGIN}/uploads`, form);
-      setStatus("status-sync", "正在同步剪映成片…", "warn");
-      const out = await call("import_output", { id: state.project.id, path: up.filename, label: "剪映成片", kind: "jianying" });
+      setStatus("status-sync", "正在同步成片…", "warn");
+      const out = await call("import_output", { id: state.project.id, path: up.filename, label: "剪映成片（手动）", kind: "jianying" });
       $("jy-sync-file").value = "";
       setStatus("status-sync", out.summary || "已同步", "ok");
-      toast(out.summary || "已同步剪映成片", "ok");
+      toast(out.summary || "已同步成片", "ok");
       await loadProjects(state.project.id);
     } catch (err) {
       setStatus("status-sync", String(err.message || err), "bad");
@@ -1523,6 +1528,47 @@ function bind() {
     }
   }));
 
+  $("btn-remotion-edit").addEventListener("click", () => withBusy("btn-remotion-edit", async () => {
+    if (!state.project) { toast("请先新建项目", "bad"); return; }
+    if (!state.project.video_file) { toast("请先生成数字人视频", "bad"); return; }
+    try {
+      const pend = $("auto-bgm-file").files;
+      if (pend && pend.length) {
+        await uploadBgmAndSelect(pend[0]);
+        $("auto-bgm-file").value = "";
+      }
+    } catch (err) {
+      setStatus("status-bgm", String(err.message || err), "bad");
+      throw err;
+    }
+    const bgmVal = $("auto-bgm-select") ? $("auto-bgm-select").value || "" : "";
+    const c = readEditControls();
+    setStatus("status-remotion-edit", "Remotion 精剪渲染中（逐帧渲染，53 秒片约 4 分钟，请别关页面）…", "warn");
+    try {
+      const out = await call("remotion_edit", {
+        id: state.project.id,
+        ending_text: $("auto-ending-text").value || "",
+        title_text: c.title_text || "",
+        bgm: bgmVal,
+        label: "Remotion 精剪版",
+        set_final: "1",
+        ...c,
+      });
+      state.project = out.data.project;
+      renderProject();
+      const okMsg = out.summary || "Remotion 精剪完成";
+      setStatus("status-remotion-edit", okMsg, "ok");
+      toast(okMsg, "ok");
+      await loadProjects(state.project.id);
+      void loadTasks();
+      const p = $("edit-player");
+      if (!p.hidden) { try { p.currentTime = 0; void p.play(); } catch { /* ignore */ } }
+    } catch (err) {
+      setStatus("status-remotion-edit", String(err.message || err), "bad");
+      throw err;
+    }
+  }));
+
   $("btn-export-jy").addEventListener("click", () => withBusy("btn-export-jy", async () => {
     if (!state.project) { toast("请先新建项目", "bad"); return; }
     if (!state.project.video_file) { toast("请先生成数字人视频", "bad"); return; }
@@ -1531,9 +1577,8 @@ function bind() {
       const out = await call("export_to_jianying", { id: state.project.id });
       state.project = out.data.project;
       renderProject();
-      $("jy-prompt").value = out.data.prompt || "";
-      setStatus("status-jy", "导入包已导出", "ok");
-      toast("已导出剪映导入包：复制下方指令发到对话即可", "ok");
+      setStatus("status-jy", "导入包已导出（手动导入剪映）", "ok");
+      toast("已导出剪映导入包：点「打开导入包文件夹」，把素材拖进剪映自己剪", "ok");
       await loadProjects(state.project.id);
       void loadTasks();
     } catch (err) {
@@ -1542,18 +1587,19 @@ function bind() {
     }
   }));
 
-  $("btn-copy-jy").addEventListener("click", async () => {
-    const txt = $("jy-prompt").value || "";
-    if (!txt) { toast("请先点「导出到剪映」", "bad"); return; }
+  $("btn-open-jy-dir").addEventListener("click", () => withBusy("btn-open-jy-dir", async () => {
+    if (!state.project) { toast("请先新建项目", "bad"); return; }
+    let jy = null;
+    try { jy = state.project.jy_export ? JSON.parse(state.project.jy_export) : null; } catch { jy = null; }
+    if (!jy || !jy.bundle) { toast("请先点「导出到剪映」生成导入包", "bad"); return; }
     try {
-      await navigator.clipboard.writeText(txt);
-      setStatus("status-jy-copy", "已复制，发到对话里就行", "ok");
-    } catch {
-      $("jy-prompt").select();
-      document.execCommand("copy");
-      setStatus("status-jy-copy", "已复制，发到对话里就行", "ok");
+      const out = await call("open_output_dir", { path: jy.bundle });
+      setStatus("status-jy-copy", out.summary || "已打开导入包文件夹", "ok");
+    } catch (err) {
+      setStatus("status-jy-copy", String(err.message || err), "bad");
+      throw err;
     }
-  });
+  }));
 
   /* ---- 素材库 ---- */
   $("btn-enroll").addEventListener("click", () => withBusy("btn-enroll", async () => {

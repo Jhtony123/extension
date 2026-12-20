@@ -1,0 +1,19 @@
+{
+  "name": "talk-studio-remotion",
+  "version": "1.0.0",
+  "private": true,
+  "description": "talk_studio Remotion 精剪模板（口播工作台第 6 步：动效字幕 / 标题 / 收尾大字 / 配图空镜 / BGM）",
+  "scripts": {
+    "render": "remotion render src/index.ts Main"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.550",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.0",
+    "typescript": "5.9.3"
+  }
+}

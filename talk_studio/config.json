@@ -1,8 +1,8 @@
 {
   "name": "talk_studio",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "display_name": "口播工作台",
-  "description": "口播数字人工作台：多项目 → 文案改写 → 配音（CosyVoice / Qwen-Audio-TTS 可选）→ 数字人口播视频（引擎可选：RunningHub 付费云 / 本地 ComfyUI MiniMax H3 R2V 零费用，按停顿分片拼接）→ 配图可选 → 内置时间轴自动剪辑 → 质检报告 → 剪映工程；全部操作都有 MCP 工具。",
+  "description": "口播数字人工作台：多项目 → 文案改写 → 配音（CosyVoice / Qwen-Audio-TTS 可选）→ 数字人口播视频（引擎可选：RunningHub 付费云 / 本地 ComfyUI MiniMax H3 R2V 零费用，按停顿分片拼接）→ 配图可选 → 成片剪辑（Remotion 精剪动效成片 / ffmpeg 时间轴自动剪辑）→ 质检报告；剪映只做「导入包」手动剪辑；全部操作都有 MCP 工具。",
   "entry_script": "run.py",
   "allowed_domains": [
     "dashscope.aliyuncs.com",
@@ -318,7 +318,7 @@
     },
     {
       "name": "talk_studio__export_to_jianying",
-      "description": "导出剪映导入包（成片+配音+SRT+标题+文案+导入指令），之后交给剪映 MCP（/jianying-create）建多轨工程。",
+      "description": "导出剪映导入包（成片+配音+SRT+标题+文案+手动导入说明）到 downloads/jianying_p{id}/，由用户自己打开文件夹手动导入剪映剪辑。只交付素材包，不调用剪映 MCP、不生成让 AI 代剪的指令；工作台自己的动效精剪用 remotion_edit。",
       "permission": "action",
       "action": "export_to_jianying",
       "params": [
@@ -327,7 +327,7 @@
     },
     {
       "name": "talk_studio__list_outputs",
-      "description": "列出项目的全部成片版本（数字人原片/字幕标题版/剪映成片/外部导入），含是否最终成品。",
+      "description": "列出项目的全部成片版本（数字人原片/字幕标题版/Remotion 精剪版/外部导入），含是否最终成品。",
       "permission": "action",
       "action": "list_outputs",
       "params": [
@@ -578,6 +578,40 @@
         "ending_start",
         "label",
         "set_final"
+      ]
+    },
+    {
+      "name": "talk_studio__remotion_edit",
+      "description": "Remotion 精剪（推荐，第 6 步成片剪辑）：动态字幕（逐句弹入）/ 标题滑入 / 收尾大字放大定格 / 配图空镜叠化 / BGM 混音+淡出 / 底部进度条，React 逐帧渲染成片 remotion_p{id}.mp4。字幕优先用项目已有 subtitle_json（没有就现场对齐生成），样式沿用「字幕样式/标题样式」参数；配图按句子边界自动分配项目素材里的图片；bgm 同 auto_edit（省略=沿用项目 bgm_material_id，空/none=不加，m:<素材id>/文件名/绝对路径=指定）。首次使用自动 npm install，渲染用本机 Edge/Chrome。耗时约等于片长的 3～6 倍（53s 约 3～5 分钟）。",
+      "permission": "action",
+      "action": "remotion_edit",
+      "params": [
+        "id",
+        "ending_text",
+        "title_text",
+        "bgm",
+        "bgm_vol",
+        "fps",
+        "crf",
+        "ending_size",
+        "label",
+        "set_final",
+        "font",
+        "sub_enabled",
+        "sub_size",
+        "sub_color",
+        "sub_outline_color",
+        "sub_outline_w",
+        "sub_x",
+        "sub_y",
+        "max_chars",
+        "title_enabled",
+        "title_size",
+        "title_color",
+        "title_outline_color",
+        "title_outline_w",
+        "title_x",
+        "title_y"
       ]
     },
     {

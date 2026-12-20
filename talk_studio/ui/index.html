@@ -222,11 +222,11 @@
               <!-- 6 成片剪辑 -->
               <section class="panel step" id="step-6">
                 <div class="step__head"><span class="step__no">6</span><h2>成片剪辑</h2><span class="dot" id="dot-edit"></span></div>
-                <p class="hint">给成片自动配字幕和标题，可调字体、字号、颜色、描边和位置；满意后可直接导出到剪映继续精剪。</p>
+                <p class="hint">给成片自动配字幕和标题，可调字体、字号、颜色、描边和位置。「Remotion 精剪」一键出动效成片（弹入字幕 / 标题 / 收尾大字 / 配图空镜 / BGM）；想自己细剪就「导出到剪映」拿导入包手动剪。</p>
                 <div class="row">
                   <button type="button" id="btn-subtitle" class="btn">自动生成字幕</button>
                   <span class="status" id="status-subtitle"></span>
-                  <button type="button" id="btn-export-jy" class="btn btn--primary" title="导出成片+配音+字幕+标题的导入包，并给出剪映指令">导出到剪映</button>
+                  <button type="button" id="btn-export-jy" class="btn" title="导出成片+配音+字幕+标题的导入包（手动导入剪映剪辑，不会让 AI 代剪）">导出到剪映</button>
                   <span class="status" id="status-jy"></span>
                 </div>
                 <details class="details" open>
@@ -269,19 +269,36 @@
                   </div>
                 </details>
                 <div class="row">
-                  <button type="button" id="btn-apply-edit" class="btn btn--primary">应用样式，生成剪辑成片</button>
+                  <button type="button" id="btn-apply-edit" class="btn">应用样式，生成静态字幕版</button>
                   <span class="status" id="status-edit"></span>
                 </div>
+                <div class="row">
+                  <label class="field field--grow"><span>收尾大字（可选，留空不用）</span><input id="auto-ending-text" type="text" placeholder="如：戒欺" /></label>
+                </div>
                 <details class="details" open>
-                  <summary>自动剪辑（时间轴引擎：收紧停顿 + 配图空镜叠化 + 字幕 + 标题 + 收尾大字 + BGM）</summary>
+                  <summary>Remotion 精剪（推荐）：动效字幕 + 标题滑入 + 收尾大字 + 配图空镜叠化 + BGM + 进度条</summary>
+                  <p class="hint">React 逐帧渲染：字幕逐句弹入（带强调底线）、标题开场滑入、配图按句子边界自动穿插（叠化）、收尾大字放大定格、BGM 自动淡入淡出、底部进度条。字体/字号/颜色/描边/位置沿用上面「字幕样式 / 标题样式」。53 秒片约 4 分钟。</p>
                   <div class="row">
-                    <label class="field field--grow"><span>收尾大字（可选，留空不用）</span><input id="auto-ending-text" type="text" placeholder="如：戒欺" /></label>
+                    <button type="button" id="btn-remotion-edit" class="btn btn--primary">Remotion 精剪，一键出成片</button>
+                    <span class="status" id="status-remotion-edit"></span>
+                  </div>
+                </details>
+                <details class="details">
+                  <summary>自动剪辑（ffmpeg 时间轴引擎：收紧停顿 + 配图空镜叠化 + 字幕 + 标题 + 收尾大字 + BGM）</summary>
+                  <div class="row">
                     <label class="field field--narrow"><span>停顿收紧到 (ms)</span><input id="auto-pause-ms" type="number" min="80" max="1000" step="10" value="320" /></label>
                   </div>
-                  <p class="hint">配图落点默认按句子边界自动分配项目素材里的图片；不指定就按图片顺序均匀穿插。生成后成片会登记为「自动剪辑版」并设为最终成品。</p>
+                  <p class="hint">配图落点默认按句子边界自动分配项目素材里的图片；不指定就按图片顺序均匀穿插。生成后成片会登记为「自动剪辑版」并设为最终成品。适合要「收紧死气口」的成片；只要动效/空镜/大字可优先用上面的 Remotion 精剪。</p>
+                  <div class="row">
+                    <button type="button" id="btn-auto-edit" class="btn">自动剪辑，一键出成片</button>
+                    <span class="status" id="status-auto-edit"></span>
+                  </div>
+                </details>
+                <details class="details" open>
+                  <summary>BGM（自动剪辑 / Remotion 精剪共用；选「不加 BGM」才静音）</summary>
                   <div class="row">
                     <label class="field field--grow">
-                      <span>BGM（自动剪辑时混进成片；选「不加 BGM」才静音）</span>
+                      <span>BGM（从项目素材的音频里选）</span>
                       <select id="auto-bgm-select">
                         <option value="">不加 BGM</option>
                       </select>
@@ -293,17 +310,12 @@
                     <button type="button" id="btn-upload-bgm" class="btn btn--sm" title="选择文件后会自动上传；这里可以手动重传">重传 BGM</button>
                     <span class="status" id="status-bgm"></span>
                   </div>
-                  <p class="hint" id="bgm-hint">「自动剪辑，一键出成片」会用上面选中的 BGM。选好文件 → 自动上传 → 下拉自动选中它 → 再点一键出片。</p>
-                  <div class="row">
-                    <button type="button" id="btn-auto-edit" class="btn btn--primary">自动剪辑，一键出成片</button>
-                    <span class="status" id="status-auto-edit"></span>
-                  </div>
+                  <p class="hint" id="bgm-hint">「Remotion 精剪 / 自动剪辑」都会用上面选中的 BGM。选好文件 → 自动上传 → 下拉自动选中它 → 再点出片。</p>
                 </details>
                 <video id="edit-player" controls preload="none" hidden></video>
-                <p class="hint" id="jy-hint">「导出到剪映」会给出一句指令：复制后发到对话里，我会用剪映 MCP 把成片、字幕、标题建成剪映多轨工程。</p>
-                <textarea id="jy-prompt" rows="3" readonly placeholder="点「导出到剪映」后，这里会出现剪映指令"></textarea>
+                <p class="hint" id="jy-hint">「导出到剪映」只导出素材包（视频 / 配音 / 字幕 SRT / 标题 / 文案 到 downloads\jianying_p项目号\），由你自己在剪映里手动剪辑；不会让 AI 代剪。</p>
                 <div class="row">
-                  <button type="button" id="btn-copy-jy" class="btn">复制剪映指令</button>
+                  <button type="button" id="btn-open-jy-dir" class="btn">打开导入包文件夹</button>
                   <span class="status" id="status-jy-copy"></span>
                 </div>
               </section>
@@ -326,7 +338,7 @@
               <!-- 成片版本 -->
               <section class="panel step" id="step-outputs">
                 <div class="step__head"><h2>成片版本</h2><span class="status" id="outputs-count"></span></div>
-                <p class="hint">每次生成的数字人原片、字幕标题版、剪映成片都会留在这里；点「设为最终成品」，项目卡片就用它做预览。</p>
+                <p class="hint">每次生成的数字人原片、字幕标题版、Remotion 精剪版、外部成片都会留在这里；点「设为最终成品」，项目卡片就用它做预览。</p>
                 <div class="row">
                   <label class="field field--grow">
                     <span>另存到文件夹（留空 = 上次用过的目录 / 桌面；不存在会自动创建）</span>
@@ -337,15 +349,16 @@
                   <button type="button" id="btn-open-dir" class="btn" title="在资源管理器中打开成片所在目录">打开成片目录</button>
                   <span class="status" id="status-export"></span>
                 </div>
+                <div class="row">
                   <label class="field field--grow">
-                    <span>剪映导出后同步回项目：粘贴本机 mp4 路径</span>
-                    <input id="jy-sync-path" type="text" placeholder="例如 I:\JianyingPro Drafts\…\导出.mp4" />
+                    <span>外部成片同步回项目（你自己用剪映手动导出 / 其它软件剪好的）：粘贴本机 mp4 路径</span>
+                    <input id="jy-sync-path" type="text" placeholder="例如 C:\Users\…\Desktop\剪映导出.mp4" />
                   </label>
                   <button type="button" id="btn-sync-jy-path" class="btn">按路径同步</button>
                 </div>
                 <div class="row">
                   <label class="field field--grow">
-                    <span>或直接选择导出的视频文件</span>
+                    <span>或直接选择外部成片的视频文件</span>
                     <input id="jy-sync-file" type="file" accept="video/*" />
                   </label>
                   <button type="button" id="btn-sync-jy-file" class="btn">上传并同步</button>

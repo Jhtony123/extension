@@ -19,6 +19,7 @@ import services as sv
 import timeline as tl
 import illustrate as ill
 import local_dh as dh
+import remotion_edit as remo
 
 PLUGIN = "talk_studio"
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac"}
@@ -640,16 +641,20 @@ def open_output_dir(id: Any = None, output_id: Any = "", path: Any = "", **_kw: 
     pid = _int(id)
     raw = str(path or "").strip().strip('"')
     target: Path | None = None
+    explicit_dir: Path | None = None
     if raw:
         p = Path(os.path.expandvars(os.path.expanduser(raw)))
-        target = p if p.is_file() else None
-    if target is None and pid:
+        if p.is_file():
+            target = p
+        elif p.is_dir():
+            explicit_dir = p
+    if target is None and explicit_dir is None and pid:
         st.ensure_seed()
         with st.conn() as c:
             row, orow = _pick_output(c, pid, output_id)
         if row:
             target = _resolve_output_path(orow, row)
-    target_dir = target.parent if target is not None else st.downloads_dir()
+    target_dir = explicit_dir or (target.parent if target is not None else st.downloads_dir())
     try:
         if sys.platform.startswith("win"):
             if target is not None and target.is_file():
@@ -1379,7 +1384,11 @@ def apply_edit(id: Any = None, **_kw: Any) -> dict[str, Any]:
 
 
 def export_to_jianying(id: Any = None, **_kw: Any) -> dict[str, Any]:
-    """导出剪映导入包（成片 + 配音 + SRT + 标题 + 文案 + 指令），交给剪映 MCP（/jianying-create）建多轨工程。"""
+    """导出剪映导入包（成片 + 配音 + SRT + 标题 + 文案）——只交付素材包，由用户自己拖进剪映手动剪辑。
+
+    不生成「剪映指令」，不调用剪映 MCP 让 AI 代剪（实测剪映 AI 剪辑不可用）。
+    工作台自己的精剪走 Remotion：remotion_edit。
+    """
     pid = _int(id)
     if not pid:
         return _err("缺少项目 id")
@@ -1429,24 +1438,22 @@ def export_to_jianying(id: Any = None, **_kw: Any) -> dict[str, Any]:
     (bundle / "05_文案.txt").write_text(subs_text, encoding="utf-8")
     files["title"] = str(bundle / "04_标题.txt")
     files["copy"] = str(bundle / "05_文案.txt")
-    prompt = (
-        f"用剪映把「口播工作台」项目 #{pid} 的这条口播成片做成剪映多轨工程："
-        f"视频轨用 {files['video']}；"
-        + (f"字幕轨用 {files['srt']}（SRT，按字幕轨导入即可）；" if "srt" in files else "")
-        + (f"标题文字是「{title_main}」，可以加在顶部；" if title_main else "")
-        + "不要重新生成配音，保持原声。"
-        + f"导出成片后，把导出的 mp4 路径发回给我（或直接说「导出好了」），我会把它同步回「口播工作台」项目 #{pid} 的成片版本，作为可选的最终成品。"
-    )
     files["bundle"] = str(bundle)
-    files["prompt"] = prompt
+    files["guide"] = (
+        "手动导入剪映：打开剪映 → 开始创作 → 导入 01_视频.mp4（主轨）"
+        + ("；03_字幕.srt 拖进字幕轨" if "srt" in files else "")
+        + "；04_标题.txt 是标题文字；02_配音.wav 是配音备份。"
+        "剪映导出的成片可在「成片版本」里按路径/选文件同步回本项目。"
+    )
+    files.pop("prompt", None)  # 旧版遗留：不再给 AI 剪映指令
     with st.conn() as c:
         c.execute("UPDATE ext_talk_studio_projects SET jy_export = ?, updated_at = ? WHERE id = ?",
                   (st.dumps(files), st.now(), pid))
         st.add_task(c, project_id=pid, step="jianying", status="success",
-                    message=f"已导出剪映导入包：{bundle_name}（{len(files)-2} 个文件）", result_json=st.dumps(files))
+                    message=f"已导出剪映导入包：{bundle_name}（{len(files)-2} 个文件，手动导入）", result_json=st.dumps(files))
         row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
         full = _project_full(c, row or {})
-    return _ok("剪映导入包已导出：把下方指令发到对话即可用剪映建工程", {"project": full, **files})
+    return _ok(f"剪映导入包已导出：{bundle_name}（打开文件夹，手动导入剪映剪辑）", {"project": full, **files})
 
 
 # ------------------------------------------------------------------ 数字人视频
@@ -2795,6 +2802,174 @@ def auto_edit(
     bgm_note = f"，BGM {Path(bgm_path).name}（音量 {vol:g}）" if bgm_path else "，无 BGM"
     return _ok(f"自动剪辑完成（{duration:.1f}s，{len(planned)} 张配图，收紧 {len(cuts)} 处停顿{bgm_note}）",
                {"project": full, "edit_file": fname, "timeline": timeline_plan})
+
+
+# ------------------------------------------------------------------ Remotion 精剪（代码化动效剪辑）
+
+def _resolve_bgm(pid: int, sel: Any) -> tuple[Path | None, int]:
+    """BGM 选择 → (文件路径, 素材 id)。sel 支持 "m:<素材id>" / 素材 id / 文件名 / 绝对路径；空 = 不加。"""
+    s = str(sel or "").strip()
+    if s.lower() in ("", "none", "off", "0"):
+        return None, 0
+    if s.lower().startswith("m:"):
+        s = s[2:].strip()
+    if s.isdigit():
+        mid = int(s)
+        with st.conn() as c:
+            mrow = st.one(c, "SELECT * FROM ext_talk_studio_materials WHERE id = ? AND project_id = ?", (mid, pid))
+        if not mrow or not mrow.get("file_name"):
+            raise ValueError(f"找不到 BGM 素材：{mid}（先把音频加进项目素材）")
+        p = st.uploads_dir() / mrow["file_name"]
+        if not p.is_file():
+            raise ValueError(f"BGM 素材文件丢失：{mrow['file_name']}")
+        return p, mid
+    for cand in (Path(s), st.uploads_dir() / s, st.downloads_dir() / s):
+        if cand.is_file():
+            return cand, 0
+    raise ValueError(f"找不到 BGM 文件：{s}")
+
+
+def remotion_edit(
+    id: Any = None,
+    ending_text: Any = "",
+    title_text: Any = "",
+    bgm: Any = None,
+    bgm_vol: Any = "",
+    fps: Any = "",
+    crf: Any = "",
+    ending_size: Any = "",
+    label: Any = "",
+    set_final: Any = "1",
+    **_kw: Any,
+) -> dict[str, Any]:
+    """Remotion 精剪：动效字幕（逐句弹入）+ 标题 + 收尾大字 + 配图空镜叠化 + BGM + 进度条，逐帧渲染成片。
+
+    纯代码合成（Remotion / React），不依赖剪映。
+    - 字幕：优先用项目已有 subtitle_json（没有就现场对齐生成），字体/字号/颜色/描边/位置照「字幕样式」控件
+    - 配图：项目素材里的图片，按句子边界自动分配（和自动剪辑同一套排期规则）
+    - bgm：None（不传）= 沿用项目保存的 bgm_material_id；"" / "none" = 不加；"m:<素材id>" / 文件名 / 绝对路径 = 指定
+    """
+    pid = _int(id)
+    if not pid:
+        return _err("缺少项目 id")
+    st.ensure_seed()
+    settings = st.get_settings()
+    with st.conn() as c:
+        row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+        if not row:
+            return _err(f"项目不存在：{pid}", "not_found")
+        mats = st.rows(c, "SELECT * FROM ext_talk_studio_materials WHERE project_id = ? AND kind = 'image' ORDER BY id", (pid,))
+    video_name = (row.get("video_file") or "").strip()
+    if not video_name:
+        return _err("还没有成片：先生成数字人视频")
+    base_src = st.downloads_dir() / video_name
+    if not base_src.is_file():
+        return _err(f"成片文件丢失：{video_name}")
+
+    meta = _probe_video(base_src)
+    width = int(meta.get("width") or 0) or 768
+    height = int(meta.get("height") or 0) or 1376
+    duration = float(meta.get("duration") or 0.0) or _float(row.get("audio_duration"), 0.0) or 1.0
+
+    style = _edit_style(row, {k: v for k, v in _kw.items() if k in DEFAULT_EDIT_STYLE})
+    t0 = time.time()
+    try:
+        try:
+            subs: list[dict[str, Any]] = list(json.loads(row.get("subtitle_json") or "[]") or [])
+        except Exception:  # noqa: BLE001
+            subs = []
+        if not subs:
+            subs, srt_name = _make_subtitles(pid, row, style)
+        else:
+            srt_name = str(row.get("subtitle_file") or "")
+        subs = [s for s in subs if _float(s.get("start"), 0.0) < duration - 0.05]
+        subs_render = subs if style.get("sub_enabled", True) else []
+
+        ttxt = str(title_text or "").strip()
+        if not ttxt:
+            t_lines = [x.strip() for x in (row.get("title_text") or "").splitlines() if x.strip()]
+            ttxt = t_lines[0] if t_lines else ""
+        if not style.get("title_enabled", True):
+            ttxt = ""
+        etxt = str(ending_text or "").strip()
+        es: float | None = None
+        if etxt:
+            es = max(duration - 1.15, (float(subs[-1].get("start") or 0.0) + 0.3) if subs else 0.0)
+            es = max(0.0, min(es, duration - 0.3))
+
+        # 配图空镜：项目素材里的图片 → 按句子边界自动分配
+        fdg = _float(_kw.get("fade"), _float(settings.get("auto_edit_fade"), 0.4)) or 0.4
+        img_files = [st.uploads_dir() / (m.get("file_name") or "") for m in mats]
+        img_files = [p for p in img_files if p.is_file()]
+        planned = tl.normalize_shots(tl.auto_plan_shots(subs, [str(p) for p in img_files], duration, fade=fdg), duration, fade=fdg) if img_files else []
+
+        # BGM
+        if bgm is None:
+            saved_mid = _int(row.get("bgm_material_id")) or 0
+            bgm_sel: Any = f"m:{saved_mid}" if saved_mid else ""
+        else:
+            bgm_sel = bgm
+        bgm_path, bgm_mid = _resolve_bgm(pid, bgm_sel)
+        vol = _float(bgm_vol, _float(settings.get("auto_edit_bgm_vol"), 0.12))
+        fps_i = _int(fps, 0) or _int(settings.get("auto_edit_fps"), 30) or 30
+        crf_i = _int(crf, 0) or _int(settings.get("auto_edit_crf"), 20) or 20
+        esize = _int(ending_size, 0) or 160
+
+        rtd = st.plugin_data_root() / "_runtime" / f"p{pid}" / "remotion"
+        fname = f"remotion_p{pid}.mp4"
+        out_path = st.downloads_dir() / fname
+        tmp_out = st.downloads_dir() / f"remotion_p{pid}.tmp.mp4"
+        remo.render(
+            video=base_src, out_path=tmp_out, workdir=rtd,
+            width=width, height=height, fps=fps_i, duration=duration,
+            subs=subs_render, title=ttxt, ending=etxt, ending_start=es,
+            shots=[{"file": Path(s["file"]), "start": s["start"], "end": s["end"]} for s in planned],
+            bgm=bgm_path, bgm_volume=vol, style=dict(style, ending_size=esize), crf=crf_i,
+        )
+        os.replace(tmp_out, out_path)
+    except Exception as exc:  # noqa: BLE001
+        try:
+            (st.downloads_dir() / f"remotion_p{pid}.tmp.mp4").unlink(missing_ok=True)
+        except OSError:
+            pass
+        with st.conn() as c:
+            st.add_task(c, project_id=pid, step="remotion", status="failed", message=str(exc)[:300])
+        return _err(f"Remotion 精剪失败：{exc}")
+
+    plan = {
+        "engine": "remotion",
+        "duration": round(duration, 3),
+        "fps": fps_i,
+        "crf": crf_i,
+        "subs": len(subs_render),
+        "shots": [{"file": Path(s["file"]).name, "start": s["start"], "end": s["end"], "fade": s.get("fade", fdg)} for s in planned],
+        "title": ttxt,
+        "ending": etxt,
+        "ending_start": es,
+        "bgm": (Path(bgm_path).name if bgm_path else ""),
+        "bgm_vol": vol,
+    }
+    with st.conn() as c:
+        c.execute(
+            "UPDATE ext_talk_studio_projects SET edit_file = ?, subtitle_file = ?, subtitle_json = ?, edit_style = ?, "
+            "timeline_json = ?, bgm_material_id = ?, updated_at = ? WHERE id = ?",
+            (fname, srt_name, st.dumps(subs), st.dumps(style), st.dumps(plan),
+             (str(bgm_mid) if bgm_mid else ""), st.now(), pid),
+        )
+        st.add_task(c, project_id=pid, step="remotion", status="success",
+                    message=(f"Remotion 精剪完成：{duration:.1f}s，{len(subs_render)} 条字幕，{len(planned)} 张配图，"
+                             f"{('BGM ' + Path(bgm_path).name + f'（音量 {vol:g}）') if bgm_path else '无 BGM'}"
+                             f"（{round(time.time() - t0, 1)}s）")[:300],
+                    result_json=st.dumps({"edit_file": fname, "timeline": plan}))
+        _register_output(c, pid, kind="edit", label=str(label or "Remotion 精剪版"), file_name=fname, source="remotion",
+                         duration=duration, width=width, height=height,
+                         meta={"subs": len(subs_render), "shots": len(planned), "fps": fps_i, "crf": crf_i, "engine": "remotion"},
+                         set_final=_bool_on(set_final, True), overwrite=True)
+        row2 = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+        full = _project_full(c, row2 or {})
+    bgm_note = f"，BGM {Path(bgm_path).name}（音量 {vol:g}）" if bgm_path else "，无 BGM"
+    return _ok(f"Remotion 精剪完成（{duration:.1f}s，{len(subs_render)} 条字幕，{len(planned)} 张配图{bgm_note}）",
+               {"project": full, "edit_file": fname, "timeline": plan})
 
 
 # ------------------------------------------------------------------ 质检报告
