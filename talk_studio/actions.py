@@ -2505,9 +2505,14 @@ def list_tasks(limit: Any = 60, project_id: Any = None, **_kw: Any) -> dict[str,
     return _ok(f"共 {len(items)} 条任务", {"items": items})
 
 
+_INTERNAL_APP_KEYS = ("rh_app_id", "happywan_app_id")
+
+
 def get_settings(**_kw: Any) -> dict[str, Any]:
     st.ensure_seed()
     s = st.get_settings()
+    for k in _INTERNAL_APP_KEYS:
+        s.pop(k, None)   # 应用 ID 内部按引擎自动取默认值，不暴露给界面/调用方
     acct = sv.rh_account()
     s["rh_ok"] = bool(acct.get("ok"))
     s["rh_balance"] = acct.get("balance", "")
@@ -2537,6 +2542,8 @@ def save_settings(**_kw: Any) -> dict[str, Any]:
     if not patch:
         return _err("没有可保存的设置")
     s = st.put_settings(patch)
+    for k in _INTERNAL_APP_KEYS:
+        s.pop(k, None)
     acct = sv.rh_account()
     s["rh_ok"] = bool(acct.get("ok"))
     s["rh_balance"] = acct.get("balance", "")

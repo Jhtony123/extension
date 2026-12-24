@@ -343,3 +343,9 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
   - 设置新增：`happywan_app_id / happywan_resolution(480p|720p|1080p) / happywan_chunk_sec / happywan_scene`（场景描述留空 = 沿用人物图背景）；UI 设置页对应新增 4 个控件，引擎下拉新增「RunningHub · HappyWan 参考生视频」
   - 实测（项目「贺杰1」10 秒 720p）：耗时约 3 分 20 秒，成片 720×1280 / 24fps，ASR 回读台词与音频一致，人物与背景跨帧稳定，费用约 7.9 元
 - **RunningHub AI 应用 ID 改为下拉选择**：`#set-rh-app-id` 从自由输入改为下拉（默认项 `2132020791385616385` MinimaxH3 音乐数字人 V3 多图参考升级版）；已保存的其它值加载时自动补一条「（当前值）」；`save_settings` 校验 `rh_app_id / happywan_app_id / rh_t2i_app_id` 必须全数字
+
+## v0.21.1 · 隐藏 AI 应用 ID 字段（引擎选定后自动加载默认应用）
+
+- 设置页移除「RunningHub AI 应用（数字人）」下拉与「HappyWan 应用 ID」输入框；`get_settings` / `save_settings` 返回的 settings 不再包含 `rh_app_id`、`happywan_app_id`
+- 引擎选定后后端自动取默认应用 ID：`runninghub` → `sv.DEFAULT_RH_APP_ID`（2132020791385616385）、`happywan` → `hw.APP_ID`（2136051583078191106）；`save_settings` 仍接受这两个 key（API 可覆盖，界面不再暴露）
+- 删除因此不再使用的 `fillSelectWithValue` 前端工具函数

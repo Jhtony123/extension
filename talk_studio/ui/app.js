@@ -35,18 +35,6 @@ function fillModelSelect(sel, cur) {
   if (cur) sel.value = cur;
 }
 
-/* 下拉框回填：当前值不在预设选项里时补一条「当前值」，避免保存把旧值改掉 */
-function fillSelectWithValue(sel, cur) {
-  if (!sel) return;
-  if (cur && !Array.from(sel.options).some((o) => o.value === cur)) {
-    const opt = document.createElement("option");
-    opt.value = cur;
-    opt.textContent = cur + "（当前值）";
-    sel.appendChild(opt);
-  }
-  if (cur) sel.value = cur;
-}
-
 function fillModelSelects(cur) {
   fillModelSelect($("set-tts-model"), cur || "cosyvoice-v3.5-plus");
   fillModelSelect($("voice-model"), cur || "cosyvoice-v3.5-plus");
@@ -884,7 +872,6 @@ async function loadSettings() {
     const out = await call("get_settings");
     const s = (out.data && out.data.settings) || {};
     state.settings = s;
-    fillSelectWithValue($("set-rh-app-id"), s.rh_app_id || "");
     fillModelSelect($("set-tts-model"), s.tts_model || "cosyvoice-v3.5-plus");
     fillModelSelect($("voice-model"), s.tts_model || "cosyvoice-v3.5-plus");
     if ($("set-illustrate-provider")) $("set-illustrate-provider").value = s.illustrate_provider || "none";
@@ -894,7 +881,6 @@ async function loadSettings() {
     if ($("set-local-crop-x")) $("set-local-crop-x").value = s.local_dh_crop_x || "0.5";
     if ($("set-local-vram")) $("set-local-vram").value = s.local_dh_vram || "auto";
     if ($("set-local-chunk")) $("set-local-chunk").value = s.local_dh_chunk_sec || "10";
-    if ($("set-happywan-app-id")) $("set-happywan-app-id").value = s.happywan_app_id || "2136051583078191106";
     if ($("set-happywan-resolution")) $("set-happywan-resolution").value = s.happywan_resolution || "720p";
     if ($("set-happywan-chunk")) $("set-happywan-chunk").value = s.happywan_chunk_sec || "10";
     if ($("set-happywan-scene")) $("set-happywan-scene").value = s.happywan_scene || "";
@@ -1698,7 +1684,6 @@ function bind() {
 
   $("btn-save-settings").addEventListener("click", () => withBusy("btn-save-settings", async () => {
     const out = await call("save_settings", {
-      rh_app_id: $("set-rh-app-id").value,
       tts_model: $("set-tts-model").value,
       illustrate_provider: $("set-illustrate-provider") ? $("set-illustrate-provider").value : "",
       rh_t2i_app_id: $("set-rh-t2i-app-id") ? $("set-rh-t2i-app-id").value : "",
@@ -1707,7 +1692,6 @@ function bind() {
       local_dh_crop_x: $("set-local-crop-x") ? $("set-local-crop-x").value : "",
       local_dh_vram: $("set-local-vram") ? $("set-local-vram").value : "",
       local_dh_chunk_sec: $("set-local-chunk") ? $("set-local-chunk").value : "",
-      happywan_app_id: $("set-happywan-app-id") ? $("set-happywan-app-id").value : "",
       happywan_resolution: $("set-happywan-resolution") ? $("set-happywan-resolution").value : "",
       happywan_chunk_sec: $("set-happywan-chunk") ? $("set-happywan-chunk").value : "",
       happywan_scene: $("set-happywan-scene") ? $("set-happywan-scene").value : "",
