@@ -35,6 +35,11 @@ DEFAULT_SETTINGS = {
     # Tela 显存预算：auto = 跟手动跑工作流一样让 Tela 自适应显卡；也可指定 24gb / 16gb / 12gb / 8gb / 6gb
     "local_dh_vram": "auto",
     "local_dh_seed": "0",
+    # RunningHub · HappyWan 标准参考生视频（AI 应用 2136051583078191106，付费，约 0.8 元/秒）
+    "happywan_app_id": "2136051583078191106",
+    "happywan_resolution": "720p",
+    "happywan_chunk_sec": "10",
+    "happywan_scene": "",
     "speech_rate": "1.0",
     "rewrite_style": "natural",
     "tts_tone": "none",

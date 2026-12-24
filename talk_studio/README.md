@@ -333,3 +333,13 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
   - `.out-item__actions .btn--primary { flex: 1 1 100% }`：「设为最终成品」独占一行，其余「另存为 / 打开目录 / 删除」在下一行等分卡片宽度（已是最终成品的卡片没有主按钮 → 三个按钮一行等分）
   - `.proj-card__actions` 加 `flex-wrap: wrap` + `.btn { min-width: 0 }`；`.card__actions`（音色/形象卡片）加 `flex-wrap: wrap` 兜底
 - 验证（Playwright，项目 #11，1500/1180/980/820/700/600/480 七档宽度）：所有卡片子元素越界数 = 0；`row.scrollWidth === row.clientWidth`；抽帧确认主按钮整行、次按钮一行三等分
+
+## v0.21.0 · 新增 RunningHub · HappyWan 参考生视频引擎；RunningHub 应用 ID 改下拉选择
+
+- **新引擎 `happywan`**（RunningHub AI 应用 2136051583078191106「Alibaba HappyWan 标准参考生视频」，付费约 0.8 元/秒、720p）：
+  - 新模块 `happywan.py`：按该应用的导演稿格式拼提示词（【生成目标】【人物参考与身份锁定】【场景参考与空间锁定】【摄影与视觉质感】【完整导演时间轴】【声音设计】【连续性与负向约束】）；`duration_opt()` 把秒数落到应用可选整数时长（2~45）；`aspect_of()` 把 `rh_aspect` 映射成 `9:16` 等；`submit_overrides()` 组 `apiCallDemo` 节点覆盖（2 图01 / 6 音频01 / 8 提示词 / 1 duration·resolution·aspectRatio·referenceTaskType=reference·outputFormat=mp4·watermark=false / 100 提示词补全=false / 101 生成原声=true）
+  - `actions._gen_video_happywan`：按停顿把配音切成 ≤ `happywan_chunk_sec`（4~15，默认 10）秒的段 → 每段切片上传 RunningHub + 上传人物图 → 用该段的台词生成导演稿提交一个任务；轮询/下载复用原 RunningHub 通道；全部完成后 `concat_videos` 拼成片（保留每段模型原声，不另换音轨），登记成片版本「数字人原片（RunningHub · HappyWan）」（source=runninghub_happywan，默认设最终成品）
+  - 项目「镜头提示词补充要求」（`video_prompt_extra`，如「适度增加手势」）会写进导演稿的时间轴动作描述
+  - 设置新增：`happywan_app_id / happywan_resolution(480p|720p|1080p) / happywan_chunk_sec / happywan_scene`（场景描述留空 = 沿用人物图背景）；UI 设置页对应新增 4 个控件，引擎下拉新增「RunningHub · HappyWan 参考生视频」
+  - 实测（项目「贺杰1」10 秒 720p）：耗时约 3 分 20 秒，成片 720×1280 / 24fps，ASR 回读台词与音频一致，人物与背景跨帧稳定，费用约 7.9 元
+- **RunningHub AI 应用 ID 改为下拉选择**：`#set-rh-app-id` 从自由输入改为下拉（默认项 `2132020791385616385` MinimaxH3 音乐数字人 V3 多图参考升级版）；已保存的其它值加载时自动补一条「（当前值）」；`save_settings` 校验 `rh_app_id / happywan_app_id / rh_t2i_app_id` 必须全数字

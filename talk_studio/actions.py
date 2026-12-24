@@ -19,6 +19,7 @@ import services as sv
 import timeline as tl
 import illustrate as ill
 import local_dh as dh
+import happywan as hw
 import remotion_edit as remo
 
 PLUGIN = "talk_studio"
@@ -1764,6 +1765,8 @@ def gen_video(id: Any = None, prompt: Any = "", duration: Any = "", aspect: Any 
     engine = str(engine or "").strip().lower() or str(settings.get("video_engine") or "runninghub").strip().lower()
     if engine in ("local", "local_comfyui", "comfyui"):
         return _gen_video_local(pid, row, av, image_path, audio_path, settings, duration=duration)
+    if engine in ("happywan", "rh_happywan", "happywan_rh"):
+        return _gen_video_happywan(pid, row, av, image_path, audio_path, settings, duration=duration)
 
     if not sv.rh_key():
         return _err("未配置 RunningHub API Key（Desktop 设置 → AIGC 平台 → RunningHub）")
@@ -1874,6 +1877,111 @@ def gen_video(id: Any = None, prompt: Any = "", duration: Any = "", aspect: Any 
         {"project": _project_view(row or {}), "task_id": chunks[0]["task_id"], "chunks": len(chunks), "task": tasks[0] if tasks else None},
     )
 
+def _gen_video_happywan(pid: int, row: dict[str, Any], av: dict[str, Any], image_path: Path,
+                        audio_path: Path, settings: dict[str, Any], duration: Any = "") -> dict[str, Any]:
+    """RunningHub · HappyWan 标准参考生视频（AI 应用 2136051583078191106）：参考图 + 参考音频 + 导演稿提示词。
+
+    按停顿把配音切成 ≤ happywan_chunk_sec（默认 10）秒的段，每段上传「人物图 + 音频切片」提交一个任务，
+    提示词按应用的导演稿格式写（人物/场景/质感/时间轴/声音/约束），全部完成后拼接成片（保留每段自带声轨）。
+    """
+    if not sv.rh_key():
+        return _err("未配置 RunningHub API Key（Desktop 设置 → AIGC 平台 → RunningHub）")
+    app_id = str(settings.get("happywan_app_id") or hw.APP_ID).strip() or hw.APP_ID
+    resolution = str(settings.get("happywan_resolution") or "720p").strip()
+    if resolution not in hw.RESOLUTIONS:
+        resolution = "720p"
+    chunk_sec = _float(settings.get("happywan_chunk_sec"), 10.0) or 10.0
+    chunk_sec = max(4.0, min(chunk_sec, 15.0))
+    full_total = _float(row.get("audio_duration"), 0.0) or _float(sv.video_meta(audio_path).get("duration"), 0.0)
+    if full_total <= 0:
+        return _err("配音时长读不到，无法规划分片")
+    total = full_total
+    cap = _float(duration, 0.0) if str(duration if duration is not None else "").strip() != "" else 0.0
+    if cap > 0 and cap < total - 0.05:
+        total = cap
+    aspect = hw.aspect_of(str(settings.get("rh_aspect") or "9:16"))
+    scene = str(settings.get("happywan_scene") or "").strip()
+    action = str(row.get("video_prompt_extra") or "").strip()
+    subject = str(av.get("prompt") or "").strip()
+    title_lines = [x.strip() for x in str(row.get("title_text") or "").splitlines() if x.strip()]
+    title = title_lines[0] if title_lines else str(row.get("title") or "").strip()
+
+    subs: list[dict[str, Any]] = []
+    try:
+        subs = list(json.loads(row.get("subtitle_json") or "[]") or [])
+    except Exception:  # noqa: BLE001
+        subs = []
+    text = sv.clean_copy_for_tts(_subtitle_source_text(row))
+
+    work = st.downloads_dir() / "_dh" / f"p{pid}"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True, exist_ok=True)
+    _chunks_dir = st.downloads_dir() / "_chunks" / f"p{pid}"
+    shutil.rmtree(_chunks_dir, ignore_errors=True)
+    src_audio = audio_path
+    if cap > 0 and cap < full_total - 0.05:
+        src_audio = dh.cut_audio(audio_path, 0.0, cap, work / "seg_src.wav")
+
+    if total <= chunk_sec + 0.5:
+        segments = [(0.0, round(total, 2))]
+    else:
+        segments = sv.plan_chunks(src_audio, chunk_sec=chunk_sec, min_dur=max(4.0, chunk_sec - 4.0), max_dur=chunk_sec + 1.0)
+
+    try:
+        img_name = sv.rh_app_upload(image_path)
+    except Exception as exc:  # noqa: BLE001
+        return _err(f"上传人物图到 RunningHub 失败：{exc}")
+
+    chunks: list[dict[str, Any]] = []
+    err_msg = ""
+    for idx, (off, sdur) in enumerate(segments):
+        lines = dh.chunk_lines(subs, off, sdur)
+        dialogue = "".join(strip_markers(str(t or "")).strip() for _a, _b, t in lines) if lines else ""
+        if not dialogue:
+            dialogue = strip_markers(text)
+        try:
+            wav = dh.cut_audio(src_audio, off, sdur, work / f"seg{idx:02d}.wav")
+            aud_name = sv.rh_app_upload(wav)
+            dur_opt = hw.duration_opt(sdur)
+            prompt = hw.build_prompt(duration=sdur, dialogue=dialogue, scene=scene, action=action,
+                                     subject=subject, title=title)
+            ov = hw.submit_overrides(image_name=img_name, audio_name=aud_name, prompt=prompt,
+                                     duration_opt=dur_opt, resolution=resolution, aspect=aspect)
+            tid = sv.rh_app_submit(app_id, ov)
+        except Exception as exc:  # noqa: BLE001
+            err_msg = str(exc)
+            break
+        chunks.append({"task_id": tid, "offset": off, "dur": sdur, "kind": "happywan",
+                       "duration_opt": dur_opt, "resolution": resolution, "dialogue": dialogue, "state": "queued"})
+    if err_msg or not chunks:
+        with st.conn() as c:
+            st.add_task(c, project_id=pid, step="video", status="failed",
+                        message=("提交 HappyWan 任务失败：" + err_msg)[:300])
+        return _err(f"提交 HappyWan 任务失败：{err_msg}")
+
+    meta = {"provider": "runninghub_happywan", "app_id": app_id, "task_id": chunks[0]["task_id"],
+            "duration": total, "aspect": aspect, "resolution": resolution, "avatar_id": av.get("id"),
+            "chunks": chunks}
+    with st.conn() as c:
+        c.execute(
+            "UPDATE ext_talk_studio_projects SET avatar_id = ?, video_status = 'running', video_task_id = ?, video_chunks = ?, "
+            "video_file = '', edit_file = '', updated_at = ? WHERE id = ?",
+            (av["id"], chunks[0]["task_id"], st.dumps(chunks), st.now(), pid),
+        )
+        st.add_task(
+            c, project_id=pid, step="video", status="running",
+            message=f"已提交 RunningHub · HappyWan 任务（{round(total, 1)} 秒，{len(chunks)} 段，{resolution}，应用 {app_id}）",
+            external_id=chunks[0]["task_id"], result_json=st.dumps(meta),
+        )
+        row2 = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
+        tasks = st.rows(c, "SELECT * FROM ext_talk_studio_tasks WHERE project_id = ? AND step = 'video' ORDER BY id DESC LIMIT 1", (pid,))
+    return _ok(
+        f"已提交 RunningHub · HappyWan 任务（{round(total, 1)} 秒，{len(chunks)} 段，{resolution}，每段约 3~5 分钟）",
+        {"project": _project_view(row2 or {}), "task_id": chunks[0]["task_id"], "chunks": len(chunks),
+         "engine": "happywan", "task": tasks[0] if tasks else None},
+    )
+
+
 def _video_task_id(raw: str) -> str:
     raw = (raw or "").strip()
     if not raw:
@@ -1895,8 +2003,12 @@ def _video_finish(pid: int, row: dict[str, Any], chunks: list[dict[str, Any]], f
     audio_name = (row.get("audio_file") or "").strip()
     audio_path = st.downloads_dir() / audio_name if audio_name else None
     durs = [float(ch.get("dur") or 0) for ch in chunks]
+    is_happywan = any(str(ch.get("kind") or "") == "happywan" for ch in chunks)
     try:
-        if audio_path and audio_path.is_file() and all(d > 0 for d in durs):
+        if is_happywan:
+            # HappyWan 每段自带模型生成的原声（口型与声轨同步），直接保留各段声轨拼接
+            sv.concat_videos(files, out_path)
+        elif audio_path and audio_path.is_file() and all(d > 0 for d in durs):
             sv.assemble_chunks(files, durs, audio_path, out_path)
         else:
             sv.concat_videos(files, out_path)
@@ -1913,8 +2025,10 @@ def _video_finish(pid: int, row: dict[str, Any], chunks: list[dict[str, Any]], f
             (fname, st.now(), pid),
         )
         _vm = _probe_video(out_path)
-        _register_output(c, pid, kind="avatar", label=("数字人原片（本地 ComfyUI）" if engine == "local" else "数字人原片"),
-                         file_name=fname, source=("local_comfyui" if engine == "local" else "runninghub"),
+        _register_output(c, pid, kind="avatar",
+                         label=("数字人原片（RunningHub · HappyWan）" if is_happywan else ("数字人原片（本地 ComfyUI）" if engine == "local" else "数字人原片")),
+                         file_name=fname,
+                         source=("runninghub_happywan" if is_happywan else ("local_comfyui" if engine == "local" else "runninghub")),
                          duration=_vm["duration"], width=_vm["width"], height=_vm["height"],
                          meta={"task_id": task_id, "chunks": len(chunks), "engine": engine}, set_final=True)
         c.execute(
@@ -2408,14 +2522,17 @@ def save_settings(**_kw: Any) -> dict[str, Any]:
                "auto_edit_fps", "auto_edit_crf", "auto_edit_fade", "auto_edit_tighten", "auto_edit_pause_target",
                "auto_edit_bgm_mode", "auto_edit_bgm_vol",
                "video_engine", "comfyui_url", "local_dh_chunk_sec", "local_dh_crop_x", "local_dh_vram", "local_dh_seed",
+               "happywan_app_id", "happywan_resolution", "happywan_chunk_sec", "happywan_scene",
                "export_dir"}
     patch: dict[str, Any] = {}
     for k, v in _kw.items():
         if k not in allowed or v is None:
             continue
         sv_ = str(v).strip()
-        if sv_ == "" and k != "scene_file":
+        if sv_ == "" and k not in ("scene_file", "happywan_scene"):
             continue
+        if k in ("rh_app_id", "happywan_app_id", "rh_t2i_app_id") and sv_ and not sv_.isdigit():
+            return _err(f"应用 ID 只能是数字：{sv_[:40]}")
         patch[k] = sv_
     if not patch:
         return _err("没有可保存的设置")

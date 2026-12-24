@@ -450,8 +450,10 @@
             <h2>设置</h2>
             <div class="settings-grid">
               <label class="field">
-                <span>RunningHub AI 应用 ID（数字人）</span>
-                <input id="set-rh-app-id" type="text" placeholder="2132020791385616385" />
+                <span>RunningHub AI 应用（仅「引擎 = RunningHub 云端应用」时用）</span>
+                <select id="set-rh-app-id">
+                  <option value="2132020791385616385">MinimaxH3 音乐数字人 V3 多图参考升级版（默认，0.055 元/秒）</option>
+                </select>
               </label>
               <label class="field">
                 <span>配音模型（百炼 TTS；换模型需到「素材库」用同一段录音重新复刻一次音色）</span>
@@ -474,6 +476,7 @@
                 <select id="set-video-engine">
                   <option value="runninghub">RunningHub 云端应用（付费，约 0.055 元/秒）</option>
                   <option value="local_comfyui">本地 ComfyUI · MiniMax H3 R2V（0 费用，约 13 分钟/10 秒）</option>
+                  <option value="happywan">RunningHub · HappyWan 参考生视频（付费，约 0.8 元/秒，效果最好）</option>
                 </select>
               </label>
               <label class="field">
@@ -498,6 +501,26 @@
               <label class="field">
                 <span>本地分片秒数（6~11 秒，越小每段越省显存；默认 10）</span>
                 <input id="set-local-chunk" type="number" step="1" min="6" max="11" />
+              </label>
+              <label class="field">
+                <span>HappyWan 应用 ID（标准参考生视频 AI 应用）</span>
+                <input id="set-happywan-app-id" type="text" placeholder="2136051583078191106" />
+              </label>
+              <label class="field">
+                <span>HappyWan 分辨率（720p 约 0.8 元/秒；480p 更便宜、1080p 更贵）</span>
+                <select id="set-happywan-resolution">
+                  <option value="480p">480p</option>
+                  <option value="720p">720p</option>
+                  <option value="1080p">1080p</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>HappyWan 分片秒数（4~15 秒，默认 10；每片单独计费约 3~5 分钟）</span>
+                <input id="set-happywan-chunk" type="number" step="1" min="4" max="15" />
+              </label>
+              <label class="field">
+                <span>HappyWan 场景描述（可选；留空 = 沿用人物图里的背景。例：室内办公环境，背后是亮着蓝天山脉壁纸的电脑屏幕和浅色窗帘，柔和自然光）</span>
+                <textarea id="set-happywan-scene" rows="2"></textarea>
               </label>
               <label class="field">
                 <span>单次生成秒数（0 = 整段音频；10 秒约 5 分钟）</span>
