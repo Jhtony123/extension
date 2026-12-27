@@ -17,3 +17,27 @@
 3. 会话输入 `/ext:<插件名>` 激活工具（如 `/ext:visual_library`）。
 
 数据（SQLite 库、上传媒体）保存在 Desktop Agent 的 `data/extensions/<插件名>/`，不在本仓库内；仓库只存代码与说明书。
+
+## 其他电脑部署
+
+```powershell
+# 1) 克隆到临时目录（仓库结构 = 每个插件一个子目录）
+git clone https://github.com/Jhtony123/extension.git $env:TEMP\ext-sync
+
+# 2) 复制插件目录到 Desktop Agent 的 extensions/user/（三个都可单独拷）
+Copy-Item $env:TEMP\ext-sync\fashion_studio  <DesktopAgent目录>\extensions\user\fashion_studio  -Recurse -Force
+Copy-Item $env:TEMP\ext-sync\talk_studio     <DesktopAgent目录>\extensions\user\talk_studio     -Recurse -Force
+Copy-Item $env:TEMP\ext-sync\visual_library  <DesktopAgent目录>\extensions\user\visual_library  -Recurse -Force
+
+# 3) 日常更新
+cd $env:TEMP\ext-sync; git pull
+```
+
+部署后还需要：
+
+- **重启 Desktop Agent / 热加载插件**，管理页「插件」列表里能看到即可；会话里 `/ext:fashion_studio` 激活。
+- **数据目录自动创建**：首次启用会在 `data/extensions/<插件名>/` 下生成 `plugin.db`（表结构来自插件内 `schema.sql`）与 `uploads/`；从旧机器迁移数据，把旧机的整个 `data/extensions/<插件名>/` 拷过去即可（`plugin.db` + `uploads/`，这两个不进仓库）。
+- **密钥不入库**：`fashion_studio` / `talk_studio` 的百炼、RunningHub Key 在插件「设置」页填写（存本机密钥槽），或在系统环境变量里配 `DASHSCOPE_API_KEY` / `RUNNINGHUB_API_KEY`。
+- **已打包的 UI**：`ui/assets/` 是构建产物，直接可用，不需要 `npm install`；要改前端源码需另找 ui-src 工程再构建。
+- **`fashion_studio/scripts/`** 是一次性调试脚本（硬编码原机 `D:\DesktopAgent\data\extensions\fashion_studio\plugin.db` 路径），仅作参考留存，新机器上跑之前要改路径。
+- 文档里出现的 `D:\DesktopAgent\...` 等绝对路径是原机器事实，新机器按实际安装路径替换。

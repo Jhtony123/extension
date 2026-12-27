@@ -24,5 +24,6 @@
 | `wm_dsl.py` `sketch_dsl.py` `annotate_dsl.py` | 白模 / 线稿 / 标注 DSL |
 | `skills/` | 11 篇 Agent 技能：`handbook`（主说明书 + 16 篇 references）、`page_assist`、`asset_library`、`canvas_edit`、`custom_node`、`model_config`、`white_model`、`sketch_board`、`image_annotate`、`generate_run`、`node_run` |
 | `ui/` | 打包好的 React 前端（`index.html` + `assets/*`，由 `ui-src` 构建产物入库，源码不在本仓库） |
+| `scripts/` | 29 个一次性调试/修复脚本（画布诊断、ComfyUI 节点修复、DB 探查；硬编码原机 `D:\DesktopAgent\data\extensions\fashion_studio\plugin.db` 路径，换机跑之前改路径），仅作参考留存 |
 
-> 本仓库不含：`scripts/`（一次性调试脚本，硬编码本机 DB 路径）、`__pycache__`、`*.db`、`*.bak*`、`output/`。
+> 本仓库不含：`__pycache__`、`*.db`、`*.bak*`、`output/`。部署方法见上层 [README](../README.md)「其他电脑部署」。
