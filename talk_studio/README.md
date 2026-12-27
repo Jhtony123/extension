@@ -349,3 +349,34 @@ CLI：`.\packaging\start_debug_chrome.ps1` 或 `python -m extensions.debug_chrom
 - 设置页移除「RunningHub AI 应用（数字人）」下拉与「HappyWan 应用 ID」输入框；`get_settings` / `save_settings` 返回的 settings 不再包含 `rh_app_id`、`happywan_app_id`
 - 引擎选定后后端自动取默认应用 ID：`runninghub` → `sv.DEFAULT_RH_APP_ID`（2132020791385616385）、`happywan` → `hw.APP_ID`（2136051583078191106）；`save_settings` 仍接受这两个 key（API 可覆盖，界面不再暴露）
 - 删除因此不再使用的 `fillSelectWithValue` 前端工具函数
+
+
+## v0.22.0 · 技能体系拆分：llm_skills（插件内 LLM）+ workbench_ops（Agent 操作）
+
+**背景**：v0.21 之前，提示词字符串散在 `actions.py` 里，给 Agent 的技能只有 `page_assist` 一篇（偏页面协同）。本版把「两套技能」落地：
+- **A 套 · Agent 操作技能** `skills/`（config.json `skills` 登记、公开名 `ext_talk_studio__*`）
+- **B 套 · 插件内 LLM 技能** `llm_skills/`（不登记、不暴露，只给插件代码 `compose()` 读）
+
+### B 套：`llm_skills/`（新增）
+
+- 新包 `llm_skills/`：`loader.py`（front matter 解析 + 变体/schema/共享纪律拼接 + 缓存）、`__init__.py`（`compose / list_skills / reload_all`）、`_shared/common_rules.md`（公共纪律 v1：只输出要求内容 / 事实纪律 / 不确定留空 / 简体中文 / 补充要求不回写规则 / 不输出思考过程）
+- 存量 5 个提示词 **原文 1:1 迁入**（行为零变化），`actions.py` 删掉 7 个内联常量，5 处调用改为 `ls.compose(...)`：
+  - `rewrite/SKILL.md` + `variants/markers_on.md`、`markers_off.md`（原 `_REWRITE_SYSTEM` / `_MARKERS_RULE` / `_MARKERS_OFF_RULE`，`compose("rewrite", variant=…)`）
+  - `humanize/SKILL.md`（原 `_HUMANIZE_SYSTEM`）、`titles/SKILL.md`（原 `_TITLES_SYSTEM`）、`video_prompt/SKILL.md`（原 `_VIDEO_PROMPT_SYSTEM`；`_VIDEO_PROMPT_FALLBACK` 留在 actions.py 作 LLM 失败兜底）、`illustrate/SKILL.md`（原 `_ILLUSTRATE_SYSTEM`）
+- front matter 带 `name / version / description / model: deepseek-flash / temperature / shared`；调用方传 `temperature=sk["temperature"], model=sk["model"] or None`
+- `services.deepseek_chat(..., model=None)` 新增可选 `model` 参数（留空仍用 `DEEPSEEK_MODEL`）
+- 追溯：rewrite / humanize / titles / illustrate 的 `tasks.result_json` 增加 `"skill": "rewrite@1.0.0+markers_on"` 这类 tag
+- 验证：`compose()` 输出与迁移前常量逐个 `==`（rewrite×2 变体、humanize、titles、video_prompt、illustrate 共 6 项 ALL_SAME=True）；`import actions` 成功；6 个旧常量名在 actions.py 残留引用 = 0
+
+### A 套：`skills/` 拆分
+
+- 新增 `skills/workbench_ops/`（主技能，用户没在页面上点选、让 Agent 全权操作时读）：
+  - `SKILL.md`：开场三件事、模式判定（monologue / storyboard）、口播状态机（draft→source→copy→audio→video→done 的「下一步唯一工具」表）、5 条硬门（计费确认 / 改文案清下游 / 异步不忙等 / 失败先读错误 / 不编造）、参考路由
+  - `references/tools.md`：45 个工具全表（参数 / 返回 / 前置 / 计费）+ 常用枚举值
+  - `references/monologue.md`：口播 8 步操作配方
+  - `references/storyboard.md`：分镜模式（v0.23+ 上线）设计与调用顺序，**标注当前未上线、禁止编造调用**
+  - `references/gates.md`：计费确认门话术、异步轮询纪律、失败恢复表、改稿重跑代价
+  - `references/qa.md`：验收清单（qa_report 字段怎么读、人工核对、交付、不该交付的情况）
+- `skills/page_assist/SKILL.md` 瘦身：只留页面协同（cite chip、「问 AI」上下文芯片对应表、页面常见问答口径），工具细节改为指向 `workbench_ops/references/tools.md`
+- `config.json`：`version 0.21.1 → 0.22.0`；`skills: ["workbench_ops", "page_assist"]`；45 个 mcp_tools 不变
+- 备份：本次改动前的 actions.py / config.json / services.py / README.md / page_assist SKILL.md 在 `_backup_v0211/`

@@ -26,11 +26,12 @@ from storage import (  # noqa: E402
 )
 
 PLUGIN = "visual_library"
-CATEGORIES = ["视频类型", "风格", "运镜", "光照", "动效", "转场", "配色", "构图", "字体", "节奏", "其他"]
+CATEGORIES = ["视频类型", "带货视频", "风格", "运镜", "光照", "动效", "转场", "配色", "构图", "字体", "节奏", "其他"]
 # 三库（对应原视频方法论）：风格库=图片/AIGC 画风；动效库=HTML 动效；白模库=白模动作骨架
 LIBRARIES = ["风格库", "动效库", "白模库"]
 LIBRARY_BY_CATEGORY = {
     "视频类型": "风格库",
+    "带货视频": "风格库",
     "风格": "风格库", "运镜": "风格库", "光照": "风格库", "配色": "风格库",
     "构图": "风格库", "字体": "风格库",
     "动效": "动效库", "转场": "动效库", "节奏": "动效库",
@@ -70,6 +71,114 @@ def _norm_tags(tags: Any) -> str:
     return str(tags or "").strip().strip(",")
 
 
+_VIDEO_EXT = {"mp4", "webm", "mov", "m4v", "mkv", "avi"}
+_IMAGE_EXT = {"png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "heic"}
+_AUDIO_EXT = {"mp3", "wav", "m4a", "flac", "ogg"}
+
+
+def _file_kind(name: str) -> str:
+    """关联文件的播客类型（前端按它决定 内嵌 <video> / 缩略图 / 链接）。"""
+    ext = str(name or "").rsplit(".", 1)[-1].lower() if "." in str(name or "") else ""
+    if ext in _VIDEO_EXT:
+        return "video"
+    if ext in _IMAGE_EXT:
+        return "image"
+    if ext in ("html", "htm"):
+        return "html"
+    if ext in _AUDIO_EXT:
+        return "audio"
+    return "file"
+
+
+def _attach_files(rows: list[dict]) -> list[dict]:
+    """给检索结果补 files: [{id,name,url,size,kind}]（卡片上直接预览/播放关联视频用）。"""
+    ids = [int(r["id"]) for r in rows if r.get("file_count")]
+    by: dict[int, list[dict]] = {}
+    if ids:
+        marks = ",".join("?" * len(ids))
+        for f in _rows(
+            f"SELECT id, card_id, name, url, size FROM {FILES_TABLE} "
+            f"WHERE card_id IN ({marks}) ORDER BY id", ids):
+            by.setdefault(int(f["card_id"]), []).append({
+                "id": f["id"], "name": f["name"], "url": f["url"], "size": f["size"],
+                "kind": _file_kind(f["name"]),
+            })
+    for r in rows:
+        r["files"] = by.get(int(r["id"]), [])
+    return rows
+
+
+_UPLOAD_URL_PREFIX = f"/agent/extensions/{PLUGIN}/files/uploads/"
+
+
+def _upload_url_to_path(url: str) -> "Path | None":
+    """同源 /agent/extensions/.../files/uploads/<name> → 插件 uploads 里的真实文件。"""
+    u = str(url or "").strip()
+    if not u.startswith(_UPLOAD_URL_PREFIX):
+        return None
+    name = u[len(_UPLOAD_URL_PREFIX):].split("?", 1)[0].split("#", 1)[0]
+    if not name or "/" in name or "\\" in name or ".." in name:
+        return None
+    p = plugin_uploads_dir(PLUGIN) / name
+    return p if p.is_file() else None
+
+
+def _os_reveal(path: Path) -> None:
+    """在系统文件管理器里打开（文件则选中它）。sidecar 的 Job 会杀普通 Popen 起的 explorer，
+    所以优先走 DesktopAgent 自带的 reveal_path_in_os（breakaway 启动）。"""
+    try:
+        from agent.utils.os_reveal import reveal_path_in_os
+
+        reveal_path_in_os(path)
+        return
+    except Exception:  # noqa: BLE001 — 退回到最朴素的 explorer 调用
+        pass
+    import os
+    import subprocess
+
+    if sys.platform.startswith("win"):
+        subprocess.Popen(["explorer", "/select," + str(path)], close_fds=True)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(path)], close_fds=True)
+    else:
+        subprocess.Popen(["xdg-open", str(path.parent)], close_fds=True)
+
+
+def reveal_file(url: str = "", card_id: Any = 0, file_id: Any = 0) -> dict:
+    """在资源管理器里打开素材卡的文件（选中该文件）—— 管理页「查看」按钮调这个。
+
+    url: 卡片 media_path / 关联文件 url（/agent/extensions/visual_library/files/uploads/…）
+    file_id: 关联文件行 id；card_id: 只给卡（不给 file_id/url）时打开该卡的主媒体。
+    都没有时打开插件 uploads 目录。
+    """
+    target: Path | None = None
+    if url:
+        target = _upload_url_to_path(url)
+        if target is None:
+            return _err(f"不是插件内的文件地址：{url}", "not_found")
+    elif file_id:
+        rows = _rows(f"SELECT url FROM {FILES_TABLE} WHERE id = ?", [int(file_id)])
+        if not rows:
+            return _err(f"关联文件不存在: id={file_id}", "not_found")
+        target = _upload_url_to_path(rows[0]["url"])
+        if target is None:
+            return _err(f"该关联文件不在插件存储里：{rows[0]['url']}", "not_found")
+    elif card_id:
+        rows = _rows(f"SELECT media_path FROM {CARDS_TABLE} WHERE id = ?", [int(card_id)])
+        if not rows:
+            return _err(f"素材卡不存在: id={card_id}", "not_found")
+        target = _upload_url_to_path(rows[0].get("media_path") or "")
+        if target is None:
+            target = plugin_uploads_dir(PLUGIN)
+    else:
+        target = plugin_uploads_dir(PLUGIN)
+    try:
+        _os_reveal(target)
+    except Exception as exc:  # noqa: BLE001
+        return _err(f"打开文件夹失败：{exc}")
+    return _ok(f"已在资源管理器中打开：{target.name}", {"path": str(target), "dir": str(target.parent)})
+
+
 def _copy_media(src: str) -> str:
     """把本机参考图/视频复制进插件 uploads/，返回同源可预览 URL。"""
     p = Path(str(src)).expanduser()
@@ -81,7 +190,7 @@ def _copy_media(src: str) -> str:
         dest = uploads / f"{p.stem}_{int(p.stat().st_mtime)}{p.suffix}"
     if not dest.exists():
         shutil.copy2(str(p), str(dest))
-    return f"/agent/extensions/{PLUGIN}/files/uploads/{dest.name}"
+    return f"{_UPLOAD_URL_PREFIX}{dest.name}"
 
 
 # ---------- 关联文件（复制入插件，不依赖 PC 原路径） ----------
@@ -90,9 +199,24 @@ _MAX_FILE_MB = 200
 _MAX_FILES_PER_CALL = 200
 
 
+def _norm_paths(raw: Any) -> list:
+    """paths 可能是 list、单个路径字符串，或（工具 schema 为 string 时）JSON 数组字符串。"""
+    if isinstance(raw, str):
+        txt = raw.strip()
+        if txt.startswith("["):
+            try:
+                parsed = json.loads(txt)
+                if isinstance(parsed, list):
+                    return [str(x) for x in parsed]
+            except json.JSONDecodeError:
+                pass
+        return [raw]
+    return list(raw) if isinstance(raw, (list, tuple)) else [raw]
+
+
 def _iter_source_files(raw: Any) -> list[Path]:
     """展开单文件/多文件/文件夹为文件列表（文件夹递归，跳过隐藏项）。"""
-    items = raw if isinstance(raw, (list, tuple)) else [raw]
+    items = _norm_paths(raw)
     out: list[Path] = []
     for it in items:
         p = Path(str(it).strip().strip('"')).expanduser()
@@ -114,7 +238,7 @@ def add_files(card_id: int, paths: Any) -> dict:
     if not rows:
         return _err(f"素材卡不存在: id={card_id}", "not_found")
     # 已在插件内的同源 URL（管理页上传所得）直接登记，无需再复制
-    items = paths if isinstance(paths, (list, tuple)) else [paths]
+    items = _norm_paths(paths)
     url_items = [str(u).strip() for u in items
                  if str(u).strip().startswith(f"/agent/extensions/{PLUGIN}/files/uploads/")]
     local_items = [u for u in items if str(u).strip() not in url_items]
@@ -226,7 +350,7 @@ def search_cards(query: str = "", category: str = "", library: str = "", limit: 
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY updated_at DESC LIMIT ?"
     params.append(limit)
-    rows = _rows(sql, params)
+    rows = _attach_files(_rows(sql, params))
     return _ok(f"检索到 {len(rows)} 张素材卡" + (f"（关键词：{q}）" if q else ""),
                {"rows": rows, "row_count": len(rows), "categories": CATEGORIES,
                 "libraries": LIBRARIES})
@@ -238,7 +362,12 @@ def get_card(card_id: int = 0) -> dict:
     rows = _rows(f"SELECT * FROM {CARDS_TABLE} WHERE id = ?", [int(card_id)])
     if not rows:
         return _err(f"素材卡不存在: id={card_id}", "not_found")
-    return _ok(f"素材卡「{rows[0]['name']}」", {"card": rows[0]})
+    files = _rows(f"SELECT id, name, url, size FROM {FILES_TABLE} WHERE card_id = ? ORDER BY id", [int(card_id)])
+    card = dict(rows[0])
+    card["files"] = [{"id": f["id"], "name": f["name"], "url": f["url"], "size": f["size"],
+                      "kind": _file_kind(f["name"])} for f in files]
+    card["file_count"] = len(card["files"])
+    return _ok(f"素材卡「{card['name']}」", {"card": card})
 
 
 def library_stats() -> dict:
@@ -353,13 +482,43 @@ def update_card(card_id: int, **fields: Any) -> dict:
     return _ok(f"已更新「{card['name']}」：{', '.join(changed)}", {"card": fresh[0] if fresh else card})
 
 
+def _drop_orphan_upload(url: str) -> bool:
+    """删插件 uploads 里已无任何引用的副本（卡 media_path / preview_html / 关联文件都不再引用时才删）。"""
+    url = str(url or "").strip()
+    prefix = f"/agent/extensions/{PLUGIN}/files/uploads/"
+    if not url.startswith(prefix):
+        return False
+    fname = url.rsplit("/", 1)[-1]
+    if not fname:
+        return False
+    try:
+        if _rows(f"SELECT id FROM {CARDS_TABLE} WHERE media_path = ? OR preview_html = ?", [url, url]):
+            return False
+        if _rows(f"SELECT id FROM {FILES_TABLE} WHERE url = ?", [url]):
+            return False
+        p = plugin_uploads_dir(PLUGIN) / fname
+        if p.is_file():
+            p.unlink()
+            return True
+    except OSError:
+        return False
+    return False
+
+
 def delete_card(card_id: int) -> dict:
-    rows = _rows(f"SELECT name FROM {CARDS_TABLE} WHERE id = ?", [int(card_id)])
+    """删卡：同时清掉它的关联文件记录，以及插件内已无引用的文件副本（不碰 PC 原文件）。"""
+    rows = _rows(f"SELECT id, name, media_path, preview_html FROM {CARDS_TABLE} WHERE id = ?", [int(card_id)])
     if not rows:
         return _err(f"素材卡不存在: id={card_id}", "not_found")
+    row = rows[0]
+    files = _rows(f"SELECT id, url FROM {FILES_TABLE} WHERE card_id = ?", [int(card_id)])
     with write_connection() as conn:
         conn.execute(f"DELETE FROM {CARDS_TABLE} WHERE id = ?", [int(card_id)])
-    return _ok(f"已删除素材卡「{rows[0]['name']}」", {"deleted_id": int(card_id)})
+        conn.execute(f"DELETE FROM {FILES_TABLE} WHERE card_id = ?", [int(card_id)])
+    urls = [row.get("media_path"), row.get("preview_html")] + [f.get("url") for f in files]
+    dropped = sum(1 for u in list(dict.fromkeys(urls)) if u and _drop_orphan_upload(u))
+    return _ok(f"已删除素材卡「{row['name']}」（清理关联文件 {len(files)} 条、插件副本 {dropped} 个）",
+               {"deleted_id": int(card_id), "deleted_files": len(files), "dropped_uploads": dropped})
 
 
 # ---------- 混搭裂变 ----------

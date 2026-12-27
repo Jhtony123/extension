@@ -4,7 +4,7 @@ const PAGES = [
   { id: "mix", title: "混搭工作台", hash: "#/mix" },
   { id: "guide", title: "使用说明", hash: "#/guide" },
 ];
-const CATEGORIES = ["视频类型", "风格", "运镜", "光照", "动效", "转场", "配色", "构图", "字体", "节奏", "其他"];
+const CATEGORIES = ["视频类型", "带货视频", "风格", "运镜", "光照", "动效", "转场", "配色", "构图", "字体", "节奏", "其他"];
 const LIBRARIES = ["风格库", "动效库", "白模库"];
 let libraryFilter = "";
 const $ = (id) => document.getElementById(id);
@@ -95,8 +95,9 @@ async function loadStats() {
 
 async function loadCards() {
   const q = $("search-input").value.trim();
-  const typeMode = libraryFilter === "__type__";
-  const cat = typeMode ? "视频类型" : $("category-filter").value;
+  // 两个「整套配方」页签：__type__=视频类型，__sales__=带货视频（都是 category 维度，不按 library 过滤）
+  const typeMode = libraryFilter === "__type__" || libraryFilter === "__sales__";
+  const cat = libraryFilter === "__type__" ? "视频类型" : libraryFilter === "__sales__" ? "带货视频" : $("category-filter").value;
   try {
     const out = await callTool("search_cards", { query: q, category: cat, library: typeMode ? "" : libraryFilter, limit: 500 });
     allCards = rowsOf(out);
@@ -108,16 +109,39 @@ async function loadCards() {
   }
 }
 
+const VIDEO_RE = /\.(mp4|webm|mov|m4v|mkv|avi)$/i;
+const IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp|svg)$/i;
+
+/* 卡片主媒体：视频带控制条（可直接在卡片上播放 / 静音 / 拖进度） */
 function mediaHtml(c) {
   if (c.preview_html) {
     return `<iframe src="${esc(c.preview_html)}" loading="lazy" scrolling="no" tabindex="-1" title="${esc(c.name)} 动效预览"></iframe>`;
   }
   const url = c.media_path || "";
   if (!url) return `<div class="vcard__ph">${esc((c.name_en || c.name || "?").slice(0, 2).toUpperCase())}</div>`;
-  if (/\.(mp4|webm|mov|m4v|mkv|avi)$/i.test(url)) {
-    return `<video src="${esc(url)}" muted loop playsinline preload="metadata"></video>`;
+  if (VIDEO_RE.test(url)) {
+    return `<video src="${esc(url)}" controls muted loop playsinline autoplay preload="metadata" title="${esc(c.name)}（点画面播放/暂停，右下角开声音）"></video>`;
   }
   return `<img src="${esc(url)}" alt="${esc(c.name)}" loading="lazy" />`;
+}
+
+function shortName(name, max) {
+  const s = String(name || "");
+  const lim = max || 14;
+  return s.length > lim ? s.slice(0, lim - 1) + "…" : s;
+}
+
+/* 关联文件：视频 → 点开播放器弹层；图片 → 缩略图点开放大；其它 → 新窗口链接 */
+function fileChipHtml(f) {
+  const url = f.url || "";
+  const name = f.name || url.split("/").pop();
+  if (f.kind === "video" || VIDEO_RE.test(name)) {
+    return `<button type="button" class="att att--video" data-play="${esc(url)}" data-title="${esc(name)}" title="播放 ${esc(name)}">▶ ${esc(shortName(name))}</button>`;
+  }
+  if (f.kind === "image" || IMAGE_RE.test(name)) {
+    return `<button type="button" class="att att--img" data-play="${esc(url)}" data-title="${esc(name)}" title="${esc(name)}"><img src="${esc(url)}" alt="${esc(name)}" loading="lazy" /></button>`;
+  }
+  return `<button type="button" class="att att--doc" data-reveal="${esc(url)}" title="在资源管理器中查看：${esc(name)}">📄 ${esc(shortName(name))}</button>`;
 }
 
 function renderPager() {
@@ -138,15 +162,19 @@ function renderCards() {
   const pageCards = allCards.slice(start, start + pageSize);
   grid.innerHTML = pageCards.map((c) => {
     const tags = (c.tags || "").split(",").filter(Boolean).slice(0, 4);
+    const files = Array.isArray(c.files) ? c.files : [];
+    const nVideo = files.filter((f) => f.kind === "video" || VIDEO_RE.test(f.name || f.url || "")).length;
+    const videoMedia = !c.preview_html && VIDEO_RE.test(c.media_path || "");
     return `<article class="vcard" data-card-id="${c.id}">
-      <div class="vcard__media">${mediaHtml(c)}</div>
+      <div class="vcard__media">${mediaHtml(c)}${videoMedia ? `<span class="vcard__hint">▶ 点画面播放</span>` : ""}</div>
       <div class="vcard__body">
         <span class="vcard__cat">${esc(c.library || "风格库")} · ${esc(c.category)}</span>
         <h3 class="vcard__name">${esc(c.name)}</h3>
         <p class="vcard__en">${esc(c.name_en || "")}</p>
         <p class="vcard__desc">${esc(c.description || c.prompt_snippet || "")}</p>
         <div class="vcard__tags">${tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>
-        ${c.file_count ? `<div class="vcard__files">📎 ${c.file_count} 个关联文件（编辑中查看）</div>` : ""}
+        ${files.length ? `<div class="vcard__files">📎 ${files.length} 个关联文件${nVideo ? ` · ${nVideo} 个视频可点开播放` : ""}</div>
+        <div class="vcard__att">${files.slice(0, 8).map(fileChipHtml).join("")}${files.length > 8 ? `<span class="att att--more">+${files.length - 8}</span>` : ""}</div>` : ""}
       </div>
       <div class="vcard__foot">
         <button type="button" class="btn btn--sm" data-act="mix" data-id="${c.id}">去混搭</button>
@@ -175,6 +203,66 @@ $("card-grid").addEventListener("click", (ev) => {
     askAi([{ label: `素材卡·${card.name}`, body: cardBrief(card) }],
       "我想基于这张素材卡创作，请结合它的提示词片段给我方案。");
   }
+});
+
+/* ---------- 播放器弹层：卡片上的关联视频 / 图片点开即播（带控制条、有声音） ---------- */
+function closePlayer() {
+  const m = $("player-modal");
+  if (!m) return;
+  m.hidden = true;
+  const body = $("player-body");
+  if (body) body.innerHTML = "";   // 清掉 <video> 让声音立即停
+}
+
+function openPlayer(url, title) {
+  const m = $("player-modal");
+  if (!m || !url) return;
+  $("player-title").textContent = title || String(url).split("/").pop();
+  $("player-open-link").dataset.reveal = url;
+  const body = $("player-body");
+  if (VIDEO_RE.test(url)) {
+    body.innerHTML = `<video src="${esc(url)}" controls autoplay playsinline preload="metadata"></video>`;
+  } else {
+    body.innerHTML = `<img src="${esc(url)}" alt="${esc(title || "")}" />`;
+  }
+  m.hidden = false;
+}
+
+/* ---------- 查看：在系统资源管理器里打开并选中文件（iframe 里 target=_blank 打不开，走 sidecar） ---------- */
+let _toastTimer = null;
+function toast(text, tone) {
+  let el = document.getElementById("vl-toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "vl-toast";
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.className = "vl-toast" + (tone === "err" ? " vl-toast--err" : " vl-toast--ok");
+  el.hidden = false;
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => { el.hidden = true; }, 2400);
+}
+
+document.addEventListener("click", async (ev) => {
+  const t = ev.target.closest("[data-reveal]");
+  if (!t) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  try {
+    const out = await callTool("reveal_file", { url: t.dataset.reveal || "" });
+    toast(out.summary || "已在资源管理器中打开", "ok");
+  } catch (err) {
+    toast(`打开失败：${err && err.message ? err.message : err}`, "err");
+  }
+});
+
+/* 全局委托：[data-play] 的按钮/缩略图 → 打开播放器弹层（卡片附件、编辑弹窗附件列表都能用） */
+document.addEventListener("click", (ev) => {
+  const t = ev.target.closest("[data-play]");
+  if (!t) return;
+  ev.preventDefault();
+  openPlayer(t.dataset.play || t.getAttribute("href") || "", t.dataset.title || "");
 });
 
 function cardBrief(c) {
@@ -233,16 +321,24 @@ function renderFileList() {
     <div class="file-item">
       <span class="tag">卡片可视化</span>
       <span class="file-item__name" title="卡片封面媒体（收录时设置，随卡展示）">${esc(fileKind(editingCard.media_path))} · ${esc(decodeURIComponent(editingCard.media_path.split("/").pop()))}</span>
-      <a href="${esc(editingCard.media_path)}" target="_blank" rel="noopener">查看</a>
+      ${VIDEO_RE.test(editingCard.media_path) ? `<button type="button" class="btn btn--sm" data-play="${esc(editingCard.media_path)}" data-title="${esc(decodeURIComponent(editingCard.media_path.split("/").pop()))}">▶ 播放</button>` : ""}
+      <button type="button" class="linkbtn" data-reveal="${esc(editingCard.media_path)}" title="在资源管理器中打开并选中该文件">查看</button>
     </div>` : "";
-  const saved = cardFiles.map((f) => `
+  const saved = cardFiles.map((f) => {
+    const canPlay = VIDEO_RE.test(f.name || "");
+    const canZoom = IMAGE_RE.test(f.name || "");
+    const playBtn = canPlay || canZoom
+      ? `<button type="button" class="btn btn--sm" data-play="${esc(f.url)}" data-title="${esc(f.name)}">${canPlay ? "▶ 播放" : "放大"}</button>`
+      : "";
+    return `
     <div class="file-item" data-file-id="${f.id}">
       <span class="tag">${esc(fileKind(f.name))}</span>
       <span class="file-item__name" title="${esc(f.source || "")}">${esc(f.name)}</span>
       <span class="file-item__size">${fmtSize(f.size)}</span>
-      <a href="${esc(f.url)}" target="_blank" rel="noopener">查看</a>
+      ${playBtn}
+      <button type="button" class="linkbtn" data-reveal="${esc(f.url)}" title="在资源管理器中打开并选中该文件">查看</button>
       <button type="button" class="btn btn--sm btn--danger" data-file-del="${f.id}">移除</button>
-    </div>`).join("");
+    </div>`;}).join("");
   const pending = pendingFiles.map((f, i) => `
     <div class="file-item">
       <span class="tag">${esc(fileKind(f.name))}</span>
@@ -275,9 +371,9 @@ function openModal(card) {
   $("modal-title").textContent = card ? `编辑「${card.name}」` : "收录素材";
   $("f-name").value = card?.name || "";
   $("f-name-en").value = card?.name_en || "";
-  const typeMode = libraryFilter === "__type__";
+  const typeMode = libraryFilter === "__type__" || libraryFilter === "__sales__";
   $("f-library").value = card?.library || (typeMode ? "风格库" : (libraryFilter || "风格库"));
-  $("f-category").value = card?.category || (typeMode ? "视频类型" : "风格");
+  $("f-category").value = card?.category || (libraryFilter === "__type__" ? "视频类型" : libraryFilter === "__sales__" ? "带货视频" : "风格");
   $("f-tags").value = card?.tags || "";
   $("f-desc").value = card?.description || "";
   $("f-prompt").value = card?.prompt_snippet || "";
@@ -541,6 +637,9 @@ $("btn-add-card").addEventListener("click", () => openModal(null));
 $("btn-modal-cancel").addEventListener("click", closeModal);
 $("btn-modal-save").addEventListener("click", () => void saveModal());
 $("card-modal").addEventListener("click", (ev) => { if (ev.target === $("card-modal")) closeModal(); });
+$("player-modal").addEventListener("click", (ev) => { if (ev.target === $("player-modal")) closePlayer(); });
+$("btn-player-close").addEventListener("click", closePlayer);
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && $("player-modal") && !$("player-modal").hidden) closePlayer(); });
 $("btn-back-home").addEventListener("click", () => navigate("home"));
 $("btn-compose").addEventListener("click", () => void composeMix());
 $("btn-send-ai").addEventListener("click", sendBriefToAi);

@@ -37,11 +37,13 @@ def deepseek_key() -> str:
 
 # ---------------------------------------------------------------- DeepSeek LLM
 
-def deepseek_chat(messages: list[dict[str, str]], *, temperature: float = 0.8, timeout: int = 180) -> str:
+def deepseek_chat(messages: list[dict[str, str]], *, temperature: float = 0.8, timeout: int = 180,
+                  model: str | None = None) -> str:
+    """model 留空用 DEEPSEEK_MODEL；调用方一般传 llm_skills 技能 front matter 里的 model。"""
     key = deepseek_key()
     if not key:
         raise RuntimeError("未配置 DEEPSEEK_API_KEY（Desktop 设置 → 模型与 API Key）")
-    payload = {"model": DEEPSEEK_MODEL, "messages": messages, "temperature": temperature}
+    payload = {"model": (model or DEEPSEEK_MODEL), "messages": messages, "temperature": temperature}
     req = urllib.request.Request(
         DEEPSEEK_BASE + "/chat/completions",
         data=json.dumps(payload).encode("utf-8"),

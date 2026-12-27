@@ -38,6 +38,7 @@
             <div class="lib-tabs" id="lib-tabs" role="tablist" aria-label="素材库">
               <button type="button" class="lib-tab is-on" data-lib="">全部</button>
               <button type="button" class="lib-tab" data-lib="__type__">视频类型 · 整套配方</button>
+              <button type="button" class="lib-tab" data-lib="__sales__">带货视频 · 整套配方</button>
               <button type="button" class="lib-tab" data-lib="风格库">风格库 · 图片画风</button>
               <button type="button" class="lib-tab" data-lib="动效库">动效库 · HTML 动效</button>
               <button type="button" class="lib-tab" data-lib="白模库">白模库 · 动作骨架</button>
@@ -167,6 +168,20 @@
           <button type="button" id="btn-modal-cancel" class="btn">取消</button>
           <button type="button" id="btn-modal-save" class="btn btn--primary">保存</button>
         </div>
+      </div>
+    </div>
+
+    <!-- 播放器弹层：卡片上的关联视频 / 图片点开即播 -->
+    <div id="player-modal" class="modal modal--player" hidden>
+      <div class="modal__box modal__box--player">
+        <div class="player__bar">
+          <strong id="player-title"></strong>
+          <span class="player__ops">
+            <button type="button" id="player-open-link" class="btn btn--sm">在文件夹中打开</button>
+            <button type="button" id="btn-player-close" class="btn btn--sm">关闭</button>
+          </span>
+        </div>
+        <div id="player-body" class="player__body"></div>
       </div>
     </div>
 

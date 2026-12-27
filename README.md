@@ -6,8 +6,8 @@
 
 | 目录 | 名称 | 说明 |
 |------|------|------|
-| [visual_library](visual_library/) | 视觉素材图鉴 | AI-native 视频创作视觉素材库：三库（风格库·图片画风 / 动效库·HTML 动效 / 白模库·动作骨架）+ 视频类型配方卡维度；分页浏览、混搭裂变、关联文件入库（单文件/多选/文件夹，复制进插件存储）。人与 AI 共用同一 SQLite 库，全部增删改查均有对应 MCP 工具。 |
-| [talk_studio](talk_studio/) | 口播工作台 | 口播数字人一站式工作台：多项目 → 文案改写 → 克隆音色配音 → 数字人口播视频（RunningHub 云 / 本地 ComfyUI 双引擎）→ 配图 → 内置时间轴自动剪辑（字幕/BGM/空镜）→ 质检报告 → 剪映导出；全部能力均有 MCP 工具，AI 与人共用同一 SQLite 库。 |
+| [visual_library](visual_library/) | 视觉素材图鉴 | AI-native 视频创作视觉素材库：三库（风格库·图片画风 / 动效库·HTML 动效 / 白模库·动作骨架）+ 视频类型配方卡 + 带货视频成片/对标卡维度；分页浏览、混搭裂变、卡片内嵌播放、关联文件入库（单文件/多选/文件夹，复制进插件存储）、reveal_file（资源管理器定位）。人与 AI 共用同一 SQLite 库，全部增删改查均有对应 MCP 工具。 |
+| [talk_studio](talk_studio/) | 口播工作台 | 口播数字人一站式工作台：多项目 → 文案改写 → 克隆音色配音 → 数字人口播视频（RunningHub 云 / 本地 ComfyUI 双引擎）→ 配图 → 内置时间轴自动剪辑（字幕/BGM/空镜）→ 质检报告 → 剪映导出；全部能力均有 MCP 工具，AI 与人共用同一 SQLite 库。v0.22.0 起技能分两套：`skills/`（Agent 操作：workbench_ops / page_assist）+ `llm_skills/`（插件内 LLM 提示词：rewrite / humanize / titles / video_prompt / illustrate）。 |
 
 ## 使用方式
 

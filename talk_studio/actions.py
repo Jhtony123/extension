@@ -21,6 +21,7 @@ import illustrate as ill
 import local_dh as dh
 import happywan as hw
 import remotion_edit as remo
+import llm_skills as ls
 
 PLUGIN = "talk_studio"
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac"}
@@ -853,24 +854,7 @@ def extract_copy_file(id: Any = None, file: Any = "", **_kw: Any) -> dict[str, A
 
 # ------------------------------------------------------------------ 文案改写
 
-_REWRITE_SYSTEM = """你是短视频口播文案改写专家。要求：
-1. 只输出改写后的口播文案正文，不要标题、不要序号、不要解释、不要引号。
-2. 保留原文的核心观点与信息点，但换一种表达方式与结构，不能照抄原句。
-3. 口语化、自然、有代入感，句子短，适合对着镜头念。
-4. 字数与原文相当（±15%），不要加 emoji。
-5. 段落用换行分隔，每段 1-3 句。
-6. 这是给真人念的口播稿：不要出现分镜、镜头、字幕、BGM 等拍摄说明，不要 emoji、不要 markdown 符号。"""
-
-_MARKERS_RULE = """7. 可以在文案里插入「语气标记」，TTS 会照着演出来（只允许用下面这几种，写法必须完全一致，全部用中文全角括号【】）：
-   - 【笑】 在这里轻笑一声（全文最多 1～2 次，放在真的好笑或自嘲的句子后）
-   - 【叹气】 轻叹一口气（少用，0～1 次）
-   - 【停顿】 停一下（也可写【停顿500】，数字是毫秒；用于重点句前后，全文 1～3 次）
-   - 【轻声】……【/轻声】 这段压低声音、像说悄悄话
-   - 【重音】……【/重音】 这几个字加重语气
-   - 【快】……【/快】 / 【慢】……【/慢】 这段加快 / 放慢
-   要求：标记要克制、自然，只在真正有情绪起伏的地方用，不要每句都加；不要发明其他标记；不要用别的括号写法（如（笑）、[笑]）；凡是标了【轻声】【重音】【快】【慢】的地方必须有对应的【/xxx】闭合。"""
-
-_MARKERS_OFF_RULE = """7. 不要在文案中使用任何【】标记、括号语气词或表情符号。"""
+# 系统提示词已迁到 llm_skills/rewrite/SKILL.md（正文）+ variants/markers_on.md、markers_off.md
 
 
 def _markers_enabled(v: Any) -> bool:
@@ -901,7 +885,8 @@ def rewrite_copy(id: Any = None, style: Any = "", markers: Any = None, extra: An
     style_key = str(style or settings.get("rewrite_style") or "natural").strip() or "natural"
     style_hint = _REWRITE_STYLES.get(style_key) or _REWRITE_STYLES["natural"]
     use_markers = _markers_enabled(markers if markers is not None else settings.get("rewrite_markers", "1"))
-    sys_prompt = _REWRITE_SYSTEM + ("\n" + _MARKERS_RULE if use_markers else "\n" + _MARKERS_OFF_RULE)
+    sk = ls.compose("rewrite", variant=("markers_on" if use_markers else "markers_off"))
+    sys_prompt = sk["system"]
     extra_txt = str(extra or "").strip()[:600]
     t0 = time.time()
     try:
@@ -918,7 +903,8 @@ def rewrite_copy(id: Any = None, style: Any = "", markers: Any = None, extra: An
                     ),
                 },
             ],
-            temperature=0.85,
+            temperature=sk["temperature"],
+            model=sk["model"] or None,
         )
     except Exception as exc:  # noqa: BLE001
         with st.conn() as c:
@@ -935,6 +921,7 @@ def rewrite_copy(id: Any = None, style: Any = "", markers: Any = None, extra: An
         st.add_task(
             c, project_id=pid, step="rewrite", status="success",
             message=f"改写完成（{len(text)} 字，语气标记 {'开' if use_markers else '关'}，{round(time.time() - t0, 1)}s）",
+            result_json=st.dumps({"skill": sk["tag"]}),
         )
         row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
     return _ok(f"文案已改写（{len(text)} 字）", {"project": _project_view(row or {})})
@@ -942,25 +929,7 @@ def rewrite_copy(id: Any = None, style: Any = "", markers: Any = None, extra: An
 
 # ------------------------------------------------------------------ 去 AI 味（humanizer-zh）
 
-_HUMANIZE_SYSTEM = """你是中文口播文案的「去 AI 味」润色编辑（依据 humanizer-zh 规则）。
-
-铁律（优先级从高到低）：
-1. 保留信息与确定程度：不新增原文没有的事实、数字、名字、日期、经历、引文、来源；不丢独立信息；保留否定、比较对象、范围、条件、时间、完成状态、归因和限定词（「可能」「据称」「有部认为」「传说」「据说」「未证实」等是事实的一部分，不许删，也不许把可能改成确定）。
-2. 只做润色：不改观点、不加评论、不扩写不缩写观点、不做摘要。允许合并重复的同一信息、删掉纯空泛的套话。
-3. 原文里已有的【笑】【叹气】【停顿】【轻声】…【/轻声】【重音】【快】【慢】语气标记必须原样保留（包括闭合标签），不新增、不删除、不改写法。
-4. 保留原文分段结构（段落数尽量不变）；段落用换行分隔。
-5. 只输出润色后的口播文案正文：不要标题、不要序号、不要解释、不要引号、不要 markdown、不要 emoji。
-
-重点检查并修改（只改真有问题的地方，没问题的句子原样保留，不要为改而改）：
-- 短句连发（最大 AI 味来源）：连续 5 句以上都是 10 字以内的判断句（「这就是X。」「答案是Y。」） → 把 2～3 个碎片合并成一个有从句、有连接词的自然长句，让句长在 8～35 字之间起伏；每段只保留 1～2 个真正需要重击的短句。
-- 设问自答过密：全篇「那到底是谁……？」式设问只留 4～5 处以内，且只放在真正的叙事转折点；模板式连续设问改成陈述。
-- 讲述的呼吸感：可以用少量「有意思的是」「问题就出在这里」「经里写得非常具体」这类讲述性过渡，但每段至多一处。
-- 删掉：起跑式铺垫（「接下来我们看看」「以下是你需要知道的」）、「不是 X，而是 Y」式假对比（除非两部分都提供信息或纠正真实误解）、与假想敌辩论（「别误会，我不是在…」）、格言式伪深度、句尾拔高（「彰显了…的意义」）、套话收尾（「总而言之」「让我们拭目以待」）、AI 高频空泛词（赋能/至关重要/深入探讨/无缝/闭环）、强凑三段式、句首复读、破折号滥用（保留解释/插入/转折用法）、限定词堆叠（「也许可能」）、客服腔问候、首句复读标题、谈论上一稿。
-- 中文表达：层叠的「的」、「进行＋动词」、被字句堆叠、空泛四字词排比、「随着……的发展」式开头 → 改成直接自然的说法；汉语四字节奏本身不是错，只改空泛堆叠。
-- 数字与专名保持原样，不要为了顺口删改或改数值；不要自己编造换算。
-- 长度控制在原文 ±10% 左右（合并短句或删套话后可能略短），不要为凑字数注水。
-
-改完自检：逐句对照输入，确认没有新增断言、没有把可能写成确定、没有丢失限定和归因、语气标记与原文一致。"""
+# 系统提示词已迁到 llm_skills/humanize/SKILL.md（humanizer-zh）
 
 
 def humanize_copy(id: Any = None, extra: Any = "", **_kw: Any) -> dict[str, Any]:
@@ -978,13 +947,15 @@ def humanize_copy(id: Any = None, extra: Any = "", **_kw: Any) -> dict[str, Any]
     extra_txt = str(extra or "").strip()[:600]
     t0 = time.time()
     try:
+        _sk = ls.compose("humanize")
         text = sv.deepseek_chat(
             [
-                {"role": "system", "content": _HUMANIZE_SYSTEM},
+                {"role": "system", "content": _sk["system"]},
                 {"role": "user", "content": "请对下面这段口播文案做去 AI 味润色：\n" + src
                  + ("\n\n用户补充要求（在不违反铁律的前提下尽量满足）：" + extra_txt if extra_txt else "")},
             ],
-            temperature=0.7,
+            temperature=_sk["temperature"],
+            model=_sk["model"] or None,
         )
     except Exception as exc:  # noqa: BLE001
         with st.conn() as c:
@@ -1001,15 +972,13 @@ def humanize_copy(id: Any = None, extra: Any = "", **_kw: Any) -> dict[str, Any]
         st.add_task(
             c, project_id=pid, step="humanize", status="success",
             message=f"去 AI 味完成（{len(re.sub(r'\s+', '', strip_markers(text)))} 字，{round(time.time() - t0, 1)}s）",
+            result_json=st.dumps({"skill": _sk["tag"]}),
         )
         row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
     return _ok(f"去 AI 味完成（{len(re.sub(r'\s+', '', strip_markers(text)))} 字）", {"project": _project_view(row or {})})
 
 
-_TITLES_SYSTEM = """你是短视频运营专家。根据口播文案给出发布用的标题与话题。
-只输出 JSON，不要任何解释：
-{"titles": ["标题1", "标题2", "标题3"], "topics": ["话题1", "话题2", "话题3", "话题4", "话题5"]}
-标题 15-24 字、有钩子、不夸张；话题不带 # 号，5-8 个。"""
+# 系统提示词已迁到 llm_skills/titles/SKILL.md
 
 
 def gen_titles(id: Any = None, extra: Any = "", **_kw: Any) -> dict[str, Any]:
@@ -1025,12 +994,14 @@ def gen_titles(id: Any = None, extra: Any = "", **_kw: Any) -> dict[str, Any]:
         return _err("还没有文案，先改写或粘贴文案")
     extra_txt = str(extra or "").strip()[:600]
     try:
+        _sk = ls.compose("titles")
         raw = sv.deepseek_chat(
             [
-                {"role": "system", "content": _TITLES_SYSTEM},
+                {"role": "system", "content": _sk["system"]},
                 {"role": "user", "content": text[:2000] + ("\n\n用户补充要求（必须遵守）：" + extra_txt if extra_txt else "")},
             ],
-            temperature=0.8,
+            temperature=_sk["temperature"],
+            model=_sk["model"] or None,
         )
     except Exception as exc:  # noqa: BLE001
         return _err(f"标题生成失败：{exc}")
@@ -1052,7 +1023,7 @@ def gen_titles(id: Any = None, extra: Any = "", **_kw: Any) -> dict[str, Any]:
             "UPDATE ext_talk_studio_projects SET title_text = ?, topics = ?, updated_at = ? WHERE id = ?",
             (title_text, topics_text, st.now(), pid),
         )
-        st.add_task(c, project_id=pid, step="titles", status="success", message=f"生成 {len(titles)} 个标题 / {len(topics)} 个话题")
+        st.add_task(c, project_id=pid, step="titles", status="success", message=f"生成 {len(titles)} 个标题 / {len(topics)} 个话题", result_json=st.dumps({"skill": _sk["tag"]}))
         row = st.one(c, "SELECT * FROM ext_talk_studio_projects WHERE id = ?", (pid,))
     return _ok(f"已生成 {len(titles)} 个标题、{len(topics)} 个话题", {"project": _project_view(row or {}), "titles": titles, "topics": topics})
 
@@ -1634,19 +1605,7 @@ def _gen_video_local(pid: int, row: dict[str, Any], av: dict[str, Any], image_pa
 
 # ------------------------------------------------------------------ 镜头提示词（LLM 按项目信息动态生成）
 
-_VIDEO_PROMPT_SYSTEM = """你是数字人口播视频的镜头提示词专家。根据项目信息，写一段用于「图生视频 · 数字人口播」模型的镜头提示词。
-
-硬性要求：
-1. 只输出提示词正文：不要标题、不要解释、不要引号、不要 markdown。
-2. 中文，90～160 字，写成一段话。
-3. 模型输入约定（必须写对）：图片1 = 主角（数字人形象）；有场景图时 图片2 = 背景场景；音频 = 口播配音。
-   - 必须点明「主角是图片1的人物」；
-   - 有场景图时必须点明「背景保持图片2的场景」，没有场景图时写「背景保持图片1人物自带的环境」。
-4. 必含：景别与构图（如近景 / 中景、半身照）、人物朝向（正对镜头）、口型与音频同步、表情与眼神自然、镜头是否固定。
-5. 可按口播主题与标题微调语气和表情（干货科普→自然沉稳、生活分享→亲切松弛、带货种草→有感染力、情感故事→温柔克制），补 1 句与主题相称的表情/状态描述；
-   但不得编造项目信息里没有的事实（人物身份、服装、具体地点等只能写已经给出的）。
-6. 不要写字幕、BGM、转场、镜头切换、台词，也不要写模型参数。
-7. 若用户给了「补充要求」（例如想加手势、想要某种情绪、想调背景），在不违反上面硬性要求（图片编号必须写对、不得编造项目里没有的事实）的前提下逐条落实进提示词正文；如果补充要求跟硬性要求冲突，以硬性要求为准。"""
+# 系统提示词已迁到 llm_skills/video_prompt/SKILL.md（_VIDEO_PROMPT_FALLBACK 保留：LLM 失败兜底句）
 
 _VIDEO_PROMPT_FALLBACK = (
     "近景人物，半身照。主角是图片1的人物，背景保持图片2的场景。"
@@ -1687,12 +1646,14 @@ def _generate_video_prompt(row: dict[str, Any], av: dict[str, Any], settings: di
     if extra_txt:
         user_msg += "\n\n用户补充要求（必须逐条落实到提示词正文里）：\n" + extra_txt
     try:
+        _sk = ls.compose("video_prompt")
         text = sv.deepseek_chat(
             [
-                {"role": "system", "content": _VIDEO_PROMPT_SYSTEM},
+                {"role": "system", "content": _sk["system"]},
                 {"role": "user", "content": user_msg},
             ],
-            temperature=0.6,
+            temperature=_sk["temperature"],
+            model=_sk["model"] or None,
             timeout=60,
         )
     except Exception:  # noqa: BLE001
@@ -2552,12 +2513,7 @@ def save_settings(**_kw: Any) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ 配图生成（可选：本地 ComfyUI / RunningHub）
 
-_ILLUSTRATE_SYSTEM = (
-    "你是短视频分镜配图提示词专家。根据口播文案，给出 N 张用于空镜穿插的配图提示词。"
-    "要求：写实摄影/电影剧照质感，竖构图 9:16；描述具体场景、人物动作、光线与色调；"
-    "画面中不要出现任何可辨认的文字、牌匾、招牌字、书页字；不要出现现代物品；"
-    "只输出 JSON，不要解释：{\"prompts\": [\"提示词1\", \"提示词2\"]}"
-)
+# 系统提示词已迁到 llm_skills/illustrate/SKILL.md
 
 
 def _bool_on(v: Any, default: bool = True) -> bool:
@@ -2609,10 +2565,12 @@ def illustrate(id: Any = None, provider: Any = "", prompts: Any = "", count: Any
         n = _int(count, 0) or _int(settings.get("illustrate_count"), 0) or 5
         n = max(1, min(12, n))
         try:
+            _sk = ls.compose("illustrate")
             raw = sv.deepseek_chat(
-                [{"role": "system", "content": _ILLUSTRATE_SYSTEM},
+                [{"role": "system", "content": _sk["system"]},
                  {"role": "user", "content": f"请给出 {n} 张配图提示词。\n文案：\n{text}"}],
-                temperature=0.7,
+                temperature=_sk["temperature"],
+                model=_sk["model"] or None,
             )
             a, b = raw.find("{"), raw.rfind("}")
             data = json.loads(raw[a:b + 1]) if a >= 0 and b > a else {}
@@ -2677,7 +2635,7 @@ def illustrate(id: Any = None, provider: Any = "", prompts: Any = "", count: Any
         st.add_task(c, project_id=pid, step="illustrate",
                     status="success" if made else "failed",
                     message=(f"已生成 {len(made)}/{len(prompt_list)} 张配图（{prov}）" + ("；" + "；".join(errors) if errors else ""))[:300],
-                    result_json=st.dumps({"provider": prov, "images": made, "errors": errors}))
+                    result_json=st.dumps({"provider": prov, "images": made, "errors": errors, "skill": _sk["tag"]}))
     if not made:
         return _err("配图生成失败：" + ("；".join(errors) or "未知错误")[:300])
     return _ok(f"已生成 {len(made)} 张配图（{prov}），已登记为项目素材", {"images": made, "errors": errors, "provider": prov})

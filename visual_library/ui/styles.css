@@ -146,10 +146,12 @@ textarea.input { resize: vertical; }
 }
 .vcard:hover { border-color: var(--acid); }
 .vcard__media {
+  position: relative;
   aspect-ratio: 16 / 9; background: var(--elev); display: flex;
   align-items: center; justify-content: center; overflow: hidden;
 }
-.vcard__media img, .vcard__media video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vcard__media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vcard__media video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
 .vcard__media iframe {
   width: 100%; height: 100%; border: 0; display: block;
   pointer-events: none; background: var(--elev);
@@ -256,3 +258,50 @@ code {
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fg-muted); }
 .field--wide { grid-column: 1 / -1; }
 .field input[type="file"] { color: var(--fg-muted); font-size: 12px; }
+
+/* ---------- 卡片关联附件（视频可点开播放） ---------- */
+.vcard__att { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.att {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  font-size: 11px; line-height: 1.1; padding: 5px 9px; border-radius: 999px;
+  background: var(--elev); border: 1px solid var(--line); color: var(--fg);
+  cursor: pointer; text-decoration: none; font-family: inherit;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.att:hover { border-color: var(--acid); color: var(--acid); }
+.att--video { border-color: var(--acid); color: var(--acid); }
+.att--img { padding: 0; width: 46px; height: 46px; border-radius: 8px; overflow: hidden; }
+.att--img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.att--more { cursor: default; }
+.att--doc { color: var(--fg-muted); }
+
+/* ---------- 播放器弹层 ---------- */
+.modal--player { padding: 24px; }
+.modal__box--player { width: min(760px, 100%); max-height: 92vh; display: flex; flex-direction: column; }
+.player__bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.player__bar strong { font-size: 14px; color: var(--acid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player__ops { display: flex; gap: 6px; flex: 0 0 auto; }
+.player__body { display: flex; align-items: center; justify-content: center; background: #000; border-radius: var(--radius-md); overflow: hidden; }
+.player__body video { width: 100%; max-height: 76vh; background: #000; display: block; }
+.player__body img { max-width: 100%; max-height: 76vh; display: block; }
+
+.vcard__hint {
+  position: absolute; left: 8px; top: 8px; z-index: 2; pointer-events: none;
+  font-size: 11px; line-height: 1.2; padding: 3px 8px; border-radius: 999px;
+  background: rgba(0,0,0,0.62); color: var(--acid); border: 1px solid var(--acid);
+}
+
+/* 「查看」：文本链接样式的小按钮（走 sidecar 在资源管理器里打开并选中文件） */
+.linkbtn {
+  background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
+  color: var(--acid); text-decoration: none; flex: 0 0 auto; font-size: inherit;
+}
+.linkbtn:hover { text-decoration: underline; }
+button.att { font: inherit; font-size: 11px; }
+.vl-toast {
+  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 9999;
+  padding: 8px 16px; border-radius: 999px; font-size: 12px; line-height: 1.2;
+  background: var(--elev); color: var(--fg); border: 1px solid var(--acid);
+  box-shadow: 0 6px 22px rgba(0,0,0,.35); pointer-events: none;
+}
+.vl-toast--err { border-color: #f87171; color: #f87171; }
