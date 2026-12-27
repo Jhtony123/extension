@@ -1,0 +1,12 @@
+# Runtime / toolchain (lives in the Desktop Agent extension repo)
+ui-src/node_modules/
+ui-src/dist/
+ui-src/data/
+**/__pycache__/
+*.pyc
+*.db
+.DS_Store
+*.log
+.env
+.env.*
+output/

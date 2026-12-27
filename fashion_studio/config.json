@@ -1,0 +1,1640 @@
+{
+  "name": "fashion_studio",
+  "display_name": "印象画布",
+  "version": "0.4.49",
+  "description": "印象画布：本地素材库与无限画布。激活后先读 skill handbook（ext_fashion_studio__handbook）：list_refs 再按意图 load references/ 分册（节点目录、千问/万相/RH/Comfy/自定义生成、白模、线稿、画布/素材/模型手册、配方）。工作区聊提示词再落到画布时：先 query_canvases（无则 canvas_create，有则问用户用哪张），再 canvas_get_graph，空画布先确认要建的节点、有节点先确认写入目标，确认后才 add/patch。素材库用 fashion_studio__query_assets / get_asset / update_asset（title/分组/标签）；创建/改画布用 fashion_studio__canvas_*；读/写节点变量用 canvas_get_node / canvas_patch_node。批量 look：参考素材各 look 共用用 batchLook 写 refAssetIds；每 look 要不同参考用 batchMultiLook 写 lookRefAssetIds。两者都须 insert_asset 后 patch 节点栏，禁止外挂 mediaInput。Look 只连一台已确认的生成节点；素材与提示词写在 Look 上。人类明确要求生成走 canvas_run_generate / canvas_look_run，提交后 query_tasks 等到终态。runninghub / 生图 / 工具节点的参考图才加 mediaInput 再 connect，禁止写 mediaAssetIds。新增节点种类用 fashion_studio__custom_node_*。禁止整表重写 update_canvas.flow_json。",
+  "entry_script": "run.py",
+  "allowed_domains": [
+    "localhost",
+    "dashscope.aliyuncs.com",
+    "cn-beijing.maas.aliyuncs.com",
+    "dashscope-result-bj.oss-cn-beijing.aliyuncs.com",
+    "www.runninghub.cn",
+    "runninghub.cn"
+  ],
+  "table_prefix": "ext_fs_",
+  "cdp_endpoint": "http://127.0.0.1:9222",
+  "job_lock_name": "fashion_studio.job",
+  "max_concurrent_jobs": 0,
+  "ui_entry": "ui/index.html",
+  "ui": {
+    "mode": "custom",
+    "framework": "react",
+    "pages": [
+      {
+        "id": "studio",
+        "title": "创作中心",
+        "hash": "#/studio",
+        "default": true
+      },
+      {
+        "id": "canvas",
+        "title": "画布编辑器",
+        "hash": "#/canvas"
+      },
+      {
+        "id": "assets",
+        "title": "素材库",
+        "hash": "#/assets"
+      },
+      {
+        "id": "prompts",
+        "title": "提示词模板",
+        "hash": "#/prompts"
+      },
+      {
+        "id": "history",
+        "title": "历史记录",
+        "hash": "#/history"
+      },
+      {
+        "id": "settings",
+        "title": "设置",
+        "hash": "#/settings"
+      }
+    ]
+  },
+  "skills": [
+    "handbook",
+    "page_assist",
+    "asset_library",
+    "canvas_edit",
+    "custom_node",
+    "model_config",
+    "white_model",
+    "sketch_board",
+    "image_annotate",
+    "generate_run",
+    "node_run"
+  ],
+  "activate_group": "ext_fashion_studio",
+  "data_dir_policy": "both",
+  "auth": {
+    "mode": "none",
+    "profile": "",
+    "login_url": "",
+    "domains": []
+  },
+  "sources": [
+    {
+      "id": "local_upload",
+      "type": "local_upload",
+      "label": "本地上传",
+      "config": {}
+    }
+  ],
+  "primary_track": "upload",
+  "task_links": {
+    "task_id": "",
+    "script_name": "",
+    "on_job": "none"
+  },
+  "async_hooks": {
+    "on_start": "notify_ui",
+    "on_progress": "none",
+    "on_finish": "notify_ui"
+  },
+  "mcp_tools": [
+    {
+      "name": "fashion_studio__list_groups",
+      "description": "列出素材分组。",
+      "permission": "read_only",
+      "sql_template": "SELECT id, name, parent_id, sort_order, created_at FROM ext_fs_groups ORDER BY sort_order ASC, id ASC LIMIT :limit",
+      "params": [
+        "limit"
+      ],
+      "max_rows": 200
+    },
+    {
+      "name": "fashion_studio__create_group",
+      "description": "创建素材分组。",
+      "permission": "mutate",
+      "sql_template": "INSERT INTO ext_fs_groups (name, parent_id, sort_order) VALUES (:name, :parent_id, COALESCE(:sort_order, 0))",
+      "params": [
+        "name",
+        "parent_id",
+        "sort_order"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__rename_group",
+      "description": "重命名素材分组。",
+      "permission": "mutate",
+      "sql_template": "UPDATE ext_fs_groups SET name = :name WHERE id = :id",
+      "params": [
+        "id",
+        "name"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__delete_group",
+      "description": "删除素材分组（不自动迁移素材）。",
+      "permission": "mutate",
+      "sql_template": "DELETE FROM ext_fs_groups WHERE id = :id",
+      "params": [
+        "id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__query_assets",
+      "description": "查询素材库（不含垃圾桶）。返回 title、tags、group_name、分组/媒体元数据与 ai_metadata。可用 keyword（名称/文件名/标签/分组）或 tag 精确过滤。含 source_missing。翻页用 offset；summary=true 或 view=summary 省略 ai_metadata。",
+      "permission": "action",
+      "action": "query_assets",
+      "params": [
+        "group_id",
+        "source",
+        "media_kind",
+        "keyword",
+        "tag",
+        "limit",
+        "offset",
+        "summary",
+        "view"
+      ],
+      "max_rows": 1000
+    },
+    {
+      "name": "fashion_studio__query_trash_assets",
+      "description": "查询垃圾桶中的素材；含 title/tags/group_name、source_missing。",
+      "permission": "action",
+      "action": "query_trash_assets",
+      "params": [
+        "media_kind",
+        "keyword",
+        "limit"
+      ],
+      "max_rows": 1000
+    },
+    {
+      "name": "fashion_studio__get_asset",
+      "description": "读取单条素材的完整信息（title、filename、分组、标签、ai_metadata.generation 等），用于对接生成节点与提示词。",
+      "permission": "action",
+      "action": "get_asset",
+      "params": [
+        "id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__list_asset_tags",
+      "description": "列出素材库中已使用的标签及出现次数。",
+      "permission": "action",
+      "action": "list_asset_tags",
+      "params": [
+        "limit"
+      ],
+      "max_rows": 1000
+    },
+    {
+      "name": "fashion_studio__insert_asset",
+      "description": "写入素材库。可带 title（显示名）与 tags。会话附件路径会拷进 uploads/ 再入库；同路径若在垃圾桶则恢复。返回 last_row_id 与 file_path。",
+      "permission": "action",
+      "action": "insert_asset",
+      "params": [
+        "group_id",
+        "title",
+        "filename",
+        "file_path",
+        "thumbnail_path",
+        "width",
+        "height",
+        "file_size",
+        "mime_type",
+        "media_kind",
+        "duration_ms",
+        "codec",
+        "source",
+        "canvas_id",
+        "ai_metadata",
+        "tags",
+        "storage_mode",
+        "origin_path"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__asset_crop",
+      "description": "从已有图片素材按规一化框 {x,y,w,h}（0–1）裁局部，必要时本地放大后作为独立素材入库。参考图材质不够清时由主脑自主调用。返回新 asset_id，不自动挂画布。",
+      "permission": "action",
+      "action": "asset_crop",
+      "params": [
+        "asset_id",
+        "id",
+        "x",
+        "y",
+        "w",
+        "h",
+        "min_long_edge",
+        "title",
+        "tags",
+        "group_id",
+        "canvas_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__update_asset",
+      "description": "更新素材：title（重命名，不改文件）、group_id（0=未分组）、tags，以及尺寸/来源/ai_metadata。未传的字段保留。忽略 filename（不改磁盘文件名）。",
+      "permission": "action",
+      "action": "update_asset",
+      "params": [
+        "id",
+        "title",
+        "group_id",
+        "tags",
+        "thumbnail_path",
+        "width",
+        "height",
+        "source",
+        "ai_metadata"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__delete_asset",
+      "description": "将素材移入垃圾桶（软删除）。",
+      "permission": "mutate",
+      "sql_template": "UPDATE ext_fs_assets SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = :id AND deleted_at IS NULL",
+      "params": [
+        "id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__restore_asset",
+      "description": "从垃圾桶恢复素材。",
+      "permission": "mutate",
+      "sql_template": "UPDATE ext_fs_assets SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = :id AND deleted_at IS NOT NULL",
+      "params": [
+        "id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__purge_asset",
+      "description": "彻底删除垃圾桶中的素材（不可恢复）；不删除 link 原文件，只清插件内 cache。",
+      "permission": "action",
+      "action": "purge_asset",
+      "params": [
+        "id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__purge_trash_assets",
+      "description": "一键清空垃圾桶（彻底删除全部已软删素材，与筛选无关）；不删除素材库未删行，不删 link 原文件。",
+      "permission": "action",
+      "action": "purge_trash_assets",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__query_tasks",
+      "description": "查询生成任务历史（ai_generate / ai_video_generate / runninghub / comfy_generate / custom_generate / ai_tts）；可按 canvas_id 或 job_id/local_job_id 收窄。job_id 查不到时 code=not_indexed（历史未落库，先看 canvas_get_node.runtime）。不含超市探测等非生成操作。翻页用 offset；summary=true 或 view=summary 省略 prompt_used / params_json。",
+      "permission": "action",
+      "action": "query_tasks",
+      "params": [
+        "status",
+        "module",
+        "canvas_id",
+        "job_id",
+        "local_job_id",
+        "limit",
+        "offset",
+        "summary",
+        "view"
+      ],
+      "max_rows": 200
+    },
+    {
+      "name": "fashion_studio__clear_generation_tasks",
+      "description": "清空全部生成任务历史（生图/视频/RH/本机 Comfy 及 legacy edit/video）；不删除素材。",
+      "permission": "mutate",
+      "sql_template": "DELETE FROM ext_fs_tasks WHERE module IN ('ai_generate', 'ai_video_generate', 'ai_tts', 'runninghub', 'comfy_generate', 'custom_generate', 'edit', 'video', 'tts')",
+      "params": [],
+      "max_rows": 100000
+    },
+    {
+      "name": "fashion_studio__insert_task",
+      "description": "系统落库用。Agent 禁止臆造历史行；查历史用 query_tasks。",
+      "permission": "mutate",
+      "agent_visible": false,
+      "sql_template": "INSERT INTO ext_fs_tasks (module, template_id, input_asset_ids, output_asset_ids, prompt_used, params_json, model_name, status, error_message, duration_ms) VALUES (:module, :template_id, :input_asset_ids, :output_asset_ids, :prompt_used, :params_json, :model_name, COALESCE(:status, 'pending'), :error_message, :duration_ms)",
+      "params": [
+        "module",
+        "template_id",
+        "input_asset_ids",
+        "output_asset_ids",
+        "prompt_used",
+        "params_json",
+        "model_name",
+        "status",
+        "error_message",
+        "duration_ms"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__list_templates",
+      "description": "列出 Prompt 模板。",
+      "permission": "read_only",
+      "sql_template": "SELECT id, builtin_key, kind, category_id, module, name, title_zh, prompt_zh, prompt_template, is_builtin, user_modified, is_hidden, created_at FROM ext_fs_prompt_templates WHERE (:module IS NULL OR module = :module) AND COALESCE(is_hidden,0)=0 ORDER BY id ASC LIMIT :limit",
+      "params": [
+        "module",
+        "limit"
+      ],
+      "max_rows": 500
+    },
+    {
+      "name": "fashion_studio__list_prompt_categories",
+      "description": "列出提示词模板分类。",
+      "permission": "read_only",
+      "sql_template": "SELECT id, kind, label_zh, label_en, sort_order, is_builtin FROM ext_fs_prompt_categories WHERE (:kind IS NULL OR kind = :kind) ORDER BY sort_order ASC, id ASC LIMIT :limit",
+      "params": [
+        "kind",
+        "limit"
+      ],
+      "max_rows": 200
+    },
+    {
+      "name": "fashion_studio__insert_template",
+      "description": "新增 Prompt 模板。",
+      "permission": "mutate",
+      "sql_template": "INSERT INTO ext_fs_prompt_templates (module, name, prompt_template, params_schema, is_builtin) VALUES (:module, :name, :prompt_template, :params_schema, COALESCE(:is_builtin, 0))",
+      "params": [
+        "module",
+        "name",
+        "prompt_template",
+        "params_schema",
+        "is_builtin"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__list_canvas_groups",
+      "description": "列出画布分组。",
+      "permission": "read_only",
+      "sql_template": "SELECT id, name, sort_order, created_at FROM ext_fs_canvas_groups ORDER BY sort_order ASC, id ASC LIMIT :limit",
+      "params": [
+        "limit"
+      ],
+      "max_rows": 200
+    },
+    {
+      "name": "fashion_studio__create_canvas_group",
+      "description": "创建画布分组。",
+      "permission": "mutate",
+      "sql_template": "INSERT INTO ext_fs_canvas_groups (name, sort_order) VALUES (:name, COALESCE(:sort_order, 0))",
+      "params": [
+        "name",
+        "sort_order"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__update_canvas_group_order",
+      "description": "更新画布分组排序。",
+      "permission": "mutate",
+      "sql_template": "UPDATE ext_fs_canvas_groups SET sort_order = :sort_order WHERE id = :id",
+      "params": [
+        "id",
+        "sort_order"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__query_canvases",
+      "description": "查询画布列表。keyword 按名称模糊匹配；也可只传 group_id / limit。",
+      "permission": "read_only",
+      "sql_template": "SELECT id, group_id, name, thumbnail_path, version, created_at, updated_at FROM ext_fs_canvases WHERE (:group_id IS NULL OR group_id = :group_id) AND (:keyword IS NULL OR name LIKE '%' || :keyword || '%') ORDER BY updated_at DESC LIMIT :limit",
+      "params": [
+        "group_id",
+        "keyword",
+        "limit"
+      ],
+      "max_rows": 200
+    },
+    {
+      "name": "fashion_studio__get_canvas",
+      "description": "编辑器读取整份 flow_json。Agent 请用 canvas_get_graph / canvas_get_node。",
+      "permission": "read_only",
+      "agent_visible": false,
+      "sql_template": "SELECT id, group_id, name, flow_json, metadata, thumbnail_path, version, created_at, updated_at FROM ext_fs_canvases WHERE id = :id",
+      "params": [
+        "id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__create_canvas",
+      "description": "创建空画布（须正式名称）。与 fashion_studio__canvas_create 相同，走 insert_canvas。",
+      "permission": "action",
+      "action": "canvas_create",
+      "agent_visible": false,
+      "params": [
+        "name",
+        "group_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__update_canvas",
+      "description": "编辑器自动保存用。Agent 禁止整表重写 flow_json，改名用 canvas_rename，改节点用 canvas_add_node / canvas_update_node / canvas_connect。",
+      "permission": "mutate",
+      "agent_visible": false,
+      "sql_template": "UPDATE ext_fs_canvases SET name = COALESCE(:name, name), flow_json = COALESCE(:flow_json, flow_json), metadata = COALESCE(:metadata, metadata), thumbnail_path = COALESCE(:thumbnail_path, thumbnail_path), version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = :id",
+      "params": [
+        "id",
+        "name",
+        "flow_json",
+        "metadata",
+        "thumbnail_path"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__delete_canvas",
+      "description": "删除画布。默认把文件夹改名为「原名_已删除画布」并保留文件。purge_outputs=true 时从素材库移除该画布生成物，并把画布文件夹丢进系统回收站。",
+      "permission": "action",
+      "action": "canvas_delete",
+      "params": [
+        "id",
+        "canvas_id",
+        "purge_outputs"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_create",
+      "description": "按名称创建空画布，返回 canvas_id 与打开 hash。",
+      "permission": "action",
+      "action": "canvas_create",
+      "params": [
+        "name",
+        "group_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_rename",
+      "description": "重命名画布。",
+      "permission": "action",
+      "action": "canvas_rename",
+      "params": [
+        "canvas_id",
+        "id",
+        "name"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_get_graph",
+      "description": "读取画布节点/连线摘要（不含大图 data URL）。先于改图调用。include=looks,sceneDsl,table,refAssetIds,lookRefAssetIds 可附加字段；table 只含列和前 3 行预览，全表用 table_get。prompt_chars 改提示词截断（默认 240）；fields 只保留指定摘要键（id/type 始终保留）。",
+      "permission": "action",
+      "action": "canvas_get_graph",
+      "params": [
+        "canvas_id",
+        "id",
+        "include",
+        "fields",
+        "prompt_chars"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_add_node",
+      "description": "向画布添加节点。batchLook=各 look 共用参考（refAssetIds）；batchMultiLook=每 look 可不同参考（lookRefAssetIds）。二者都不要加 mediaInput：insert_asset 后 canvas_patch_node 写对应栏。Look 只连一台已确认的生成节点；素材与提示词写在 Look 上。其它消费节点（runninghub / 生图 / 工具）参考图才加 mediaInput（asset_id）再用 connect_to。有 connect_from / connect_to 时忽略 x/y，贴着锚点按列对齐。二次局部重绘用 clone_from=Look 上那台生成节点，连同超市工作流一起复制，并必须带 prompt。",
+      "permission": "action",
+      "action": "canvas_add_node",
+      "params": [
+        "canvas_id",
+        "id",
+        "type",
+        "node_type",
+        "x",
+        "y",
+        "prompt",
+        "asset_id",
+        "data_json",
+        "node_id",
+        "connect_from",
+        "connect_to",
+        "connect_kind",
+        "clone_from"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_update_node",
+      "description": "更新画布节点 data/位置。prompt 写入生成节点提示词。精确改字段请用 canvas_patch_node。data_json 只落 schema 可写键（含 RunningHub / Comfy 的 nodeId:fieldName）；未识别的键在 ignored_keys，不要当成已写入。dataTable 禁止写 rows/columns，改用 table_*。",
+      "permission": "action",
+      "action": "canvas_update_node",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "prompt",
+        "x",
+        "y",
+        "data_json"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_get_node",
+      "description": "读取单个节点的变量契约（vars + schema + ports）以及只读 runtime（status / resultUrl / job id）。改节点前先调用。RunningHub / Comfy 的工作流参数在 schema 里，id 为 nodeId:fieldName，vars 是当前值；标题唯一时 patch 也可用该标题。dataTable 的 vars.rows 按列 id 存放，不要整表回写；读/改表用 table_get / table_set_cells / table_insert_rows。",
+      "permission": "action",
+      "action": "canvas_get_node",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_get_nodes",
+      "description": "同一画布批量读取节点契约（最多 20）。node_ids 为数组或逗号分隔。一项不存在则停止，已成功的仍返回。",
+      "permission": "action",
+      "action": "canvas_get_nodes",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_ids",
+        "node_ids_json",
+        "ids"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_add_nodes",
+      "description": "同一画布批量加节点（最多 20）。每项字段与 canvas_add_node 相同（type / prompt / asset_id / connect_from / connect_to）。一项失败则停止，已成功的仍保留。",
+      "permission": "action",
+      "action": "canvas_add_nodes",
+      "params": [
+        "canvas_id",
+        "id",
+        "nodes",
+        "nodes_json"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_patch_node",
+      "description": "按 schema 白名单写回节点字段；patch 只含要改的键，未出现的键保留。RunningHub / Comfy 工作流参数用 schema 里的 nodeId:fieldName，标题唯一时也可写标题；禁止整表 patch nodeInfoList，清空某参数写空字符串。单次 patch JSON 须 <~12KB。string[] 用 looks[i]/looks.i 逐条稀疏写，禁止一次倒入全部 looks。单条超上限或曾被截断：先 Write UTF-8 文件再 looks[i]_file；可与短 look 同一次混写。batchLook 写 refAssetIds；batchMultiLook 写 lookRefAssetIds（一行 CSV）；参考图已正确时不要重写素材栏。runninghub / 生图 / 工具节点禁止写 mediaAssetIds，参考图走 mediaInput+connect。dataTable 禁止传 rows/columns 整表，改用 table_get / table_set_cells / table_insert_rows。",
+      "permission": "action",
+      "action": "canvas_patch_node",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "patch",
+        "patch_json"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_patch_nodes",
+      "description": "同一画布批量 patch 节点（最多 20）。每项 {node_id, patch}，每项仍须 <~12KB。Look 正文用 looks[i] / looks[i]_file，勿整表 looks。一项失败则停止，已成功的仍保留。",
+      "permission": "action",
+      "action": "canvas_patch_nodes",
+      "params": [
+        "canvas_id",
+        "id",
+        "patches",
+        "patches_json"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_apply_annotate",
+      "description": "把节点上已有 annotateDsl 圈选烧进静帧像素并入库（清空 marks、保留 note）。可选再传 annotateDsl 先写入再烧。rect 用 at:[x,y]、size:[w,h]（0..1；也接受 {x,y}/{w,h} 或平铺 x,y,w,h）。不要在 JSON 里写 apply（本工具自己烧图；写了会被忽略，避免烧两次后报「没有可应用的标注」）。仅图像标注链路；不是通用 startJob。",
+      "permission": "action",
+      "action": "canvas_apply_annotate",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "annotateDsl",
+        "annotate_dsl"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_annotate_redraw",
+      "description": "图像标注默认一等公民收口：写 annotateDsl → 烧进像素 → 右侧新建 aiGenerate 并 connect(kind=media) → 提交千问图生图。rect 用 at:[x,y]、size:[w,h]（0..1；也接受 {x,y}/{w,h} 或平铺 x,y,w,h；stroke=width；文字 size=fontSize）。apply/redraw/run 是本工具参数，默认 true，不要写进 annotateDsl JSON。人类明确说「先别生成 / 只圈不改 / 不要应用」时把对应开关设 false。不要用于 Look/Comfy/白模/画板。prompt 可补用户具体改法，会拼到默认「图1」句与 note 后面。出图 size 用 1024*1024 这种星号，1024x1024 会收成星号。",
+      "permission": "action",
+      "action": "canvas_annotate_redraw",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "annotateDsl",
+        "annotate_dsl",
+        "prompt",
+        "apply",
+        "redraw",
+        "run"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_run_generate",
+      "description": "人类已明确要求生成后，对单个生成节点提交 Job：aiGenerate / aiVideoGenerate / aiTts / runninghub / comfyui。也可对 Look 节点调用（等价 canvas_look_run）。未授权不要调用。Comfy / RH 须 patch 已有 marketAppId。不要点页面生成按钮。提交后 query_tasks 等到终态。",
+      "permission": "action",
+      "action": "canvas_run_generate",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "prompt",
+        "ensure_upstream"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_cancel",
+      "description": "人类已明确要求取消后，停止节点或 Look 上仍在跑的生成。本地 Job + 尽力通知远端。不要点 fs-gen-stop。",
+      "permission": "action",
+      "action": "canvas_cancel",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_recall",
+      "description": "人类已明确要求召回后，按节点或历史行补下载。已有文件则立刻返回 already_present。不要点历史页召回按钮。",
+      "permission": "action",
+      "action": "canvas_recall",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "task_id",
+        "job_id",
+        "local_job_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_current",
+      "description": "返回打开中（编辑器已挂载）的画布。多张时取最近心跳。无挂载则 none_mounted。落到画布时先调这个，有则视为已确认。",
+      "permission": "action",
+      "action": "canvas_current",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_focus",
+      "description": "让打开中的编辑器视口对准指定节点（nonce latch，不会每次轮询都拉镜头）。落地或出图后可调。",
+      "permission": "action",
+      "action": "canvas_focus",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "node_ids"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_apply_recipe",
+      "description": "把命名配方编译成 apply_plan 落到画布：qwen_still / ref_swap / look_batch。不自动生成。recipe_id=list 只列目录。仍须确认后授权才开火。",
+      "permission": "action",
+      "action": "canvas_apply_recipe",
+      "params": [
+        "canvas_id",
+        "id",
+        "recipe_id",
+        "recipe",
+        "prompt",
+        "asset_ids",
+        "asset_id",
+        "looks",
+        "engine",
+        "dry_run",
+        "follow"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_result",
+      "description": "看节点终态与产物：preview_url / file_path / heal_hints。生成等到终态后调用；失败按 hints 修一次再问人。",
+      "permission": "action",
+      "action": "canvas_result",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_run_node",
+      "description": "人类已明确要求运行/导出后：跑工具节点、画板栅格、白模录制闩锁。生成类转调 canvas_run_generate。默认先跑空的本地上游（缩放/拼接/画板/白模）。空的 RH/Comfy 不自动提交。白模须画布已打开。不要点页面按钮。",
+      "permission": "action",
+      "action": "canvas_run_node",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "ensure_upstream",
+        "spawn_output",
+        "spawn"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_presence",
+      "description": "画布编辑器心跳（已挂载）。Agent 不要调用。",
+      "permission": "action",
+      "action": "canvas_presence",
+      "agent_visible": false,
+      "params": [
+        "canvas_id",
+        "id",
+        "mounted",
+        "consumed_nonce"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_look_prepare",
+      "description": "Look 只连一台生成引擎（图像/视频/音频/RunningHub/Comfy/自定义 generate）。按节点勾选准备子节点（写入该行 prompt 与共用约束，不提交）。点名 look1 传 looks=1，会写成勾选；省略则按节点上的勾选（空选=全部）。模板上不要写 prompt/参考。每 Look 多余引擎会拒绝。",
+      "permission": "action",
+      "action": "canvas_look_prepare",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "looks"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_look_run",
+      "description": "人类已明确要求生成后：按 Look 上的勾选和 runLimit 准备并提交，和底部「生成」同一套选择。点名第几条必须传 looks（1 起算，会写成勾选和 runLimit=指定）；人要全部传 looks=all。不传则用节点当前选择，新建 Look 默认是全部。已在跑或已成功的 look 不重复提交。只要重抽已成功的某一条时传 force=1，并且 looks 只写那一条；正在跑的不会因 force 再交一次。Comfy 按 look 顺序入队。",
+      "permission": "action",
+      "action": "canvas_look_run",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "looks",
+        "force"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_import_rh_api",
+      "description": "仅当用户消息带【RH API对接】、接口地址和接口文档时：把文档参数写入 RunningHub 超市并绑定当前 runninghub 节点。AI 应用地址用 nodeId+fieldName；标准模型 openapi/v2 路径（如 rhart-video/...）用 fieldName，nodeId 可省略。不要编参数，不要改成自定义 HTTP 节点，不要提交生成。",
+      "permission": "action",
+      "action": "canvas_import_rh_api",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "endpoint_url",
+        "endpointUrl",
+        "title",
+        "description",
+        "node_info_list",
+        "nodeInfoList"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_list_workflows",
+      "description": "列出已保存的 RunningHub / Comfy 超市行（选用已有行）。kind=runninghub|comfyui|all。不是代导入 JSON。",
+      "permission": "action",
+      "action": "canvas_list_workflows",
+      "params": [
+        "kind",
+        "source",
+        "keyword",
+        "q"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_save_flow",
+      "description": "编辑器自动保存（version CAS）。Agent 禁止整表重写，改节点用 canvas_patch_node。",
+      "permission": "action",
+      "action": "canvas_save_flow",
+      "agent_visible": false,
+      "params": [
+        "canvas_id",
+        "id",
+        "flow_json",
+        "flow",
+        "expected_version"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_delete_node",
+      "description": "删除画布节点及其连线。",
+      "permission": "action",
+      "action": "canvas_delete_node",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_connect",
+      "description": "连接两个节点。kind=media|prompt。不要把 mediaInput 连到 batchLook / batchMultiLook（应 patch 节点内素材栏）。Look 只连一台已确认的生成节点；素材/提示词写在 Look 上。",
+      "permission": "action",
+      "action": "canvas_connect",
+      "params": [
+        "canvas_id",
+        "id",
+        "source",
+        "target",
+        "from_node",
+        "to_node",
+        "kind"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_disconnect",
+      "description": "删除连线（edge_id 或 source+target）。",
+      "permission": "action",
+      "action": "canvas_disconnect",
+      "params": [
+        "canvas_id",
+        "id",
+        "edge_id",
+        "source",
+        "target"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_validate",
+      "description": "只读检查画布：未知类型、悬空/非法连线、batch 外挂 mediaInput、looks 与参考栏不对齐、生成节点空提示词。返回 issues + error_count / warning_count。",
+      "permission": "action",
+      "action": "canvas_validate",
+      "params": [
+        "canvas_id",
+        "id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_snapshot",
+      "description": "保存当前画布 flow 快照（每画布最多保留 20）。apply_plan 失败会自动还原到这次之前的快照。",
+      "permission": "action",
+      "action": "canvas_snapshot",
+      "params": [
+        "canvas_id",
+        "id",
+        "note"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_list_snapshots",
+      "description": "列出画布快照（changelog：id / note / version / created_at），不含 flow 正文。",
+      "permission": "action",
+      "action": "canvas_list_snapshots",
+      "params": [
+        "canvas_id",
+        "id",
+        "limit"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_restore",
+      "description": "用 snapshot_id 还原画布。会提升 version。先 list_snapshots 再 restore。传 expected_version 则 CAS，冲突不覆盖。",
+      "permission": "action",
+      "action": "canvas_restore",
+      "params": [
+        "snapshot_id",
+        "canvas_id",
+        "id",
+        "expected_version"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__canvas_apply_plan",
+      "description": "同一画布原子编排：add / patch / connect / delete 合计最多 20。先 dry_run=true 预检 connect/delete 与同单 add 的 node_id；正式写入前自动 snapshot，任一步失败整单回滚。不要用它代点生成，也不要用它在 Look 下擅自铺生图/生视频/RH/Comfy。",
+      "permission": "action",
+      "action": "canvas_apply_plan",
+      "params": [
+        "canvas_id",
+        "id",
+        "dry_run",
+        "note",
+        "add",
+        "adds",
+        "nodes",
+        "nodes_json",
+        "patch",
+        "patches",
+        "patches_json",
+        "connect",
+        "connects",
+        "connects_json",
+        "delete",
+        "deletes",
+        "deletes_json"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__custom_node_schema",
+      "description": "自定义节点 JSON 约定。定义写在 data/extensions/fashion_studio/custom_node，升级不覆盖。",
+      "permission": "action",
+      "action": "custom_node_schema",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__custom_node_list",
+      "description": "列出用户自定义画布节点类型。",
+      "permission": "action",
+      "action": "custom_node_list",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__custom_node_get",
+      "description": "读取一个自定义节点定义。",
+      "permission": "action",
+      "action": "custom_node_get",
+      "params": [
+        "type",
+        "node_type"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__custom_node_validate",
+      "description": "校验自定义节点 spec（不落盘）。参数与 upsert 相同；先 validate 再 upsert。",
+      "permission": "action",
+      "action": "custom_node_validate",
+      "params": [
+        "spec_json",
+        "spec",
+        "type",
+        "label",
+        "description",
+        "kind",
+        "media_in",
+        "media_out",
+        "prompt_in",
+        "prompt_out",
+        "fields",
+        "fields_json",
+        "generate"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__custom_node_upsert",
+      "description": "创建或更新自定义节点。优先传 spec_json。type 不可与内置节点重名。",
+      "permission": "action",
+      "action": "custom_node_upsert",
+      "params": [
+        "spec_json",
+        "spec",
+        "type",
+        "label",
+        "description",
+        "kind",
+        "media_in",
+        "media_out",
+        "prompt_in",
+        "prompt_out",
+        "width",
+        "height",
+        "fields",
+        "fields_json",
+        "prompt_template"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__custom_node_delete",
+      "description": "删除自定义节点定义（不删画布上已有实例）。",
+      "permission": "action",
+      "action": "custom_node_delete",
+      "params": [
+        "type",
+        "node_type"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__table_import",
+      "description": "用 xlsx 整表替换 dataTable（会覆盖已有行）。继续编辑不要用本工具，改用 table_insert_rows / table_set_cells。第一行是列名；按列名对齐类型。",
+      "permission": "action",
+      "action": "table_import",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "file_path",
+        "path"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__table_export",
+      "description": "把 dataTable 导出为 xlsx。不传 file_path 则写到插件 files/table-{canvas}-{node}.xlsx。",
+      "permission": "action",
+      "action": "table_export",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "file_path",
+        "path"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__table_get",
+      "description": "读取分镜表。单元格按列名返回。offset/limit 切片。不要把结果整表写回。继续编辑：改格 table_set_cells，加行 table_insert_rows。",
+      "permission": "action",
+      "action": "table_get",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "offset",
+        "limit",
+        "columns",
+        "columns_json"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__table_set_cells",
+      "description": "批量改分镜表单元格，只改列出的格子，其它原样保留。cells=[{row,col,value,mode}]；row=下标或行id；col=列名或id（提示词/参考素材/镜号/时长秒/机位）；mode=set|append|remove|clear。素材列写资产id（数组或逗号分隔）；append 追加不覆盖；remove 只删列出的id。禁止传整表 rows。",
+      "permission": "action",
+      "action": "table_set_cells",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "cells",
+        "cells_json"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__table_insert_rows",
+      "description": "向分镜表追加或插入行，不改已有行。at=append（默认，先填表尾空行）或插入下标。rows=[{列名:值}]，可只写部分列。22镜应 insert 一批，不要 canvas_patch_node 重写 rows。",
+      "permission": "action",
+      "action": "table_insert_rows",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "rows",
+        "rows_json",
+        "at"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__table_delete_rows",
+      "description": "按行下标或行id删除分镜表行。未点名的行全部保留。",
+      "permission": "action",
+      "action": "table_delete_rows",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "rows",
+        "rows_json",
+        "row"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__table_edit_columns",
+      "description": "改分镜表列。op=add|remove|update。add 要 name 与 type=text|number|asset[]；remove/update 用 col=列名或id。不改未点名的列和单元格。",
+      "permission": "action",
+      "action": "table_edit_columns",
+      "params": [
+        "canvas_id",
+        "id",
+        "node_id",
+        "op",
+        "name",
+        "type",
+        "col",
+        "column",
+        "at"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__wm_scene_list",
+      "description": "列出白模场景存档（自定义场景库）。kind 可选 custom|figure|builtin。",
+      "permission": "action",
+      "action": "wm_scene_list",
+      "params": [
+        "kind",
+        "limit"
+      ],
+      "max_rows": 500
+    },
+    {
+      "name": "fashion_studio__wm_scene_get",
+      "description": "读取一个白模场景存档的完整 WmScene（含图元与分组）。",
+      "permission": "action",
+      "action": "wm_scene_get",
+      "params": [
+        "id",
+        "scene_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__wm_scene_save",
+      "description": "保存白模场景到自定义场景库；传 id 则覆盖该存档。scene 为完整 WmScene 对象。",
+      "permission": "action",
+      "action": "wm_scene_save",
+      "params": [
+        "name",
+        "scene",
+        "kind",
+        "note",
+        "id",
+        "scene_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__wm_scene_delete",
+      "description": "删除一个白模场景存档。",
+      "permission": "action",
+      "action": "wm_scene_delete",
+      "params": [
+        "id",
+        "scene_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__list_models",
+      "description": "列出印象画布模型（生图/生视频/TTS/ASR，预置∪用户）。返回 id/media/adapter/runtime/key_configured/key_hint，不含明文 Key。",
+      "permission": "action",
+      "action": "list_models",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__get_model_schema",
+      "description": "模型配置 schema：有哪些 adapter、必填字段、示例。配模型前先读。",
+      "permission": "action",
+      "action": "get_model_schema",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__upsert_model",
+      "description": "新增或更新一条画布模型。优先 spec_json。不写 API Key（Key 用 set_model_secret）。",
+      "permission": "action",
+      "action": "upsert_model",
+      "params": [
+        "spec_json",
+        "spec",
+        "row",
+        "id",
+        "model_id",
+        "media",
+        "adapter",
+        "model",
+        "endpoint",
+        "enabled",
+        "secret_slot",
+        "extras",
+        "extras_json"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__remove_model",
+      "description": "删除用户新增的画布模型。不能删预置行。",
+      "permission": "action",
+      "action": "remove_model",
+      "params": [
+        "id",
+        "model_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__set_default_model",
+      "description": "设置默认模型。media=image|video|tts|asr，id 必须是 runtime=bound 的已有行。",
+      "permission": "action",
+      "action": "set_default_model",
+      "params": [
+        "media",
+        "id",
+        "model_id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "fashion_studio__set_model_secret",
+      "description": "写入或清除插件 API Key。secret_slot 如 dashscope / runninghub。用户须在本轮提供明文；回显只有 hint。空 value 为清除。",
+      "permission": "action",
+      "action": "set_model_secret",
+      "params": [
+        "secret_slot",
+        "key",
+        "value"
+      ],
+      "max_rows": 1
+    }
+  ],
+  "image_provider": {
+    "default": "bailian_qwen_image_3_pro",
+    "providers": {
+      "bailian_qwen_image_3_pro": {
+        "enabled": true,
+        "adapter": "http_json",
+        "secret_slot": "dashscope",
+        "api_key_env": "DASHSCOPE_API_KEY",
+        "model": "qwen-image-3.0-pro",
+        "endpoint": "{{inference_base}}/services/aigc/multimodal-generation/generation",
+        "extras": {
+          "display_name": "千问图像 3.0 Pro",
+          "allowed_hosts": [
+            "dashscope.aliyuncs.com",
+            "aliyuncs.com",
+            "maas.aliyuncs.com"
+          ],
+          "auth": {
+            "type": "bearer"
+          },
+          "inputs": {
+            "image": {
+              "type": "image_url[]",
+              "max": 3
+            }
+          },
+          "request": {
+            "method": "POST",
+            "body_template": {
+              "model": "{{model}}",
+              "input": {
+                "messages": [
+                  {
+                    "role": "user",
+                    "content": [
+                      {
+                        "image": "{{image_url}}",
+                        "_repeat": "image_urls",
+                        "_each": true,
+                        "_max": 3
+                      },
+                      {
+                        "text": "{{prompt}}"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "parameters": {
+                "size": "{{size}}",
+                "negative_prompt": "{{negative_prompt}}",
+                "seed": "{{seed}}",
+                "prompt_extend": true,
+                "watermark": false
+              }
+            }
+          },
+          "response": {
+            "kind": "url",
+            "json_path": "output.choices.0.message.content.0.image"
+          },
+          "ui_fields": [
+            {
+              "id": "size",
+              "label": "尺寸",
+              "type": "text"
+            },
+            {
+              "id": "negative_prompt",
+              "label": "反向提示词",
+              "type": "text"
+            },
+            {
+              "id": "seed",
+              "label": "种子",
+              "type": "number"
+            },
+            {
+              "id": "prompt_extend",
+              "label": "提示词扩展",
+              "type": "boolean"
+            },
+            {
+              "id": "watermark",
+              "label": "水印",
+              "type": "boolean"
+            }
+          ]
+        }
+      },
+      "runninghub": {
+        "enabled": true,
+        "api_key_env": "RUNNINGHUB_API_KEY",
+        "model": "ai-app"
+      }
+    }
+  },
+  "video_provider": {
+    "default": "bailian_wan3_video",
+    "providers": {
+      "bailian_wan3_video": {
+        "enabled": true,
+        "adapter": "http_json",
+        "secret_slot": "dashscope",
+        "api_key_env": "DASHSCOPE_API_KEY",
+        "model": "wan3.0-video",
+        "workspace_id": "",
+        "endpoint": "https://{{workspace_id}}.{{region}}.maas.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+        "upload_policy_url": "https://dashscope.aliyuncs.com/api/v1/uploads",
+        "poll_interval_sec": 15,
+        "poll_timeout_sec": 1200,
+        "extras": {
+          "display_name": "万相 3.0 视频",
+          "timeout_sec": 1200,
+          "allowed_hosts": [
+            "maas.aliyuncs.com",
+            "aliyuncs.com",
+            "dashscope.aliyuncs.com"
+          ],
+          "auth": {
+            "type": "bearer"
+          },
+          "upload": {
+            "mode": "dashscope_oss",
+            "policy_url": "{{dashscope_base}}/uploads"
+          },
+          "request": {
+            "method": "POST",
+            "headers": {
+              "X-DashScope-Async": "enable"
+            },
+            "body_template": {
+              "model": "{{model}}",
+              "input": {
+                "prompt": "{{prompt}}",
+                "media": [
+                  {
+                    "type": "{{type}}",
+                    "url": "{{url}}",
+                    "_repeat": "media_items",
+                    "_each": true,
+                    "_max": 10
+                  }
+                ]
+              },
+              "parameters": {
+                "resolution": "720P",
+                "ratio": "adaptive",
+                "duration": 5,
+                "audio": true,
+                "watermark": false
+              }
+            }
+          },
+          "task": {
+            "async": true,
+            "create": {
+              "task_id_path": "output.task_id"
+            },
+            "query": {
+              "method": "GET",
+              "url": "https://{{workspace_id}}.{{region}}.maas.aliyuncs.com/api/v1/tasks/{{task_id}}",
+              "status_path": "output.task_status",
+              "output_url_path": "output.video_url",
+              "interval_sec": 15,
+              "statuses": {
+                "success": "SUCCEEDED",
+                "failed": [
+                  "FAILED",
+                  "CANCELED",
+                  "CANCELLED",
+                  "UNKNOWN"
+                ]
+              }
+            }
+          },
+          "ui_fields": [
+            {
+              "id": "resolution",
+              "label": "分辨率",
+              "type": "text"
+            },
+            {
+              "id": "ratio",
+              "label": "比例",
+              "type": "text"
+            },
+            {
+              "id": "duration",
+              "label": "时长",
+              "type": "number"
+            },
+            {
+              "id": "audio",
+              "label": "音频",
+              "type": "boolean"
+            },
+            {
+              "id": "watermark",
+              "label": "水印",
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "tts_provider": {
+    "default": "qwen_audio_tts_plus",
+    "providers": {
+      "qwen_audio_tts_plus": {
+        "enabled": true,
+        "adapter": "http_json",
+        "model": "qwen-audio-3.1-tts-flash",
+        "secret_slot": "dashscope",
+        "endpoint": "{{inference_base}}/services/audio/tts/SpeechSynthesizer",
+        "extras": {
+          "display_name": "千问音频 3.1 TTS Flash",
+          "allowed_hosts": [
+            "dashscope.aliyuncs.com",
+            "aliyuncs.com",
+            "maas.aliyuncs.com"
+          ],
+          "auth": {
+            "type": "bearer"
+          },
+          "request": {
+            "method": "POST",
+            "body_template": {
+              "model": "{{model}}",
+              "input": {
+                "text": "{{prompt}}",
+                "voice": "{{voice}}",
+                "format": "mp3"
+              }
+            }
+          },
+          "response": {
+            "kind": "url",
+            "json_path": "output.audio.url"
+          },
+          "ui_fields": [
+            {
+              "id": "voice",
+              "label": "音色",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  "asr_provider": {
+    "default": "paraformer_realtime_v2",
+    "providers": {
+      "paraformer_realtime_v2": {
+        "enabled": true,
+        "adapter": "dashscope_asr",
+        "model": "qwen-audio-3.1-asr-flash-streaming",
+        "secret_slot": "dashscope"
+      }
+    }
+  },
+  "extras": {
+    "app_kind": "fashion_studio",
+    "mcp_tool_aliases": [
+      "insert_asset",
+      "asset_crop",
+      "update_asset",
+      "delete_asset",
+      "restore_asset",
+      "purge_asset",
+      "purge_trash_assets",
+      "insert_task",
+      "query_assets",
+      "query_trash_assets",
+      "get_asset",
+      "list_asset_tags",
+      "query_tasks",
+      "clear_generation_tasks",
+      "list_groups",
+      "create_group",
+      "list_templates",
+      "canvas_create",
+      "canvas_rename",
+      "canvas_delete",
+      "canvas_get_graph",
+      "canvas_add_node",
+      "canvas_add_nodes",
+      "canvas_update_node",
+      "canvas_get_node",
+      "canvas_get_nodes",
+      "canvas_patch_node",
+      "canvas_patch_nodes",
+      "canvas_apply_annotate",
+      "canvas_annotate_redraw",
+      "canvas_run_generate",
+      "canvas_run_node",
+      "canvas_presence",
+      "canvas_look_prepare",
+      "canvas_look_run",
+      "canvas_import_rh_api",
+      "canvas_list_workflows",
+      "canvas_save_flow",
+      "canvas_delete_node",
+      "canvas_connect",
+      "canvas_disconnect",
+      "canvas_validate",
+      "canvas_snapshot",
+      "canvas_list_snapshots",
+      "canvas_restore",
+      "canvas_apply_plan",
+      "canvas_focus",
+      "canvas_apply_recipe",
+      "canvas_result",
+      "custom_node_schema",
+      "custom_node_list",
+      "custom_node_get",
+      "custom_node_validate",
+      "custom_node_upsert",
+      "custom_node_delete",
+      "table_import",
+      "table_export",
+      "table_get",
+      "table_set_cells",
+      "table_insert_rows",
+      "table_delete_rows",
+      "table_edit_columns",
+      "wm_scene_list",
+      "wm_scene_get",
+      "wm_scene_save",
+      "wm_scene_delete",
+      "list_models",
+      "get_model_schema",
+      "upsert_model",
+      "remove_model",
+      "set_default_model",
+      "set_model_secret"
+    ],
+    "job_op_wall_timeout_sec": {
+      "comfy_generate": 86400,
+      "custom_generate": 2430,
+      "rh_generate": 3600
+    },
+    "job_op_single_flight_fields": {
+      "edit": [
+        "canvas_id",
+        "canvas_node_id"
+      ],
+      "video_generate": [
+        "canvas_id",
+        "canvas_node_id"
+      ],
+      "tts_generate": [
+        "canvas_id",
+        "canvas_node_id"
+      ],
+      "comfy_generate": [
+        "canvas_id",
+        "canvas_node_id"
+      ],
+      "custom_generate": [
+        "canvas_id",
+        "canvas_node_id"
+      ],
+      "rh_generate": [
+        "canvas_id",
+        "canvas_node_id"
+      ]
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "type": "brand_look",
+  "label": "品牌调性",
+  "description": "可选说明",
+  "kind": "toolbox",
+  "_notes_kind": "toolbox | note | media | generate。generate.backend=comfyui|model_bus|http_json；media=image|video|tts。http_json/model_bus 外观对齐预置生图/生视频/TTS，不要用 Comfy 导入壳。comfyui 仍须非空 workflow 与 mappings[].path={nodeId}.inputs.{key}",
+  "run_authority": "user_only",
+  "forbidden_actions": [
+    "start_job",
+    "rewrite_flow_json",
+    "media_input_for_ref",
+    "public_comfy_url",
+    "page_assist_click_generate",
+    "market_write"
+  ],
+  "media_in": false,
+  "media_out": false,
+  "prompt_in": false,
+  "prompt_out": true,
+  "width": 300,
+  "height": 340,
+  "fields": [
+    {
+      "id": "mood",
+      "label": "氛围",
+      "type": "text",
+      "placeholder": "例如 cinematic daylight",
+      "options": [],
+      "prompt": true
+    }
+  ],
+  "prompt_template": "{mood}, fashion editorial"
+}

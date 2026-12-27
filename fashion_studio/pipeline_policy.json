@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "profiles": {
+    "dock": {
+      "runnable": [
+        "resize",
+        "combine",
+        "gridCrop",
+        "framePair",
+        "sketchBoard",
+        "aiGenerate",
+        "aiVideoGenerate",
+        "aiTts"
+      ],
+      "passthrough": [
+        "sceneBrief",
+        "batchLook",
+        "batchMultiLook",
+        "mediaOutput",
+        "imageOutput",
+        "imageCompare",
+        "imageEdit",
+        "cinematic",
+        "videoMotion",
+        "multiAngleVisual",
+        "portraitMaster",
+        "poseMaster",
+        "textJoin",
+        "textNote"
+      ],
+      "latch": [],
+      "manual": [
+        "runninghub",
+        "comfyui",
+        "gridEditor",
+        "videoEdit",
+        "whiteModelMotion"
+      ]
+    },
+    "mcp": {
+      "runnable": [
+        "resize",
+        "combine",
+        "gridCrop",
+        "framePair",
+        "sketchBoard"
+      ],
+      "passthrough": [
+        "sceneBrief",
+        "batchLook",
+        "batchMultiLook",
+        "mediaOutput",
+        "imageOutput",
+        "imageCompare",
+        "imageEdit",
+        "cinematic",
+        "videoMotion",
+        "multiAngleVisual",
+        "portraitMaster",
+        "poseMaster",
+        "textJoin",
+        "textNote"
+      ],
+      "latch": ["whiteModelMotion"],
+      "manual": [
+        "runninghub",
+        "comfyui",
+        "gridEditor",
+        "videoEdit",
+        "aiGenerate",
+        "aiVideoGenerate",
+        "aiTts"
+      ]
+    }
+  }
+}
