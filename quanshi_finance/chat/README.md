@@ -1,9 +1,14 @@
 # Chat instruction index · quanshi_finance / 采购闭环
 
 - Workspace: `D:\DesktopAgent\extensions\user\quanshi_finance`
-- Status: done（P1 完成：T004 注册/前端骨架，T005 补齐三页函数 + 文档 + 10 条用例全过）
-- Current focus: P1 已验收（节点 ①买牛 PO / ②活牛验收 / ③付款 / ④送宰 / 驾驶舱）；下一步 P2（加工费结算 / 入库 / 库存）
-- Mode next: plan（P2）
+- Status: implementing（T006 write · P2：首页重做 + 管线 + 自动串联 + 应付期初）
+- Current focus: P2 —— 老板视角首页（结论条/4卡/7节点管线）、数据自动串联、供应商应付期初可维护
+- Mode next: write → 验收 review
+
+## P2 文档
+- chat/02-prd-p2-cockpit.md（需求全文：A 首页 / B 管线 / C 自动串联 / D 期初 / E 验收 / F 返回结构）
+- chat/03-todo-p2.md（勾选清单）
+- chat/turns/T006-write.md（本轮索引包）
 
 ## Documents
 

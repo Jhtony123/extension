@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import random
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 # code, name, region, seats, open_date, status, manager, rent, labor, other_fixed,
 # area_m2, address, decoration, deposit, tables, sort
@@ -170,7 +170,8 @@ def seed_supply(conn: sqlite3.Connection, days: int = 75, start: date | None = N
     cur = conn.cursor()
     for t in ("ext_qsfin_stores", "ext_qsfin_sc_purchases", "ext_qsfin_sc_cut_output", "ext_qsfin_transfer",
               "ext_qsfin_deliveries", "ext_qsfin_store_daily", "ext_qsfin_store_params",
-              "ext_qsfin_po", "ext_qsfin_po_receive", "ext_qsfin_slaughter_order", "ext_qsfin_payment"):
+              "ext_qsfin_po", "ext_qsfin_po_receive", "ext_qsfin_slaughter_order", "ext_qsfin_payment",
+              "ext_qsfin_payable_opening"):
         try:
             cur.execute(f"DELETE FROM {t}")
         except sqlite3.OperationalError:
@@ -268,7 +269,8 @@ def seed_supply(conn: sqlite3.Connection, days: int = 75, start: date | None = N
                     n_deliv += 1
 
     proc = seed_procurement(conn)
-    return {"stores": len(STORES), "batches": n_batch, "deliveries": n_deliv, "store_daily": n_daily, "cows": total_cows, **proc}
+    n_open = seed_payable_opening(conn)
+    return {"stores": len(STORES), "batches": n_batch, "deliveries": n_deliv, "store_daily": n_daily, "cows": total_cows, "openings": n_open, **proc}
 
 
 def seed_procurement(conn: sqlite3.Connection) -> dict:
@@ -415,4 +417,28 @@ def seed_procurement(conn: sqlite3.Connection) -> dict:
                 (po[0], sl_no, live_each or round(float(b["carcass_kg"] or 0) / 0.64, 1), b["batch_no"]),
             )
 
+    seed_payable_opening(conn)
     return {"pos": n_po, "receives": n_recv, "slaughters": n_sl, "payments": n_pay}
+
+
+def seed_payable_opening(conn: sqlite3.Connection) -> int:
+    """演示应付期初：活牛供应商 + 屠宰场加工费期初。INSERT OR IGNORE，可重复执行。"""
+    try:
+        conn.execute("SELECT 1 FROM ext_qsfin_payable_opening LIMIT 1")
+    except sqlite3.OperationalError:
+        return 0
+    rows = [
+        ("S015", "临安牧歌生态养牛场", 8000.0, "2026-11-30", "演示期初应付"),
+        ("S016", "杭州牛源活牛批发行", 5000.0, "2026-11-30", "演示期初应付"),
+        ("S001", "临安屠宰场", 1200.0, "2026-11-30", "加工费期初"),
+    ]
+    n = 0
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for code, name, amt, od, note in rows:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO ext_qsfin_payable_opening(supplier_code,supplier_name,opening_amount,opening_date,note,updated_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (code, name, amt, od, note, now),
+        )
+        n += cur.rowcount or 0
+    return n

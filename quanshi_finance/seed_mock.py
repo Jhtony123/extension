@@ -272,6 +272,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     except Exception:
         pass
     try:
+        import supply_seed  # noqa: E402
+        supply_seed.seed_payable_opening(conn)
+    except Exception:
+        pass
+    try:
         nsp = conn.execute("SELECT COUNT(*) FROM ext_qsfin_store_params").fetchone()[0]
         nst = conn.execute("SELECT COUNT(*) FROM ext_qsfin_stores").fetchone()[0]
         nkeys = conn.execute("SELECT COUNT(*) FROM ext_qsfin_params WHERE group_name IN ('base','fixed','variable','cashflow')").fetchone()[0]
@@ -293,7 +298,8 @@ def seed_all(conn: sqlite3.Connection, reset: bool = False, days: int = 75, star
                   "ext_qsfin_sc_cut_output", "ext_qsfin_transfer", "ext_qsfin_deliveries", "ext_qsfin_store_daily",
                   "ext_qsfin_store_params", "ext_qsfin_suppliers",
                   "ext_qsfin_po", "ext_qsfin_po_receive", "ext_qsfin_slaughter_order", "ext_qsfin_payment",
-                  "ext_qsfin_proc_fee", "ext_qsfin_inventory_move", "ext_qsfin_inventory_count", "ext_qsfin_recon"):
+                  "ext_qsfin_proc_fee", "ext_qsfin_inventory_move", "ext_qsfin_inventory_count", "ext_qsfin_recon",
+                  "ext_qsfin_payable_opening"):
             cur.execute(f"DELETE FROM {t}")
 
     existing = cur.execute("SELECT COUNT(*) FROM ext_qsfin_params").fetchone()[0]

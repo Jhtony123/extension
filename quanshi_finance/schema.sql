@@ -423,3 +423,13 @@ CREATE TABLE IF NOT EXISTS ext_qsfin_recon (
   diff_reason TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT '待核'
 );
+
+-- P2 供应商应付期初（可维护）
+CREATE TABLE IF NOT EXISTS ext_qsfin_payable_opening (
+  supplier_code TEXT PRIMARY KEY,
+  supplier_name TEXT NOT NULL DEFAULT '',
+  opening_amount REAL NOT NULL DEFAULT 0,
+  opening_date TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+);

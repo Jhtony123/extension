@@ -1352,9 +1352,67 @@ def upsert_store_daily(store_code: str = "", date: str = "", revenue: Any = None
     return _ok(f"已保存 {date} {store_code} 门店日报：营业额 ¥{rev:,.0f} / 客流 {gs} 人次")
 
 
+def _link_purchase_docs(conn: sqlite3.Connection, batch_no: str, date: str, scode: str,
+                       po_no: str = "", slaughter_no: str = "") -> dict | None:
+    """把屠宰批次挂到 PO / 送宰单。未传时自动匹配尚未分割完的送宰单。"""
+    po_no = (po_no or "").strip()
+    slaughter_no = (slaughter_no or "").strip()
+    auto = False
+    if slaughter_no and not po_no:
+        sl = conn.execute(
+            "SELECT po_no FROM ext_qsfin_slaughter_order WHERE slaughter_no=?", (slaughter_no,)
+        ).fetchone()
+        if sl:
+            po_no = sl["po_no"] or ""
+    elif po_no and not slaughter_no:
+        sl = conn.execute(
+            "SELECT slaughter_no FROM ext_qsfin_slaughter_order WHERE po_no=? ORDER BY date, slaughter_no LIMIT 1",
+            (po_no,),
+        ).fetchone()
+        if sl:
+            slaughter_no = sl["slaughter_no"] or ""
+    elif not po_no and not slaughter_no:
+        existing = conn.execute(
+            "SELECT po_no, slaughter_no FROM ext_qsfin_sc_purchases WHERE batch_no=?", (batch_no,)
+        ).fetchone()
+        if existing and ((existing["po_no"] or "") or (existing["slaughter_no"] or "")):
+            po_no = existing["po_no"] or ""
+            slaughter_no = existing["slaughter_no"] or ""
+        else:
+            match_sql = (
+                "SELECT o.slaughter_no, o.po_no, o.slaughter_house_code, o.date, o.head_count "
+                "FROM ext_qsfin_slaughter_order o "
+                "WHERE o.date <= ? "
+                "AND (o.slaughter_house_code = ? OR ? = '') "
+                "AND (o.head_count > (SELECT COUNT(*) FROM ext_qsfin_sc_purchases p WHERE p.slaughter_no = o.slaughter_no)) "
+            )
+            row = conn.execute(
+                match_sql
+                + "AND NOT EXISTS (SELECT 1 FROM ext_qsfin_sc_purchases p2 WHERE p2.po_no = o.po_no) "
+                "ORDER BY o.date ASC, o.slaughter_no ASC LIMIT 1",
+                (date, scode, scode),
+            ).fetchone()
+            if not row:
+                row = conn.execute(
+                    match_sql + "ORDER BY o.date ASC, o.slaughter_no ASC LIMIT 1",
+                    (date, scode, scode),
+                ).fetchone()
+            if row:
+                po_no = row["po_no"] or ""
+                slaughter_no = row["slaughter_no"] or ""
+                auto = True
+    if po_no or slaughter_no:
+        conn.execute(
+            "UPDATE ext_qsfin_sc_purchases SET po_no=?, slaughter_no=? WHERE batch_no=?",
+            (po_no, slaughter_no, batch_no),
+        )
+        return {"po_no": po_no, "slaughter_no": slaughter_no, "auto": auto}
+    return None
+
+
 def upsert_purchase(batch_no: str = "", date: str = "", supplier: str = "", carcass_kg: Any = None,
                     unit_price: Any = None, outputs: Any = None, note: str = "", supplier_code: str = "",
-                    processing_rate: Any = None) -> dict:
+                    processing_rate: Any = None, po_no: str = "", slaughter_no: str = "") -> dict:
     """采购日录入：整牛采购批次 + 分割出成（outputs 为 [{cut, kg}] 或 {'吊龙': 5.5, ...}）。
     processing_rate = 屠宰分割加工费（元/kg 胴体），留空取集团参数 sc_processing_rate；加工费另计为批次附加成本（total_cost 仍为胴体采购价）。"""
     date = (date or "").strip()
@@ -1423,10 +1481,18 @@ def upsert_purchase(batch_no: str = "", date: str = "", supplier: str = "", carc
             if kg > 0:
                 conn.execute("INSERT INTO ext_qsfin_sc_cut_output(batch_no,cut,kg) VALUES(?,?,?)", (batch_no, cut_name, round(kg, 2)))
         parts = sum(v for v in out_map.values() if v > 0)
+        linked = _link_purchase_docs(conn, batch_no, date, scode, po_no, slaughter_no)
+        if linked and linked.get("po_no"):
+            po_row = conn.execute("SELECT * FROM ext_qsfin_po WHERE po_no=?", (linked["po_no"],)).fetchone()
+            if po_row:
+                _po_status(conn, po_row)
+    link_txt = ""
+    if linked and linked.get("po_no"):
+        link_txt = f"，关联 {linked['po_no']}" + ("（自动）" if linked.get("auto") else "")
     return _ok(
-        f"已保存采购批次 {batch_no}：胴体 {ck:g}kg × ¥{up:g} = 采购价 {total:,.2f} 元，加工费 ¥{prate:g}/kg（{pfee:,.2f} 元），出肉 {parts:g}kg，边角料 {float(offcut or 0):g}kg",
+        f"已保存采购批次 {batch_no}：胴体 {ck:g}kg × ¥{up:g} = 采购价 {total:,.2f} 元，加工费 ¥{prate:g}/kg（{pfee:,.2f} 元），出肉 {parts:g}kg，边角料 {float(offcut or 0):g}kg{link_txt}",
         {"batch_no": batch_no, "total_cost": total, "processing_rate": prate, "processing_fee": pfee,
-         "batch_total": round(total + pfee, 2)},
+         "batch_total": round(total + pfee, 2), "linked": linked},
     )
 
 
@@ -1826,6 +1892,16 @@ def _po_status(conn: sqlite3.Connection, po: Any) -> str:
         conn,
         "SELECT 1 FROM ext_qsfin_inventory_move WHERE doc_type='IN_CUT' AND batch_no IN "
         "(SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=?)",
+        (no,),
+    ) or _has_row(
+        conn,
+        "SELECT 1 FROM ext_qsfin_sc_cut_output WHERE batch_no IN "
+        "(SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=?)",
+        (no,),
+    )
+    has_fee = has_fee or _has_row(
+        conn,
+        "SELECT 1 FROM ext_qsfin_sc_purchases WHERE po_no=? AND processing_fee>0",
         (no,),
     )
     if has_stock:
@@ -2444,7 +2520,350 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
             "proc": round(mix_proc, 2), "other": round(mix_other, 2),
             "per_head_avg": round(mix_total / mix_heads, 2) if mix_heads else 0,
         }
+        inv = _inventory_balance_data(conn)
+        pipe = _pipeline_data(conn, date_from, date_to)
+        payable = _payable_by_supplier_data(conn, date_to or today.isoformat())
+        heads = sum(int(p["head_count"] or 0) for p in pos)
+        purch_amt = 0.0
+        for raw in pos:
+            rec_h, _, rec_amt = _recv_totals(conn, raw["po_no"])
+            purch_amt += rec_amt if rec_h else float(raw["amount"] or 0)
+        purch_amt = round(purch_amt, 2)
+        per_head = round(purch_amt / heads, 2) if heads else 0.0
+        pt = payable.get("totals") or {}
+        stock_kg = float((inv.get("totals") or {}).get("balance_kg") or 0)
+        stock_amt = float((inv.get("totals") or {}).get("amount") or 0)
+        overdue_amt = float(pt.get("overdue_amount") or 0)
+        overdue_n = int(pt.get("overdue_count") or overdue_n)
+        payable_bal = float(pt.get("balance") or payable_total)
+        period = (date_from or "")[:7] or (date_to or "")[:7] or today.strftime("%Y-%m")
+        hero = {
+            "period": period, "heads": heads, "amount": purch_amt, "per_head": per_head,
+            "payable": round(payable_bal, 2), "opening": float(pt.get("opening") or 0),
+            "current_due": float(pt.get("current_due") or 0), "current_paid": float(pt.get("current_paid") or 0),
+            "overdue_count": overdue_n, "overdue_amount": round(overdue_amt, 2), "stock_kg": round(stock_kg, 2),
+        }
+        kpis = {
+            "purchase_amount": purch_amt, "heads": heads, "per_head": per_head,
+            "payable_balance": round(payable_bal, 2), "payable_opening": float(pt.get("opening") or 0),
+            "payable_current_due": float(pt.get("current_due") or 0), "payable_paid": float(pt.get("current_paid") or 0),
+            "overdue_count": overdue_n, "overdue_amount": round(overdue_amt, 2),
+            "stock_kg": round(stock_kg, 2), "stock_amount": round(stock_amt, 2),
+            "in_transit_heads": in_transit, "waiting_slaughter_heads": waiting, "at_slaughter_heads": at_sl,
+            "payable_total": round(payable_bal, 2),
+        }
         return _ok(
-            f"采购驾驶舱 · 在途 {in_transit} 头 · 应付 ¥{payable_total:,.0f} · 超期 {overdue_n} 笔",
-            {"kpis": kpis, "alerts": alerts_out, "cost_mix": cost_mix},
+            f"采购驾驶舱 · 本期 {heads} 头 · 应付 ¥{payable_bal:,.0f} · 超期 {overdue_n} 笔",
+            {
+                "hero": hero, "kpis": kpis, "pipeline": pipe, "payable": payable,
+                "alerts": alerts_out, "cost_mix": cost_mix,
+            },
         )
+
+
+OPENING_SUPPLIER_TYPES = {"活牛养殖", "活牛批发", "牛肉批发", "屠宰分割"}
+PIPE_NODES = [
+    ("po", "买牛 PO", "po"),
+    ("receive", "活牛验收", "po"),
+    ("slaughter", "送宰", "po"),
+    ("cut", "屠宰分割", "purchase-entry"),
+    ("fee", "加工费", "purchase-entry"),
+    ("stock", "入库", "supply"),
+    ("settled", "结算", "po"),
+]
+
+
+def _po_node_flags(conn: sqlite3.Connection, po: dict) -> dict:
+    no = po["po_no"]
+    rec_h, rec_kg, rec_amt = _recv_totals(conn, no)
+    has_recv = rec_h > 0
+    has_sl = _has_row(conn, "SELECT 1 FROM ext_qsfin_slaughter_order WHERE po_no=?", (no,))
+    has_cut = _has_row(conn, "SELECT 1 FROM ext_qsfin_sc_purchases WHERE po_no=?", (no,))
+    fee = float(conn.execute(
+        "SELECT COALESCE(SUM(processing_fee),0) FROM ext_qsfin_sc_purchases WHERE po_no=?", (no,)
+    ).fetchone()[0] or 0)
+    has_fee = fee > 0
+    has_stock = _has_row(
+        conn,
+        "SELECT 1 FROM ext_qsfin_sc_cut_output WHERE batch_no IN (SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=?)",
+        (no,),
+    )
+    st = _po_status(conn, po)
+    pay = _payable_of(conn, no)
+    settled = st in ("SETTLED", "CLOSED") or (has_stock and pay["total_balance"] <= 0.004)
+    heads = int(po.get("head_count") or 0)
+    amount = rec_amt if has_recv else float(po.get("amount") or 0)
+    return {
+        "po": True, "receive": has_recv, "slaughter": has_sl, "cut": has_cut,
+        "fee": has_fee, "stock": has_stock, "settled": settled,
+        "heads": heads, "recv_heads": rec_h, "amount": amount, "status": st,
+    }
+
+
+def _pipeline_data(conn: sqlite3.Connection, date_from: str = "", date_to: str = "") -> dict:
+    sql = "SELECT * FROM ext_qsfin_po WHERE 1=1"
+    args: list[Any] = []
+    if date_from:
+        sql += " AND date>=?"
+        args.append(date_from)
+    if date_to:
+        sql += " AND date<=?"
+        args.append(date_to)
+    pos = rows(conn, sql, args)
+    flags = [_po_node_flags(conn, p) for p in pos]
+    keys = [k for k, _, _ in PIPE_NODES]
+    nodes = []
+    hints = {
+        "receive": "已下单未验收",
+        "slaughter": "已验收未送宰",
+        "cut": "已送宰未分割",
+        "fee": "已分割未计加工费",
+        "stock": "已分割未入库",
+        "settled": "已入库未结算",
+    }
+    for i, (key, label, go) in enumerate(PIPE_NODES):
+        done_fs = [f for f in flags if f[key]]
+        if i == 0:
+            stuck_fs = []
+        else:
+            prev = keys[i - 1]
+            stuck_fs = [f for f in flags if f[prev] and not f[key]]
+        heads_done = sum(f["recv_heads"] if key != "po" and f["recv_heads"] else f["heads"] for f in done_fs)
+        heads_stuck = sum(f["heads"] for f in stuck_fs)
+        hint = ""
+        if stuck_fs:
+            hint = f"{heads_stuck} 头{hints.get(key, '卡住')} · {len(stuck_fs)} 批"
+        nodes.append({
+            "key": key, "label": label, "go": go,
+            "done": len(done_fs), "stuck": len(stuck_fs),
+            "heads_done": heads_done, "heads_stuck": heads_stuck,
+            "amount": round(sum(f["amount"] for f in done_fs), 2),
+            "hint": hint,
+        })
+    unlinked = int(conn.execute(
+        "SELECT COUNT(*) FROM ext_qsfin_sc_purchases WHERE po_no='' OR po_no IS NULL"
+    ).fetchone()[0] or 0)
+    return {
+        "nodes": nodes,
+        "summary": {
+            "total_po": len(pos),
+            "total_heads": sum(int(p["head_count"] or 0) for p in pos),
+            "amount": round(sum(float(p["amount"] or 0) for p in pos), 2),
+        },
+        "unlinked_batches": unlinked,
+    }
+
+
+def procurement_pipeline(date_from: str = "", date_to: str = "") -> dict:
+    with write_connection() as conn:
+        _ensure_seed(conn)
+        data = _pipeline_data(conn, date_from, date_to)
+        return _ok(f"采购管线 · {data['summary']['total_po']} 张 PO", data)
+
+
+def _inventory_balance_data(conn: sqlite3.Connection, warehouse: str = "", store_code: str = "", item: str = "") -> dict:
+    in_rows = rows(conn, "SELECT cut item, COALESCE(SUM(kg),0) kg FROM ext_qsfin_sc_cut_output GROUP BY cut")
+    # 边角料制丸即入库「手打牛肉丸」（meatball_kg），三配按此品项出库
+    mb = float(conn.execute("SELECT COALESCE(SUM(meatball_kg),0) FROM ext_qsfin_sc_purchases").fetchone()[0] or 0)
+    in_map = {r["item"]: float(r["kg"] or 0) for r in in_rows}
+    if mb > 0:
+        in_map["手打牛肉丸"] = in_map.get("手打牛肉丸", 0) + mb
+    deliv_sql = "SELECT cut item, COALESCE(SUM(kg),0) kg FROM ext_qsfin_deliveries WHERE 1=1"
+    dargs: list[Any] = []
+    if store_code:
+        deliv_sql += " AND store_code=?"
+        dargs.append(store_code)
+    deliv_sql += " GROUP BY cut"
+    out_map = {r["item"]: float(r["kg"] or 0) for r in rows(conn, deliv_sql, dargs)}
+
+    # 批次单位成本加权
+    batches = rows(conn, "SELECT batch_no, total_cost, processing_fee, offcut_kg FROM ext_qsfin_sc_purchases")
+    cost_num = cost_den = 0.0
+    batch_cost: dict[str, float] = {}
+    for b in batches:
+        outs = rows(conn, "SELECT COALESCE(SUM(kg),0) kg FROM ext_qsfin_sc_cut_output WHERE batch_no=?", (b["batch_no"],))
+        kg = float((outs[0]["kg"] if outs else 0) or 0) + float(b.get("offcut_kg") or 0)
+        total = float(b.get("total_cost") or 0) + float(b.get("processing_fee") or 0)
+        uc = (total / kg) if kg > 0 else 0.0
+        batch_cost[b["batch_no"]] = uc
+        cost_num += total
+        cost_den += kg
+    avg_cost = (cost_num / cost_den) if cost_den else 0.0
+
+    items = sorted(set(in_map) | set(out_map))
+    if item:
+        items = [x for x in items if x == item]
+    out_rows = []
+    tot_kg = tot_amt = 0.0
+    for name in items:
+        inn = round(in_map.get(name, 0.0), 2)
+        outv = round(out_map.get(name, 0.0), 2)
+        bal = round(inn - outv, 2)
+        if abs(bal) < 0.5:  # 演示/四舍五入尾差归零（<0.5kg）
+            bal = 0.0
+        amt = round(bal * avg_cost, 2)
+        out_rows.append({
+            "item": name, "in_kg": inn, "out_kg": outv, "balance_kg": bal,
+            "unit_cost": round(avg_cost, 4), "amount": amt,
+        })
+        tot_kg += bal
+        tot_amt += amt
+    out_rows.sort(key=lambda r: -abs(r["balance_kg"]))
+    latest = conn.execute("SELECT MAX(date) FROM ext_qsfin_sc_purchases").fetchone()[0] or ""
+    return {
+        "rows": out_rows,
+        "by_item": {r["item"]: r for r in out_rows},
+        "totals": {
+            "balance_kg": round(tot_kg, 2), "amount": round(tot_amt, 2),
+            "top": out_rows[:5],
+        },
+        "days": {"in_latest": latest, "note": "结存 = 分割出成 − 三配出库；不写 inventory_move"},
+        "warehouse": warehouse or "总仓",
+    }
+
+
+def inventory_balance(warehouse: str = "", store_code: str = "", item: str = "") -> dict:
+    with write_connection() as conn:
+        _ensure_seed(conn)
+        data = _inventory_balance_data(conn, warehouse, store_code, item)
+        t = data["totals"]
+        return _ok(f"总仓结存 {t['balance_kg']:g} kg · 估值 ¥{t['amount']:,.0f}", data)
+
+
+def opening_list() -> dict:
+    with write_connection() as conn:
+        _ensure_seed(conn)
+        types = tuple(OPENING_SUPPLIER_TYPES)
+        ph = ",".join("?" * len(types))
+        sups = rows(
+            conn,
+            f"SELECT code, name, supplier_type FROM ext_qsfin_suppliers WHERE supplier_type IN ({ph}) ORDER BY supplier_type, code",
+            types,
+        )
+        opens = {r["supplier_code"]: r for r in rows(conn, "SELECT * FROM ext_qsfin_payable_opening")}
+        out = []
+        for s in sups:
+            o = opens.get(s["code"]) or {}
+            out.append({
+                "supplier_code": s["code"], "supplier_name": s["name"], "supplier_type": s["supplier_type"],
+                "opening_amount": float(o.get("opening_amount") or 0),
+                "opening_date": o.get("opening_date") or "",
+                "note": o.get("note") or "",
+                "updated_at": o.get("updated_at") or "",
+            })
+        return _ok(f"{len(out)} 家可维护期初的供应商", {"rows": out})
+
+
+def opening_upsert(supplier_code: str = "", opening_amount: Any = 0, opening_date: str = "", note: str = "") -> dict:
+    supplier_code = (supplier_code or "").strip()
+    if not supplier_code:
+        return _err("请提供 supplier_code")
+    amt = _f(opening_amount, 0)
+    with write_connection() as conn:
+        _ensure_seed(conn)
+        sr = _supplier_row(conn, supplier_code)
+        if not sr:
+            return _err(f"未找到供应商：{supplier_code}", "not_found")
+        if sr.get("supplier_type") not in OPENING_SUPPLIER_TYPES:
+            return _err("期初应付仅可维护活牛养殖 / 活牛批发 / 牛肉批发 / 屠宰分割类供应商")
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        od = (opening_date or "").strip()
+        if od and not _is_ymd(od):
+            return _err("opening_date 须为 YYYY-MM-DD")
+        conn.execute(
+            "INSERT INTO ext_qsfin_payable_opening(supplier_code,supplier_name,opening_amount,opening_date,note,updated_at) "
+            "VALUES(?,?,?,?,?,?) ON CONFLICT(supplier_code) DO UPDATE SET supplier_name=excluded.supplier_name, "
+            "opening_amount=excluded.opening_amount, opening_date=excluded.opening_date, note=excluded.note, updated_at=excluded.updated_at",
+            (supplier_code, sr["name"], round(amt, 2), od, (note or "").strip(), now),
+        )
+        return _ok(
+            f"已保存 {sr['name']} 期初应付 ¥{amt:,.0f}",
+            {"supplier_code": supplier_code, "opening_amount": round(amt, 2)},
+        )
+
+
+def _payable_by_supplier_data(conn: sqlite3.Connection, as_of: str = "") -> dict:
+    as_of = (as_of or "").strip() or date.today().isoformat()
+    today = date.today()
+    try:
+        as_of_d = datetime.strptime(as_of, "%Y-%m-%d").date()
+    except Exception:
+        as_of_d = today
+        as_of = today.isoformat()
+    pos = rows(conn, "SELECT * FROM ext_qsfin_po WHERE date<=?", (as_of,))
+    opens = {r["supplier_code"]: r for r in rows(conn, "SELECT * FROM ext_qsfin_payable_opening")}
+    by: dict[str, dict] = {}
+
+    def _slot(code: str, name: str, typ: str) -> dict:
+        if code not in by:
+            op = opens.get(code) or {}
+            by[code] = {
+                "supplier_code": code, "supplier_name": name or (op.get("supplier_name") or code),
+                "supplier_type": typ, "opening": float(op.get("opening_amount") or 0),
+                "current_due": 0.0, "current_paid": 0.0, "balance": 0.0,
+                "overdue_amount": 0.0, "oldest_due": "", "po_count": 0,
+            }
+        return by[code]
+
+    for po in pos:
+        code = po.get("supplier_code") or ""
+        sr = _supplier_row(conn, code) if code else None
+        slot = _slot(code or po.get("supplier") or "?", po.get("supplier") or "", (sr or {}).get("supplier_type") or "")
+        pay = _payable_of(conn, po["po_no"])
+        slot["current_due"] += float(pay.get("total_due") or pay.get("due") or 0)
+        slot["current_paid"] += float(pay.get("paid") or 0)
+        slot["po_count"] += 1
+        try:
+            due_d = datetime.strptime(po["date"], "%Y-%m-%d").date() + timedelta(days=int(po.get("credit_days") or 0))
+        except Exception:
+            due_d = as_of_d
+        if pay["total_balance"] > 0.004 and due_d < today:
+            slot["overdue_amount"] += float(pay["total_balance"])
+            od = due_d.isoformat()
+            if not slot["oldest_due"] or od < slot["oldest_due"]:
+                slot["oldest_due"] = od
+
+    for code, op in opens.items():
+        if code not in by:
+            sr = _supplier_row(conn, code) or {}
+            _slot(code, sr.get("name") or op.get("supplier_name") or code, sr.get("supplier_type") or "")
+
+    rows_out = []
+    totals = {"opening": 0.0, "current_due": 0.0, "current_paid": 0.0, "balance": 0.0, "overdue_amount": 0.0, "overdue_count": 0}
+    overdue_count = 0
+    for slot in by.values():
+        slot["current_due"] = round(slot["current_due"], 2)
+        slot["current_paid"] = round(slot["current_paid"], 2)
+        slot["opening"] = round(slot["opening"], 2)
+        slot["balance"] = round(slot["opening"] + slot["current_due"] - slot["current_paid"], 2)
+        slot["overdue_amount"] = round(slot["overdue_amount"], 2)
+        rows_out.append(slot)
+        totals["opening"] += slot["opening"]
+        totals["current_due"] += slot["current_due"]
+        totals["current_paid"] += slot["current_paid"]
+        totals["balance"] += slot["balance"]
+        totals["overdue_amount"] += slot["overdue_amount"]
+        if slot["overdue_amount"] > 0.004:
+            overdue_count += 1
+    # 超期笔数按 PO 计更贴近首页「超期 N 笔」
+    po_overdue = 0
+    for po in pos:
+        pay = _payable_of(conn, po["po_no"])
+        try:
+            due_d = datetime.strptime(po["date"], "%Y-%m-%d").date() + timedelta(days=int(po.get("credit_days") or 0))
+        except Exception:
+            continue
+        if pay["total_balance"] > 0.004 and due_d < today:
+            po_overdue += 1
+    totals = {k: round(v, 2) if isinstance(v, float) else v for k, v in totals.items()}
+    totals["overdue_count"] = po_overdue
+    rows_out.sort(key=lambda r: -r["balance"])
+    return {"rows": rows_out, "totals": totals, "as_of": as_of}
+
+
+def payable_by_supplier(as_of: str = "") -> dict:
+    with write_connection() as conn:
+        _ensure_seed(conn)
+        data = _payable_by_supplier_data(conn, as_of)
+        t = data["totals"]
+        return _ok(f"应付余额 ¥{t['balance']:,.0f} · 期初 ¥{t['opening']:,.0f}", data)

@@ -293,3 +293,19 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .po-mini h4 { margin: 0 0 8px; font-size: 13px; color: var(--acid); }
 .warn-item { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--radius-md); padding: 8px 12px; margin-bottom: 8px; background: var(--s2); font-size: 12.5px; }
 .warn-item b { color: var(--warn); }
+
+/* ---------- P2 驾驶舱：结论条 / 4 卡 / 管线 ---------- */
+.ck-hero { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--acid); border-radius: var(--radius-lg); padding: 12px 16px; margin-bottom: 14px; font-size: 14px; line-height: 1.55; }
+.ck-hero b { color: var(--acid); font-variant-numeric: tabular-nums; }
+.stat-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .stat-grid--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pipe { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.pipe-node { flex: 1 1 120px; min-width: 118px; background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 10px 10px 8px; cursor: pointer; position: relative; }
+.pipe-node:hover { border-color: var(--acid); }
+.pipe-node.has-stuck { border-left: 3px solid var(--warn); }
+.pipe-node .n { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; background: var(--acid); color: var(--acid-ink); font-size: 11px; align-items: center; justify-content: center; font-weight: 700; margin-right: 4px; }
+.pipe-node .lbl { font-size: 12.5px; font-weight: 600; }
+.pipe-node .meta { font-size: 11.5px; color: var(--fg-muted); margin-top: 4px; }
+.pipe-node .stuck { display: inline-block; margin-top: 4px; font-size: 11px; color: var(--warn); }
+.pipe-arrow { align-self: center; color: var(--fg-muted); font-size: 16px; padding: 0 2px; }
+@media (max-width: 1100px) { .pipe-arrow { display: none; } }

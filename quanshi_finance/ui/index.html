@@ -84,9 +84,36 @@
 
           <div class="subpage" data-subpage-panel="cockpit">
             <div class="strip" id="ck-range"></div>
-            <div class="stat-grid" id="ck-kpis"></div>
+            <div class="ck-hero" id="ck-hero"></div>
+            <div class="stat-grid stat-grid--4" id="ck-kpis"></div>
+            <div class="panel"><h3>采购管线</h3><div class="pipe" id="ck-pipeline"></div><p class="muted" id="ck-pipeline-note"></p></div>
+            <div class="panel">
+              <div class="pe-toolbar">
+                <h3 style="margin:0">应付（按供应商，含期初）</h3>
+                <button type="button" id="btn-op-open" class="btn btn--sm">维护期初</button>
+              </div>
+              <div id="ck-payable" class="table-wrap"></div>
+            </div>
             <div class="panel"><h3>红灯清单 <span class="muted">· 只看例外</span></h3><div id="ck-alerts"></div></div>
             <div class="panel"><h3>近 30 天单头成本构成</h3><div id="ck-mix"></div></div>
+            <div class="pe-drawer-mask" id="op-drawer-mask" hidden></div>
+            <aside class="pe-drawer" id="op-drawer" hidden aria-label="维护应付期初">
+              <header class="pe-drawer__head">
+                <div>
+                  <h3>维护应付期初</h3>
+                  <span class="muted">活牛供应商与屠宰场；金额 0 表示清零</span>
+                </div>
+                <button type="button" class="btn btn--sm btn--ghost" id="btn-op-close">关闭</button>
+              </header>
+              <div class="pe-drawer__body" id="op-drawer-body"></div>
+              <footer class="pe-drawer__foot">
+                <span id="op-status" class="status pe-status"></span>
+                <span class="pe-foot-btns">
+                  <button type="button" class="btn btn--ghost" id="btn-op-cancel">取消</button>
+                  <button type="button" class="btn btn--primary" id="btn-op-save">保存全部</button>
+                </span>
+              </footer>
+            </aside>
           </div>
 
           <div class="subpage" data-subpage-panel="po" hidden>
@@ -258,6 +285,10 @@
                 <button type="button" class="btn btn--sm btn--ghost" id="btn-pe-close">关闭</button>
               </header>
               <div class="pe-drawer__body">
+                <div class="pe-line">
+                  <label class="pe-f"><span>关联采购订单</span><select id="pe-po" class="input" title="留空则按送宰单自动匹配"></select></label>
+                  <span class="muted" id="pe-po-hint">未关联（独立批次）</span>
+                </div>
                 <div class="pe-line">
                   <label class="pe-f"><span>日期</span><input id="pe-date" class="input" type="date" /></label>
                   <label class="pe-f"><span>供应商</span><select id="pe-supplier" class="input" title="整牛采购供应商（屠宰分割类）"></select></label>

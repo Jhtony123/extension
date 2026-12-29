@@ -1015,6 +1015,11 @@ async function peInitForm() {
   $("pe-drawer-mask").addEventListener("click", closePurchaseDrawer);
   $("btn-pe-clear").addEventListener("click", () => { box.querySelectorAll("input").forEach((el) => { el.value = ""; }); peRecalc(); });
   $("btn-pe-new").addEventListener("click", () => openPurchaseDrawer(null));
+  if ($("pe-po")) $("pe-po").addEventListener("change", () => {
+    const hint = $("pe-po-hint");
+    if (!hint) return;
+    hint.textContent = $("pe-po").value ? `关联采购订单：${$("pe-po").value}（手动）` : "未关联（保存时按送宰单自动匹配）";
+  });
   $("pe-filter-supplier").addEventListener("change", () => loadPurchaseList());
   $("pe-filter-q").addEventListener("input", () => loadPurchaseList());
   try {
@@ -1052,12 +1057,28 @@ async function loadPurchaseSupplierOptions() {
   } catch (err) { console.warn("loadPurchaseSupplierOptions", err); }
 }
 
-function openPurchaseDrawer(b) {
+async function fillPurchasePoOptions(selected) {
+  const sel = $("pe-po");
+  if (!sel) return;
+  try {
+    const d = await callTool("po_list", {});
+    const pos = (d.pos || []).filter((p) => p.status !== "CLOSED");
+    sel.innerHTML = `<option value="">自动匹配 / 不关联</option>` + pos.map((p) => `<option value="${esc(p.po_no)}" ${p.po_no === selected ? "selected" : ""}>${esc(p.po_no)} · ${esc(p.supplier)} · ${esc(p.status_label || p.status)}</option>`).join("");
+    if (selected && [...sel.options].some((o) => o.value === selected)) sel.value = selected;
+  } catch (err) { console.warn("fillPurchasePoOptions", err); }
+  const hint = $("pe-po-hint");
+  if (hint) {
+    hint.textContent = sel.value ? `关联采购订单：${sel.value}（手动）` : "未关联（保存时按送宰单自动匹配）";
+  }
+}
+
+async function openPurchaseDrawer(b) {
   peEditing = b || null;
   const box = $("pe-cuts");
+  await fillPurchasePoOptions(b && b.po_no ? b.po_no : "");
   if (b) {
     $("pe-drawer-title").textContent = `编辑采购批次 · ${b.batch_no}`;
-    $("pe-drawer-sub").textContent = `${b.date} · ${b.supplier}`;
+    $("pe-drawer-sub").textContent = `${b.date} · ${b.supplier}${b.po_no ? " · " + b.po_no : ""}`;
     $("pe-date").value = b.date || "";
     $("pe-batch").value = b.batch_no || "";
     const sel = $("pe-supplier");
@@ -1116,6 +1137,7 @@ async function savePurchaseEntry() {
     processing_rate: $("pe-proc").value,
     outputs: JSON.stringify(r.outputs),
     note: $("pe-note").value.trim(),
+    po_no: ($("pe-po") && $("pe-po").value) || "",
   };
   try {
     setStatus("pe-status", "保存中…", "");
@@ -1173,7 +1195,7 @@ async function loadPurchaseList() {
   $("pe-list").querySelectorAll("[data-pe-open]").forEach((tr) => {
     tr.addEventListener("click", () => {
       const b = peBatches[tr.getAttribute("data-pe-open")];
-      if (b) openPurchaseDrawer(b);
+      if (b) void openPurchaseDrawer(b);
     });
   });
 }
@@ -1535,22 +1557,107 @@ const PAY_KIND_LABEL = { DEPOSIT: "定金", BALANCE: "尾款", PROC: "加工费"
 const PAYEE_LABEL = { supplier: "供应商", slaughter: "屠宰场", logistics: "物流" };
 const LIVE_SUPPLIER_TYPES = ["活牛养殖", "活牛批发", "牛肉批发"];
 
+function goPurchaseSub(sub) {
+  try { history.replaceState(null, "", `#/${sub}`); } catch { /* ignore */ }
+  activateSub("purchase", sub);
+}
+
+let opReady = false;
+
+function closeOpeningDrawer() {
+  if ($("op-drawer")) $("op-drawer").hidden = true;
+  if ($("op-drawer-mask")) $("op-drawer-mask").hidden = true;
+  setStatus("op-status", "", "");
+}
+
+async function openOpeningDrawer() {
+  const d = await callTool("opening_list", {});
+  const rows = d.rows || [];
+  $("op-drawer-body").innerHTML = rows.length ? `<table class="pe-table"><thead><tr>
+      <th class="text">供应商</th><th class="text">类型</th><th>期初金额</th><th class="text">期初日期</th>
+    </tr></thead><tbody>${rows.map((r) => `<tr>
+      <td class="text">${esc(r.supplier_name)} <span class="muted">${esc(r.supplier_code)}</span></td>
+      <td class="text">${esc(r.supplier_type)}</td>
+      <td><input class="input input--num" data-op-amt="${esc(r.supplier_code)}" type="number" step="0.01" value="${esc(r.opening_amount || 0)}" /></td>
+      <td class="text"><input class="input" data-op-date="${esc(r.supplier_code)}" type="date" value="${esc(r.opening_date || "")}" /></td>
+    </tr>`).join("")}</tbody></table>` : '<p class="muted">没有可维护期初的供应商</p>';
+  setStatus("op-status", "", "");
+  $("op-drawer-mask").hidden = false;
+  $("op-drawer").hidden = false;
+}
+
+async function saveOpeningDrawer() {
+  const amts = [...$("op-drawer-body").querySelectorAll("[data-op-amt]")];
+  try {
+    setStatus("op-status", "保存中…", "");
+    for (const el of amts) {
+      const code = el.getAttribute("data-op-amt");
+      const dateEl = $("op-drawer-body").querySelector(`[data-op-date="${code}"]`);
+      await callTool("opening_upsert", {
+        supplier_code: code,
+        opening_amount: el.value,
+        opening_date: dateEl ? dateEl.value : "",
+      });
+    }
+    closeOpeningDrawer();
+    await loadCockpit();
+  } catch (err) { setStatus("op-status", String(err.message || err), "err"); }
+}
+
 async function loadCockpit() {
   const rg = gRange();
   const d = await callTool("procurement_cockpit", { date_from: rg.date_from, date_to: rg.date_to });
+  const h = d.hero || {};
   const k = d.kpis || {};
   if ($("ck-range")) {
     $("ck-range").innerHTML = `<span class="chip">期间（全局）<b>${esc(gLabel())}</b></span>`;
   }
+  if ($("ck-hero")) {
+    $("ck-hero").innerHTML =
+      `${esc(h.period || gLabel())} 采购 <b>${num(h.heads, 0)}</b> 头 · <b>${money(h.amount)}</b> · 单头均采购额 <b>${money(h.per_head)}</b>` +
+      ` · 应付余额 <b>${money(h.payable)}</b>（期初 ${money(h.opening)} + 本期 ${money(h.current_due)} − 已付 ${money(h.current_paid)}）` +
+      ` · 超期 <b>${num(h.overdue_count, 0)}</b> 笔 ${money(h.overdue_amount)} · 在途 <b>${num(k.in_transit_heads, 0)}</b> 头`;
+  }
   const cards = [
-    { l: "在途活牛", v: `${num(k.in_transit_heads, 0)} 头`, h: "已下单未验收" },
-    { l: "待宰", v: `${num(k.waiting_slaughter_heads, 0)} 头`, h: "已验收未送宰" },
-    { l: "在屠", v: `${num(k.at_slaughter_heads, 0)} 头`, h: "已送宰未分割" },
-    { l: "总仓在库", v: `${num(k.stock_kg, 1)} kg`, h: "已分割出成合计" },
-    { l: "应付余额", v: money(k.payable_total), h: "活牛 + 运费 + 加工费 − 已付", cls: (k.payable_total || 0) > 0 ? "stat--warn" : "stat--ok" },
-    { l: "超期", v: `${num(k.overdue_count, 0)} 笔`, h: "过账期仍有余额", cls: (k.overdue_count || 0) > 0 ? "stat--danger" : "stat--ok" },
+    { l: "本期采购", v: money(k.purchase_amount), h: `${num(k.heads, 0)} 头 · 单头均采购额 ${money(k.per_head)}` },
+    { l: "应付余额", v: money(k.payable_balance), h: `期初 ${money(k.payable_opening)} + 本期 ${money(k.payable_current_due)} − 已付 ${money(k.payable_paid)}`, cls: (k.payable_balance || 0) > 0 ? "stat--warn" : "stat--ok" },
+    { l: "超期", v: `${num(k.overdue_count, 0)} 笔 / ${money(k.overdue_amount)}`, h: "过账期仍有余额", cls: (k.overdue_count || 0) > 0 ? "stat--danger" : "stat--ok" },
+    { l: "牛只位置", v: `在途 ${num(k.in_transit_heads, 0)} 头`, h: `待宰 ${num(k.waiting_slaughter_heads, 0)} 头 · 在屠 ${num(k.at_slaughter_heads, 0)} 头 · 在库 ${num(k.stock_kg, 1)} kg` },
   ];
   $("ck-kpis").innerHTML = cards.map((c) => `<div class="stat ${c.cls || ""}"><div class="stat__label">${esc(c.l)}</div><div class="stat__num">${c.v}</div><div class="stat__hint">${esc(c.h)}</div></div>`).join("");
+
+  const pipe = d.pipeline || {};
+  const nodes = pipe.nodes || [];
+  $("ck-pipeline").innerHTML = nodes.map((n, i) => {
+    const stuck = Number(n.stuck) || 0;
+    const arrow = i < nodes.length - 1 ? '<span class="pipe-arrow">→</span>' : "";
+    return `<div class="pipe-node ${stuck > 0 ? "has-stuck" : ""}" data-pipe-go="${esc(n.go || "po")}" title="${esc(n.hint || n.label)}">
+      <div><span class="n">${i + 1}</span><span class="lbl">${esc(n.label)}</span></div>
+      <div class="meta">已进入 ${num(n.done, 0)} 批 · ${money(n.amount)}</div>
+      ${stuck > 0 ? `<div class="stuck">卡 ${stuck}${n.hint ? " · " + esc(n.hint) : ""}</div>` : ""}
+    </div>${arrow}`;
+  }).join("") || '<p class="muted">暂无管线数据</p>';
+  $("ck-pipeline").querySelectorAll("[data-pipe-go]").forEach((el) => {
+    el.addEventListener("click", () => goPurchaseSub(el.getAttribute("data-pipe-go")));
+  });
+  if ($("ck-pipeline-note")) {
+    const u = pipe.unlinked_batches || 0;
+    $("ck-pipeline-note").textContent = u ? `另有 ${u} 批历史屠宰批次未挂 PO` : "";
+  }
+
+  const pay = d.payable || {};
+  const prs = pay.rows || [];
+  const tot = pay.totals || {};
+  $("ck-payable").innerHTML = prs.length ? `<table class="pe-table"><thead><tr>
+      <th class="text">供应商</th><th class="text">类型</th><th>期初</th><th>本期应付</th><th>已付</th><th>余额</th><th>超期金额</th><th class="text">最早期</th>
+    </tr></thead><tbody>${prs.map((r) => `<tr>
+      <td class="text">${esc(r.supplier_name)}</td><td class="text">${esc(r.supplier_type)}</td>
+      <td>${money(r.opening)}</td><td>${money(r.current_due)}</td><td>${money(r.current_paid)}</td>
+      <td><b>${money(r.balance)}</b></td><td>${money(r.overdue_amount)}</td><td class="text">${esc(r.oldest_due || "—")}</td>
+    </tr>`).join("")}</tbody>
+    <tfoot><tr><td class="text" colspan="2">合计</td><td>${money(tot.opening)}</td><td>${money(tot.current_due)}</td><td>${money(tot.current_paid)}</td>
+      <td>${money(tot.balance)}</td><td>${money(tot.overdue_amount)}</td><td></td></tr></tfoot></table>`
+    : '<p class="muted">暂无应付</p>';
 
   const alerts = d.alerts || [];
   $("ck-alerts").innerHTML = alerts.length
@@ -1569,6 +1676,15 @@ async function loadCockpit() {
     const w = ((Number(val) || 0) / maxMix * 100).toFixed(1);
     return `<div class="bar-row"><span>${esc(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div><span class="bar-val">${money(val)}</span></div>`;
   }).join("") + `<p class="muted" style="margin-top:8px">单头平均成本 <b>${money(mix.per_head_avg)}</b></p>`;
+
+  if (!opReady && $("btn-op-open")) {
+    $("btn-op-open").addEventListener("click", () => openOpeningDrawer());
+    $("btn-op-close").addEventListener("click", closeOpeningDrawer);
+    $("btn-op-cancel").addEventListener("click", closeOpeningDrawer);
+    $("op-drawer-mask").addEventListener("click", closeOpeningDrawer);
+    $("btn-op-save").addEventListener("click", saveOpeningDrawer);
+    opReady = true;
+  }
 }
 
 /* ================= 采购订单（列表优先 + 抽屉） ================= */
@@ -1997,7 +2113,8 @@ async function loadPayments() {
 /* Esc 关闭任一打开的抽屉（采购订单 / 付款 / 采购日录入） */
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
-  const poD = $("po-drawer"), payD = $("pay-drawer"), peD = $("pe-drawer");
+  const poD = $("po-drawer"), payD = $("pay-drawer"), peD = $("pe-drawer"), opD = $("op-drawer");
+  if (opD && !opD.hidden) { closeOpeningDrawer(); return; }
   if (poD && !poD.hidden) { closePoDrawer(); return; }
   if (payD && !payD.hidden) { closePayDrawer(); return; }
   if (peD && !peD.hidden) { closePurchaseDrawer(); return; }

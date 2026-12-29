@@ -1,6 +1,6 @@
 {
   "name": "quanshi_finance",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "display_name": "泉市财务管理",
   "description": "鲜切牛肉火锅供应链 + 多门店财务经营驾驶舱：基础数据（门店信息/菜单BOM/部位参数/整牛分割/经营参数）为底，总览按年/月/日汇总营业额、采购与内部结算，采购与门店各有日维度录入（整牛采购批次/分割出成、门店营业额/客流），并含日清对账、渠道穿透、三种 BEP 与敏感性矩阵、入职尽调与 CSV 对接。内置 75 天 mock 演示数据。",
   "entry_script": "run.py",
@@ -333,7 +333,10 @@
         "carcass_kg",
         "unit_price",
         "outputs",
-        "note"
+        "note",
+        "processing_rate",
+        "po_no",
+        "slaughter_no"
       ],
       "max_rows": 1
     },
@@ -636,6 +639,46 @@
       "permission": "action",
       "action": "payment_upsert",
       "params": ["pay_no", "date", "payee_type", "payee_code", "payee_name", "kind", "doc_no", "amount", "method", "bank_ref", "status", "operator", "note"],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__procurement_pipeline",
+      "description": "采购管线：买牛→验收→送宰→分割→加工费→入库→结算 7 节点的完成/卡住批次与头数。",
+      "permission": "action",
+      "action": "procurement_pipeline",
+      "params": ["date_from", "date_to"],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__payable_by_supplier",
+      "description": "按供应商汇总应付：期初 + 本期应付 − 已付，含超期金额与最早期。",
+      "permission": "action",
+      "action": "payable_by_supplier",
+      "params": ["as_of"],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__opening_list",
+      "description": "供应商应付期初清单（活牛类 + 屠宰分割类；未维护显示 0）。",
+      "permission": "action",
+      "action": "opening_list",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__opening_upsert",
+      "description": "维护供应商应付期初金额与日期；金额 0 表示清零。",
+      "permission": "action",
+      "action": "opening_upsert",
+      "params": ["supplier_code", "opening_amount", "opening_date", "note"],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__inventory_balance",
+      "description": "总仓部位结存（派生）：分割出成 − 三配出库，附单位成本与估值。",
+      "permission": "action",
+      "action": "inventory_balance",
+      "params": ["warehouse", "store_code", "item"],
       "max_rows": 1
     }
   ]
