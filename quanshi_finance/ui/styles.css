@@ -398,7 +398,12 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
   }
 }
 .ck-yv-col { min-width: 0; }
-.yv-cap { font-size: 12px; color: var(--fg-muted); margin: 6px 0 4px; letter-spacing: .02em; }
+.yv-cap { font-size: 12px; color: var(--fg-muted); margin: 6px 0 4px; letter-spacing: .02em; height: 18px; line-height: 18px; overflow: hidden; white-space: nowrap; }
+.yv-cap--row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.yv-cap--row > span:first-child { flex: none; }
+.yv-cap__filter { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-muted); min-width: 0; }
+.yv-cap__filter b { color: var(--acid); }
+.yv-cap__filter .btn { height: 20px; line-height: 1; padding: 0 8px; font-size: 11px; }
 .yv-chips-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 10px; }
 /* P8 出肉差异点击联动：等级 chip / 汇总行 / 筛选条 */
 .chip--btn { cursor: pointer; font: inherit; font-size: 12px; color: var(--fg-muted); }

@@ -1964,10 +1964,11 @@ function renderYieldPanel(yv) {
     else if (yvFilter.kind === "slaughter") rows = allRows.filter((r) => (r.slaughter_house_code || r.slaughter_house_name) === yvFilter.key || (r.slaughter_house_name || "") === yvFilter.key);
   }
   const bar = yvFilter
-    ? `<div class="yv-filter"><span>已筛选：<b>${esc(yvFilter.label)}</b></span><span class="muted">${rows.length} / ${allRows.length} 批</span><button type="button" class="btn btn--sm btn--ghost" data-yv-clear>清除筛选</button></div>`
-    : `<div class="yv-filter yv-filter--idle"><span class="muted">点上方等级或汇总行，可筛选下方批次（${allRows.length} 批）</span></div>`;
+    ? `<span>已筛选：<b>${esc(yvFilter.label)}</b></span> <span class="muted">${rows.length}/${allRows.length} 批</span> <button type="button" class="btn btn--sm btn--ghost" data-yv-clear>清除筛选</button>`
+    : `<span class="muted">点上方等级或汇总行可筛选（${allRows.length} 批）</span>`;
+  if ($("ck-yield-filter")) $("ck-yield-filter").innerHTML = bar;
   const shown = rows.slice(0, 15);
-  $("ck-yield-rows").innerHTML = bar + (shown.length ? `<table class="pe-table"><thead><tr>
+  $("ck-yield-rows").innerHTML = (shown.length ? `<table class="pe-table"><thead><tr>
       <th class="text">批次</th><th class="text">日期</th><th class="text">牛源</th><th class="text">屠宰场</th><th>头数</th><th>胴体kg</th><th>单头成本</th><th>实际成本/kg</th><th>出成率</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
     </tr></thead><tbody>${shown.map((r) => `<tr class="pe-row" data-yv-batch="${esc(r.batch_no)}" title="点击查看分部位">
       <td class="text">${esc(r.batch_no)}</td><td class="text">${esc(r.date)}</td>
@@ -1979,7 +1980,7 @@ function renderYieldPanel(yv) {
       <td class="${r.var_kg < 0 ? "yv-neg" : ""}">${num(r.var_kg, 1)}</td><td>${pct(r.var_rate)}</td>
       <td class="text">${yvTag(r.level, r.level_label)}</td><td>${money(r.amount_impact)}</td>
     </tr>`).join("")}</tbody></table>` : '<p class="muted" style="margin:8px 0">该筛选条件下没有批次</p>');
-  const clr = $("ck-yield-rows").querySelector("[data-yv-clear]");
+  const clr = $("ck-yield-filter") ? $("ck-yield-filter").querySelector("[data-yv-clear]") : $("ck-yield-rows").querySelector("[data-yv-clear]");
   if (clr) clr.addEventListener("click", () => { yvFilter = null; renderYieldPanel(lastYield || {}); });
   $("ck-yield-rows").querySelectorAll("[data-yv-batch]").forEach((tr) => {
     tr.addEventListener("click", () => openYieldDetail(tr.getAttribute("data-yv-batch")));
