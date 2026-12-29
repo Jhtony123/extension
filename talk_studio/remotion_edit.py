@@ -49,15 +49,6 @@ def browser_executable() -> str:
     return ""
 
 
-def runtime_status() -> dict[str, Any]:
-    return {
-        "project": str(PROJECT),
-        "installed": CLI_JS.is_file(),
-        "node_modules": (PROJECT / "node_modules").is_dir(),
-        "browser": browser_executable(),
-    }
-
-
 def ensure_runtime(timeout: int = 900) -> None:
     """首次使用：装 Remotion 依赖（node_modules 里没有 @remotion/cli 时 npm install）。"""
     if CLI_JS.is_file():

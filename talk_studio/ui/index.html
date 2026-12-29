@@ -15,16 +15,16 @@
       <header class="head">
         <div class="head__brand">
           <h1>口播工作台</h1>
-          <p class="sub">粘贴文案 → 改写 → 克隆配音 → 数字人成片</p>
+          <p class="sub">实拍分镜 → 参考音频（HappyWan 音色参考）→ 参考生视频 → 拼接成片</p>
         </div>
         <nav class="ext-nav" aria-label="页面">
           <a class="ext-nav__link" href="#/workbench" data-nav-page="workbench">工作台</a>
           <a class="ext-nav__link" href="#/assets" data-nav-page="assets">素材库</a>
-          <a class="ext-nav__link" href="#/tasks" data-nav-page="tasks">任务记录</a>
+          <a class="ext-nav__link" href="#/tasks" data-nav-page="tasks">任务记录 <span class="nav-task-badge" id="nav-task-badge" hidden>任务 ●<span id="task-badge-n">0</span></span></a>
           <a class="ext-nav__link" href="#/settings" data-nav-page="settings">设置</a>
         </nav>
         <div class="head__status" id="env-status" title="依赖状态">
-          <span class="pill" id="env-tts">配音</span>
+          <span class="pill" id="env-vision">Vision</span>
           <span class="pill" id="env-llm">文案</span>
           <span class="pill" id="env-rh">RunningHub</span>
         </div>
@@ -44,7 +44,14 @@
 
             <section class="panel" id="new-project-panel" hidden>
               <h2>新建项目</h2>
-              <p class="hint">一个项目 = 一套独立的工程（文案 / 配音 / 视频 / 成片版本互不影响）。可以顺手把这个项目要用的图片、视频素材一起加进来。</p>
+              <p class="hint">一个项目 = 一套独立的工程（素材 / 脚本 / 参考音频 / 成片版本互不影响）。可以顺手把这个项目要用的图片、视频素材一起加进来。选「实拍分镜」会进入分镜工作台（图片导入 → 素材分析 → 分镜脚本 → 逐镜生成 → 拼成片）。</p>
+              <label class="field" style="margin-top:8px">
+                <span>项目类型</span>
+                <select id="new-project-mode">
+                  <option value="storyboard" selected>实拍分镜（实拍照片 → 素材分析 → 分镜脚本 → 段提示词 → 参考生视频 → 拼接成片）</option>
+                  <option value="monologue">口播 · 数字人（旧项目，仅兼容打开；已移除配音功能）</option>
+                </select>
+              </label>
               <label class="field">
                 <span>项目名称</span>
                 <input id="new-project-title" type="text" placeholder="例如：12月18日口播" />
@@ -58,7 +65,7 @@
                 <input id="new-project-files" type="file" multiple accept="image/*,video/*,audio/*" />
               </label>
               <div class="row">
-                <button type="button" id="btn-create-project" class="btn btn--primary">创建项目</button>
+                <button type="button" id="btn-create-project" class="btn">创建项目</button>
                 <button type="button" id="btn-cancel-new" class="btn btn--ghost">取消</button>
                 <span class="status" id="status-new-project"></span>
               </div>
@@ -76,20 +83,165 @@
                 <span>当前项目</span>
                 <select id="project-select"></select>
               </label>
-              <button type="button" id="btn-run-to-voice" class="btn btn--primary" title="自动完成：改写文案 → 去 AI 味 → 标题话题 → 配音">一键到配音</button>
+              <span class="badge" id="project-mode-badge" hidden></span>
+              <button type="button" id="btn-run-to-voice" class="btn btn--primary" hidden>一键到配音（已下线）</button>
               <button type="button" id="btn-reload-project" class="btn" title="在对话里让 AI 改过这个项目后，点这里重新读取最新内容">↻ 刷新项目</button>
               <button type="button" id="btn-delete-project" class="btn btn--ghost">删除项目</button>
             </div>
 
             <div class="workbench">
+              <div class="ws" id="ws">
+              <nav class="ws-rail" id="ws-rail" hidden>
+                <button type="button" class="ws-rail__item" data-stage="1"><span class="ws-rail__no">①</span><span class="ws-rail__label">素材</span><span class="ws-rail__dot" data-rail-dot="1"></span></button>
+                <button type="button" class="ws-rail__item" data-stage="2"><span class="ws-rail__no">②</span><span class="ws-rail__label">脚本</span><span class="ws-rail__dot" data-rail-dot="2"></span></button>
+                <button type="button" class="ws-rail__item" data-stage="3"><span class="ws-rail__no">③</span><span class="ws-rail__label">生成</span><span class="ws-rail__dot" data-rail-dot="3"></span></button>
+                <button type="button" class="ws-rail__item" data-stage="4"><span class="ws-rail__no">④</span><span class="ws-rail__label">成片</span><span class="ws-rail__dot" data-rail-dot="4"></span></button>
+                <button type="button" class="ws-rail__cast" id="btn-ws-cast">演员</button>
+              </nav>
+              <div class="ws-main" id="ws-main">
               <div class="steps">
+              <!-- 分镜工作台 ① 导入素材 -->
+              <section class="panel step" data-sb="1" data-stage-panel="1" id="sb-step-1" hidden>
+                <div class="step__head"><span class="step__no">1</span><h2>导入素材</h2><span class="status" id="sb-materials-count"></span></div>
+                <p class="hint">场景照片（门头 / 店内 / 产品 / 环境…），一次可多选（建议 3~12 张）。每张图会被 AI 分析成「素材卡」，分镜脚本拿它们当参考图。角色图（四视图）请到下面「③ 角色 · 参考音频 · BGM」的独立通道上传，不会混进场景素材。</p>
+                <div class="row">
+                  <label class="field field--grow"><span>选择场景照片（可多选）</span>
+                    <input id="sb-files" type="file" multiple accept="image/*" />
+                  </label>
+                  <button type="button" id="btn-sb-upload" class="btn">上传并加入项目</button>
+                  <span class="status" id="status-sb-upload"></span>
+                </div>
+                <div id="sb-material-grid" class="mat-grid"></div>
+              </section>
+
+              <!-- 分镜工作台 ② 素材分析 -->
+              <section class="panel step" data-sb="1" data-stage-panel="1" id="sb-step-2" hidden>
+                <div class="step__head"><span class="step__no">2</span><h2>素材分析</h2><span class="status" id="sb-analyzed-count"></span></div>
+                <p class="hint">AI 逐张看图 → 素材卡（一句话看点 / 建议角色 / 画面描述 / 画面文字 / 质量）。分镜脚本只会引用有素材卡的图。</p>
+                <div class="row">
+                  <button type="button" id="btn-sb-analyze" class="btn">AI 分析素材</button>
+                  <button type="button" id="btn-sb-analyze-all" class="btn">重新分析全部</button>
+                  <span class="status" id="status-sb-analyze"></span>
+                </div>
+                <div id="sb-card-list" class="sb-cards"></div>
+              </section>
+
+              <!-- 分镜工作台 ③ 角色 · 参考音频 · BGM（独立通道） -->
+              <section class="panel step" data-sb="1" id="sb-step-cast" hidden>
+                <div class="step__head"><span class="step__no">3</span><h2>角色 · 参考音频 · BGM</h2><span class="status" id="sb-cast-meta"></span></div>
+                <p class="hint">角色图（四视图 / 形象照）、参考音频、BGM 都是独立通道：不进「场景素材」池、不做素材卡、不会被当成场景参考图。参考音频绑定到角色后，生成视频时作为音频1＝HappyWan「音色参考」（只参考说话音色，台词由模型按提示词念出；不再做 TTS 配音/声音克隆）；角色图作为参考图之一（@图N，人物形象参考）。</p>
+
+                <div class="sb-cast__block">
+                  <h3>角色（人物参考）</h3>
+                  <div class="row">
+                    <label class="field field--grow"><span>角色图（四视图 / 形象照，可多选）</span>
+                      <input id="sb-char-files" type="file" multiple accept="image/*" />
+                    </label>
+                    <label class="field field--narrow"><span>角色名（可选）</span>
+                      <input id="sb-char-name" type="text" placeholder="例如：贺杰" />
+                    </label>
+                    <button type="button" id="btn-sb-char-upload" class="btn">上传角色</button>
+                    <span class="status" id="status-sb-char"></span>
+                  </div>
+                  <div id="sb-char-list" class="mat-grid"></div>
+                </div>
+
+                <div class="sb-cast__block">
+                  <h3>参考音频（HappyWan 音色参考样本）</h3>
+                  <div class="row">
+                    <label class="field field--grow"><span>参考音频（15~60 秒清晰人声）</span>
+                      <input id="sb-voice-file" type="file" accept="audio/*" />
+                    </label>
+                    <label class="field field--grow"><span>参考音频名称</span>
+                      <input id="sb-voice-name" type="text" placeholder="例如：贺杰参考音频" />
+                    </label>
+                    <button type="button" id="btn-sb-voice-enroll" class="btn">上传参考音频</button>
+                    <span class="status" id="status-sb-voice"></span>
+                  </div>
+                  <div id="sb-voice-list" class="cards"></div>
+                </div>
+
+                <div class="sb-cast__block">
+                  <h3>BGM（拼接成片时混入）</h3>
+                  <div class="row">
+                    <label class="field field--grow"><span>BGM 音频（mp3 / wav / m4a）</span>
+                      <input id="sb-bgm-file" type="file" accept="audio/*" />
+                    </label>
+                    <button type="button" id="btn-sb-bgm-upload" class="btn">上传 BGM</button>
+                    <span class="status" id="status-sb-bgm"></span>
+                  </div>
+                  <div id="sb-bgm-list" class="sb-bgms"></div>
+                </div>
+              </section>
+
+              <!-- 分镜工作台 ④ 分镜脚本 -->
+              <section class="panel step" data-sb="1" data-stage-panel="2" id="sb-step-3" hidden>
+                <div class="step__head"><span class="step__no">4</span><h2>分镜脚本</h2><span class="status" id="sb-script-meta"></span></div>
+                <p class="hint">AI 看素材卡写逐秒分镜脚本：景别 / 运镜 / 画面动作 / 信息任务 / 光线 / 台词 / 参考图。生成会覆盖旧脚本（旧提示词 / 旧成片作废）。改 dur 会顺延后面镜头的时间轴；改台词/参考图/说话人都会让该镜视频作废（该镜需要重新生成）。</p>
+                <div class="row">
+                  <label class="field field--narrow"><span>目标时长（秒）</span><input id="sb-duration" type="number" min="3" max="120" step="1" value="15" /></label>
+                  <label class="field field--grow"><span>补充要求（可选）</span><input id="sb-script-extra" type="text" placeholder="例如：节奏更快 / 多拍产品特写 / 开场用门头" /></label>
+                  <button type="button" id="btn-sb-gen-script" class="btn">生成分镜脚本</button>
+                  <span class="status" id="status-sb-script"></span>
+                </div>
+                <div class="row">
+                  <label class="field field--narrow"><span>目标人群（可选）</span><input id="sb-audience" type="text" placeholder="例如：早上赶时间的通勤人" /></label>
+                  <label class="field field--grow"><span>账号人设（可选）</span><input id="sb-persona" type="text" placeholder="例如：爱较真的探店老饕" /></label>
+                  <label class="field field--grow"><span>主推点（可选）</span><input id="sb-selling" type="text" placeholder="例如：手冲 · 拉花 · 浅烘豆" /></label>
+                </div>
+                <p class="hint">提示词 v2「爆款口播」：台词是对一个人说话（没说给你的话宁可不说，那镜就无人声）；素材卡之外的经营事实（外带 / 现磨 / 座位 / 价格…）会被程序打回。</p>
+                <div id="sb-shot-list" class="sb-shots"></div>
+              </section>
+
+              <!-- 分镜工作台 ⑥ 逐镜生成 -->
+              <section class="panel step" data-sb="1" data-stage-panel="3" id="sb-step-5" hidden>
+                <div class="step__head"><span class="step__no">5</span><h2>逐镜生成</h2><span class="status" id="sb-video-meta"></span></div>
+                <p class="hint">智能拆段：只在总时长超过单段上限（30 秒）时才按镜头边界拆段 —— ≤30 秒整段 = 1 次 HappyWan 任务（不再按场景 / 镜数切碎，避免有限素材跨段复用生成重复镜头；>30 秒的拆法也会尽量让相邻段少共用参考素材）—— 一段 = 一次 HappyWan 任务（参考图按上传顺序直传 图01..图N，提示词按官方指南写 @图1..@图N；音频1＝绑定参考音频的样本，HappyWan 只参考音色、按提示词「」念台词）+ 一份段提示词；生成完自动按镜头切回逐镜。每段卡片下方展开「提示词 prompt」即可查看 / 修改（保存修改）/ 点「LLM 优化」润色（可填优化要求）—— 提交时用保存下来的那一份；点「提交生成」会弹确认框（N 段 · 合计秒数 · 金额）。</p>
+                <div class="row">
+                  <label class="field field--narrow"><span>分辨率</span>
+                    <select id="sb-resolution">
+                      <option value="480p">480p（≈0.38 元/秒）</option>
+                      <option value="720p">720p（≈0.75 元/秒）</option>
+                      <option value="1080p">1080p（≈1.5 元/秒）</option>
+                    </select>
+                  </label>
+                  <button type="button" id="btn-sb-quote" class="btn">算一下费用</button>
+                  <button type="button" id="btn-sb-generate" class="btn">提交生成</button>
+                  <button type="button" id="btn-sb-refresh" class="btn">刷新进度</button>
+                  <span class="status" id="status-sb-video"></span>
+                </div>
+                <div class="row">
+                  <label class="check" title="分镜模式必须有参考音频：关掉后提交会直接报错"><input type="checkbox" id="sb-opt-ref-voice" checked /> 参考音频（音频1＝参考音频样本·HappyWan 音色参考，分镜模式必须开）</label>
+                  <label class="check"><input type="checkbox" id="sb-opt-bgm" checked /> 生成 BGM</label>
+                  <label class="check"><input type="checkbox" id="sb-opt-sfx" checked /> 生成音效</label>
+                  <span class="status" id="status-sb-opts"></span>
+                </div>
+                <div id="sb-quote" class="status" style="margin-top:6px"></div>
+                <div id="sb-video-list" class="sb-videos"></div>
+              </section>
+
+              <!-- 分镜工作台 ⑦ 拼接成片 -->
+              <section class="panel step" data-sb="1" data-stage-panel="4" id="sb-step-6" hidden>
+                <div class="step__head"><span class="step__no">6</span><h2>拼接成片</h2><span class="status" id="sb-assemble-meta"></span></div>
+                <p class="hint">按镜头顺序拼接（每镜裁到脚本时长）+ 逐镜字幕（烧进画面，字号按画幅自动缩放）。全部镜头 done 后才能拼；在「③ 角色 · 参考音频 · BGM」里设为成片 BGM 的音频会在这里混入。</p>
+                <div class="row">
+                  <label class="field field--narrow"><span>片头标题（可选）</span><input id="sb-title-text" type="text" placeholder="例如：假日小院" /></label>
+                  <label class="field field--narrow"><span>收尾大字（可选）</span><input id="sb-ending-text" type="text" placeholder="例如：下次见" /></label>
+                  <button type="button" id="btn-sb-assemble" class="btn">拼接成片</button>
+                  <button type="button" id="btn-sb-qa" class="btn">质检</button>
+                  <span class="status" id="status-sb-assemble"></span>
+                </div>
+                <div id="sb-final" class="sb-final"></div>
+                <div id="sb-qa-result" class="status"></div>
+              </section>
+
               <!-- 1 获取文案 -->
               <section class="panel step" id="step-1">
                 <div class="step__head"><span class="step__no">1</span><h2>获取文案</h2><span class="dot" id="dot-copy"></span></div>
                 <p class="hint">粘贴抖音分享链接（或整段分享文案），自动下载视频并转写成文字；也可以上传本地视频/音频，或直接把文案贴到下面。</p>
                 <div class="row">
                   <input id="source-link" type="text" placeholder="粘贴抖音分享链接 / 分享文案…" />
-                  <button type="button" id="btn-extract" class="btn btn--primary">提取文案</button>
+                  <button type="button" id="btn-extract" class="btn">提取文案</button>
                 </div>
                 <div class="row">
                   <label class="field field--grow">
@@ -123,12 +275,12 @@
                       <option value="warm">更亲切</option>
                     </select>
                   </label>
-                  <button type="button" id="btn-rewrite" class="btn btn--primary">AI 改写</button>
+                  <button type="button" id="btn-rewrite" class="btn">AI 改写</button>
                   <button type="button" id="btn-humanize" class="btn" title="按 humanizer-zh 规则润色当前文案：去 AI 味、更自然，不改事实与语气标记">去 AI 味</button>
                   <button type="button" id="btn-save-rewrite" class="btn">保存文案</button>
                   <span class="status" id="status-rewrite"></span>
                 </div>
-                <label class="check"><input type="checkbox" id="rewrite-markers" checked /> 让文案带语气标记（【笑】【停顿】【轻声】…，配音时会演出来）</label>
+                <label class="check"><input type="checkbox" id="rewrite-markers" checked /> 让文案带语气标记（【笑】【停顿】【轻声】…，仅作文案层语气标记，不再有按镜配音）</label>
                 <div class="row">
                   <input id="rewrite-extra" type="text" placeholder="补充要求（可选）：如「开头更抓人、少用书面词、控制在 250 字」→ AI 改写 / 去 AI 味会照做" />
                   <button type="button" id="btn-ask-rewrite" class="btn btn--sm" title="把上下文 + 你写的要求送进对话输入框，让对话里的 AI 直接帮你改文案">问 AI</button>
@@ -143,7 +295,7 @@
                 <textarea id="title-text" rows="3" placeholder="标题候选（每行一个）"></textarea>
                 <input id="topics-text" type="text" placeholder="#话题 #话题" />
                 <div class="row">
-                  <button type="button" id="btn-titles" class="btn btn--primary">生成标题话题</button>
+                  <button type="button" id="btn-titles" class="btn">生成标题话题</button>
                   <button type="button" id="btn-save-titles" class="btn">保存</button>
                   <span class="status" id="status-titles"></span>
                 </div>
@@ -154,8 +306,9 @@
                 </div>
               </section>
 
-              <!-- 4 配音 -->
-              <section class="panel step" id="step-4">
+              <!-- 4 配音（v0.32.0 已下线：TTS 移除，整步隐藏） -->
+              <audio id="audio-player" controls preload="none" hidden></audio>
+              <section class="panel step" id="step-4" hidden>
                 <div class="step__head"><span class="step__no">4</span><h2>配音</h2><span class="dot" id="dot-tts"></span></div>
                 <div class="row">
                   <label class="field field--grow">
@@ -182,17 +335,16 @@
                   </label>
                 </div>
                 <p class="hint" id="tts-stats"></p>
-                <p class="hint" id="tts-hint">文案里可写语气标记，配音会照做：【笑】【叹气】【停顿】【停顿500】【轻声】…【/轻声】【重音】…【/重音】【快】…【/快】【慢】…【/慢】</p>
+                <p class="hint" id="tts-hint">（TTS 配音已下线）</p>
                 <div class="row">
-                  <button type="button" id="btn-tts" class="btn btn--primary">生成配音</button>
+                  <button type="button" id="btn-tts" class="btn">生成配音</button>
                   <span class="status" id="status-tts"></span>
                 </div>
-                <audio id="audio-player" controls preload="none" hidden></audio>
               </section>
 
-              <!-- 5 数字人视频 -->
+              <!-- 4 数字人视频 -->
               <section class="panel step" id="step-5">
-                <div class="step__head"><span class="step__no">5</span><h2>数字人视频</h2><span class="dot" id="dot-video"></span></div>
+                <div class="step__head"><span class="step__no">4</span><h2>数字人视频</h2><span class="dot" id="dot-video"></span></div>
                 <div class="row">
                   <label class="field field--grow">
                     <span>数字人形象</span>
@@ -212,16 +364,16 @@
                 </details>
                 <p class="hint" id="video-stats"></p>
                 <div class="row">
-                  <button type="button" id="btn-video" class="btn btn--primary">生成视频</button>
+                  <button type="button" id="btn-video" class="btn">生成视频</button>
                   <span class="status" id="status-video"></span>
                 </div>
                 <div class="progress"><div id="video-progress" class="progress__bar" style="width:0%"></div></div>
                 <video id="video-player" controls preload="none" hidden></video>
               </section>
 
-              <!-- 6 成片剪辑 -->
+              <!-- 5 成片剪辑 -->
               <section class="panel step" id="step-6">
-                <div class="step__head"><span class="step__no">6</span><h2>成片剪辑</h2><span class="dot" id="dot-edit"></span></div>
+                <div class="step__head"><span class="step__no">5</span><h2>成片剪辑</h2><span class="dot" id="dot-edit"></span></div>
                 <p class="hint">给成片自动配字幕和标题，可调字体、字号、颜色、描边和位置。「Remotion 精剪」一键出动效成片（弹入字幕 / 标题 / 收尾大字 / 配图空镜 / BGM）；想自己细剪就「导出到剪映」拿导入包手动剪。</p>
                 <div class="row">
                   <button type="button" id="btn-subtitle" class="btn">自动生成字幕</button>
@@ -279,7 +431,7 @@
                   <summary>Remotion 精剪（推荐）：动效字幕 + 标题滑入 + 收尾大字 + 配图空镜叠化 + BGM + 进度条</summary>
                   <p class="hint">React 逐帧渲染：字幕逐句弹入（带强调底线）、标题开场滑入、配图按句子边界自动穿插（叠化）、收尾大字放大定格、BGM 自动淡入淡出、底部进度条。字体/字号/颜色/描边/位置沿用上面「字幕样式 / 标题样式」。53 秒片约 4 分钟。</p>
                   <div class="row">
-                    <button type="button" id="btn-remotion-edit" class="btn btn--primary">Remotion 精剪，一键出成片</button>
+                    <button type="button" id="btn-remotion-edit" class="btn">Remotion 精剪，一键出成片</button>
                     <span class="status" id="status-remotion-edit"></span>
                   </div>
                 </details>
@@ -345,7 +497,7 @@
                     <input id="out-export-dir" type="text" placeholder="例如 D:\口播成片" />
                   </label>
                   <button type="button" id="btn-pick-export-dir" class="btn" title="弹出系统文件夹选择框">选择文件夹…</button>
-                  <button type="button" id="btn-export-final" class="btn btn--primary" title="把最终成品另存到上面的文件夹">另存最终成品</button>
+                  <button type="button" id="btn-export-final" class="btn" title="把最终成品另存到上面的文件夹">另存最终成品</button>
                   <button type="button" id="btn-open-dir" class="btn" title="在资源管理器中打开成片所在目录">打开成片目录</button>
                   <span class="status" id="status-export"></span>
                 </div>
@@ -366,6 +518,21 @@
                 </div>
                 <div id="output-list" class="out-list"></div>
               </section>
+              <div class="ws-next" id="ws-next" hidden>
+                <button type="button" class="btn btn--primary" id="btn-ws-next">下一步</button>
+                <span class="status" id="ws-next-hint"></span>
+              </div>
+              </div>
+              </div>
+              <aside class="ws-side" id="ws-side" hidden>
+                <h2>生成中心</h2>
+                <p class="hint" id="ws-side-balance">余额 —</p>
+                <div class="seg-progress" id="ws-side-bar"><i style="width:0%"></i></div>
+                <p class="status" id="ws-side-progress">还没有生成任务</p>
+                <p class="status" id="ws-side-eta"></p>
+                <div id="ws-side-segs" class="ws-side__segs"></div>
+              </aside>
+              </div>
             </div>
           </div>
         </div>
@@ -374,22 +541,18 @@
         <!-- ===================== 素材库 ===================== -->
         <section data-page="assets" hidden>
           <section class="panel">
-            <h2>我的音色（声音克隆）</h2>
-            <p class="hint">上传一段自己的录音（建议 15～60 秒清晰人声），系统会克隆成可复用的音色。</p>
+            <h2>我的参考音频</h2>
+            <p class="hint">上传一段清晰人声（建议 15～60 秒）：它只作为 HappyWan「音色参考」样本（生成视频时当音频1，只参考说话音色、台词由模型按提示词念出）。不再做声音克隆、不再合成配音。</p>
             <div class="row">
               <label class="field field--grow">
-                <span>音色名称</span>
-                <input id="voice-name" type="text" placeholder="例如：我的音色" />
+                <span>参考音频名称</span>
+                <input id="voice-name" type="text" placeholder="例如：我的参考音频" />
               </label>
               <label class="field field--grow">
-                <span>参考音频</span>
+                <span>参考音频文件</span>
                 <input id="voice-file" type="file" accept="audio/*" />
               </label>
-              <label class="field field--grow">
-                <span>克隆用的配音模型（音色与模型绑定）</span>
-                <select id="voice-model"></select>
-              </label>
-              <button type="button" id="btn-enroll" class="btn btn--primary">创建音色</button>
+              <button type="button" id="btn-enroll" class="btn btn--primary">登记参考音频</button>
             </div>
             <label class="field">
               <span>参考文本（可选，音频里念的内容）</span>
@@ -411,7 +574,7 @@
                 <span>人物图片</span>
                 <input id="avatar-file" type="file" accept="image/*" />
               </label>
-              <button type="button" id="btn-add-avatar" class="btn btn--primary">添加形象</button>
+              <button type="button" id="btn-add-avatar" class="btn">添加形象</button>
             </div>
             <div class="row">
               <label class="field field--narrow">
@@ -450,10 +613,6 @@
             <h2>设置</h2>
             <div class="settings-grid">
               <label class="field">
-                <span>配音模型（百炼 TTS；换模型需到「素材库」用同一段录音重新复刻一次音色）</span>
-                <select id="set-tts-model"></select>
-              </label>
-              <label class="field">
                 <span>配图生成来源（可选，纯口播可留「不生成配图」）</span>
                 <select id="set-illustrate-provider">
                   <option value="none">不生成配图</option>
@@ -470,7 +629,7 @@
                 <select id="set-video-engine">
                   <option value="runninghub">RunningHub 云端应用（付费，约 0.055 元/秒）</option>
                   <option value="local_comfyui">本地 ComfyUI · MiniMax H3 R2V（0 费用，约 13 分钟/10 秒）</option>
-                  <option value="happywan">RunningHub · HappyWan 参考生视频（付费，约 0.8 元/秒，效果最好）</option>
+                  <option value="happywan">RunningHub · HappyWan 参考生视频（默认 · 付费，480p 约 0.38 元/秒，单段 ≤30 秒）</option>
                 </select>
               </label>
               <label class="field">
@@ -497,7 +656,7 @@
                 <input id="set-local-chunk" type="number" step="1" min="6" max="11" />
               </label>
               <label class="field">
-                <span>HappyWan 分辨率（720p 约 0.8 元/秒；480p 更便宜、1080p 更贵）</span>
+                <span>HappyWan 分辨率（默认 480p ≈0.38 元/秒；720p ≈0.75 元/秒；1080p 更贵）</span>
                 <select id="set-happywan-resolution">
                   <option value="480p">480p</option>
                   <option value="720p">720p</option>
@@ -505,34 +664,24 @@
                 </select>
               </label>
               <label class="field">
-                <span>HappyWan 分片秒数（4~15 秒，默认 10；每片单独计费约 3~5 分钟）</span>
-                <input id="set-happywan-chunk" type="number" step="1" min="4" max="15" />
+                <span>HappyWan 分片秒数（4~30 秒，默认 30；上限 30 秒——官方支持 45 秒但很慢，不用）</span>
+                <input id="set-happywan-chunk" type="number" step="1" min="4" max="30" />
               </label>
               <label class="field">
                 <span>HappyWan 场景描述（可选；留空 = 沿用人物图里的背景。例：室内办公环境，背后是亮着蓝天山脉壁纸的电脑屏幕和浅色窗帘，柔和自然光）</span>
                 <textarea id="set-happywan-scene" rows="2"></textarea>
               </label>
               <label class="field">
+                <span>HappyWan BGM 主题（留空 = 默认轻快器乐垫底；填 none = 不要配乐。写法：乐器 + 情绪 + 约BPM + 调式，例：古筝单音 + 低沉大鼓，约 50BPM，五声调式，克制、沉）</span>
+                <textarea id="set-happywan-bgm" rows="2"></textarea>
+              </label>
+              <label class="field">
+                <span>HappyWan 环境底音 / 音效（可选；留空 = 默认环境底噪。例：咖啡馆里轻微的杯碟声与远处说话声）</span>
+                <input id="set-happywan-sfx" type="text" />
+              </label>
+              <label class="field">
                 <span>单次生成秒数（0 = 整段音频；10 秒约 5 分钟）</span>
                 <input id="set-max-duration" type="number" step="1" min="0" max="300" />
-              </label>
-              <label class="field">
-                <span>默认语速</span>
-                <input id="set-speech-rate" type="number" step="0.05" min="0.5" max="2" />
-              </label>
-              <label class="field">
-                <span>默认配音语气</span>
-                <select id="set-tts-tone">
-                  <option value="none">原声（不加语气指令）</option>
-                  <option value="natural">自然口语</option>
-                  <option value="lively">热情有活力</option>
-                  <option value="calm">沉稳可信</option>
-                  <option value="warm">亲切温柔</option>
-                </select>
-              </label>
-              <label class="field">
-                <span>段落间停顿（毫秒，0 = 不加）</span>
-                <input id="set-tts-pause-ms" type="number" step="50" min="0" max="3000" />
               </label>
               <label class="field">
                 <span>画面比例</span>
@@ -566,6 +715,17 @@
         </section>
       </main>
       <div id="toast" class="toast" hidden></div>
+      <div class="modal" id="sb-confirm" hidden>
+        <div class="modal__card">
+          <h2>开始生成</h2>
+          <p class="hint" id="sb-confirm-summary"></p>
+          <p class="status" id="sb-confirm-balance"></p>
+          <div class="row">
+            <button type="button" class="btn" id="btn-sb-confirm-cancel">取消</button>
+            <button type="button" class="btn btn--primary" id="btn-sb-confirm-ok">确认提交</button>
+          </div>
+        </div>
+      </div>
     </div>
     <script src="app.js"></script>
   </body>

@@ -21,9 +21,11 @@ description: >-
 | 信号 | 模式 | 配方 |
 |---|---|---|
 | 有口播文案 / 抖音链接要改写 / 要数字人口播 / 上传的是人物形象图 + 音色 | **monologue 口播**（现行） | `references/monologue.md` |
-| 一堆实拍照片 + 想「自动写字幕级分镜、逐镜用参考图生成」 | **storyboard 分镜**（v0.23 起逐步上线，**当前未必有工具**） | `references/storyboard.md` |
+| 一堆实拍照片 + 想「自动写分镜脚本、逐镜用参考图生成」 | **storyboard 分镜**（v0.23 起逐步上线：素材卡 + 分镜脚本已可用） | `references/storyboard.md` |
 
-分镜模式的工具（`analyze_materials` / `gen_script` / `gen_script_tts` / `gen_shot_video` / `shot_status` / `assemble_storyboard` 等）**只在工具列表里真的出现时才调用**；没有就明确告诉用户「分镜模式还在开发，先用口播模式」，禁止假装调用或编造结果。
+分镜模式工具**只在工具列表里真的出现时才调用**。截至 v0.27.0 全链路已上线：`analyze_materials`（看图 → 素材卡）、`gen_script`（素材卡 → 分镜脚本）、`update_script`、`list_shots`、`gen_script_tts`（按镜配音）、`estimate_cost` / `gen_shot_video` / `shot_status`（逐镜 HappyWan，480p 默认 ≈0.38 元/秒）、`assemble_storyboard`（按镜拼接 + 逐镜字幕 + 可选 BGM → 分镜成片）、`qa_report`。禁止假装调用或编造结果。
+
+分镜模式状态机（下一步唯一工具）：`没项目 → create_project(mode="storyboard")` → `add_material(file=…)` → `analyze_materials(id)` → `gen_script(id, duration?)` → `update_script(id, shot_idx, patch)` 改单镜 → `gen_script_tts(id)`（可按 `retime=1` 贴合配音）→ `estimate_cost(id)` 报价 → 用户确认 → `gen_shot_video(id, confirm=1)`（可先 `dry_run=1` 看提示词）→ `shot_status(id)` → 全部 done → `assemble_storyboard(id)` → `qa_report(id)` 质检。**分镜逐镜生成也要先过计费门**（`confirm=1` 才提交）。
 
 ## 2. 口播模式状态机（唯一「下一步」）
 
@@ -52,7 +54,7 @@ draft → source → copy → audio → video → done
 
 ## 3. 硬门（不可越过）
 
-1. **计费确认**：`gen_video`（RunningHub 云引擎约 0.055 元/秒；`engine=happywan` 约 0.8 元/秒；`engine=local_comfyui` 本地 0 元但约 13 分钟/段）**未经用户明确同意不得调用**。调用前用一句话报：引擎、总时长、预估费用/耗时，等用户点头。
+1. **计费确认**：`gen_video`（**默认引擎 happywan**，480p ≈0.38 元/秒、720p ≈0.75 元/秒、单段 ≤30 秒；`engine=runninghub` 约 0.055 元/秒；`engine=local_comfyui` 本地 0 元但约 13 分钟/段）**未经用户明确同意不得调用**。调用前用一句话报：引擎、总时长、预估费用/耗时，等用户点头。
 2. **改文案会清空下游**：`update_project(copy_text=…)` / `rewrite_copy` / `humanize_copy` 之后，配音与成片视为失效，要明确告诉用户「配音/成片需要重做」。
 3. **异步不忙等**：`gen_video` 返回后只做一次 `video_status`，running 就告诉用户「已提交，预计 X 分钟，回来说一声/我稍后再查」，不要把轮询写成死循环。
 4. **失败先读错误**：工具返回 `ok=false` 时把 `error.message` 原文给用户，按 `references/gates.md` §失败恢复 处理，不重复提交同一个会扣费的任务。
@@ -62,7 +64,7 @@ draft → source → copy → audio → video → done
 
 | 要什么 | 读哪篇 |
 |---|---|
-| 45 个工具的完整参数 / 返回 / 前置条件 / 计费 | `references/tools.md` |
+| 54 个工具的完整参数 / 返回 / 前置条件 / 计费 | `references/tools.md` |
 | 口播模式 8 步操作配方 + 常用参数值 | `references/monologue.md` |
 | 分镜模式（v0.23+）配方与上线状态 | `references/storyboard.md` |
 | 确认门话术、异步轮询、失败恢复 | `references/gates.md` |

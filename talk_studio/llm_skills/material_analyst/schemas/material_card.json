@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "required": ["caption", "description", "subjects", "scene", "light", "text_in_image", "usable_as", "suggested_role", "quality"],
+  "properties": {
+    "caption": {"type": "string", "description": "一句话看点，≤20 字，口语，可当卖点/字幕"},
+    "description": {"type": "string", "description": "客观画面描述 30~70 字：谁/什么、在画面哪里、在做什么、可辨认的视觉特征"},
+    "subjects": {"type": "array", "items": {"type": "string"}, "description": "画面主体 1~4 个短名词"},
+    "scene": {"type": "string", "description": "场景类型：门头外景/室内大厅/吧台/座位区/桌面特写/庭院或露台/街景/人物出镜/其他"},
+    "light": {"type": "string", "description": "光线：自然光/暖色射灯/逆光/阴天散射光/室内混合光…"},
+    "text_in_image": {"type": "array", "items": {"type": "string"}, "description": "画面里清晰可读的文字原样抄录，最多 8 条；没有就 []"},
+    "usable_as": {"type": "array", "items": {"type": "string", "enum": ["first_frame", "ref", "empty_shot", "detail", "proof"]}, "description": "可作什么用（多选）"},
+    "suggested_role": {"type": "string", "enum": ["first_frame", "ref", "empty_shot", "detail", "proof"], "description": "最推荐的一种用途（单选）"},
+    "quality": {"type": "string", "enum": ["good", "fair", "poor"], "description": "good 可直接用 / fair 有瑕疵 / poor 不建议用"}
+  }
+}

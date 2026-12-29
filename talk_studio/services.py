@@ -1,11 +1,16 @@
-"""talk_studio 外部服务适配：百炼 CosyVoice 配音 / 声音复刻、DeepSeek 文案、RunningHub 数字人视频应用。
+"""talk_studio 外部服务适配：DeepSeek 文案、百炼视觉（qwen3-vl）、RunningHub 视频应用。
 
-全部只读环境变量（Desktop 设置已注入进程 env），不把 Key 写入插件文件。
+Key 取值顺序（v0.32.0）：先读环境变量（Desktop 已注入进程 env）；env 为空时回落到
+D:/DesktopAgent/data/config/settings.json（provider_keys / integration_keys）。
+不把 Key 写入插件文件。
+
+注意：本文件里的 TTS / 声音复刻 / 合成函数（cosyvoice_tts / qwen_tts / synth_tts /
+enroll_voice / enroll_voice_qwen / download_voice_ref 等）自 v0.32.0 起已 deprecated，
+插件内不再调用（分镜只走 HappyWan「音色参考」= 上传的参考音频样本），仅保留备用。
 """
 from __future__ import annotations
 
 import base64
-import copy
 import json
 import mimetypes
 import os
@@ -23,16 +28,56 @@ DEEPSEEK_BASE = "https://api.deepseek.com/v1"
 DEEPSEEK_MODEL = "deepseek-flash"
 
 
+_SETTINGS_PATH = Path(r"D:\DesktopAgent\data\config\settings.json")
+_SETTINGS_CACHE: dict[str, Any] = {"mtime": None, "data": {}}
+
+
+def _load_settings_json() -> dict[str, Any]:
+    """读取 Desktop settings.json（按 mtime 缓存，读不到返回 {}）。"""
+    try:
+        mt = _SETTINGS_PATH.stat().st_mtime
+    except OSError:
+        return {}
+    if _SETTINGS_CACHE.get("mtime") == mt:
+        return _SETTINGS_CACHE.get("data") or {}
+    try:
+        data = json.loads(_SETTINGS_PATH.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    _SETTINGS_CACHE["mtime"] = mt
+    _SETTINGS_CACHE["data"] = data
+    return data
+
+
+def _settings_key(section: str, *names: str) -> str:
+    """从 settings.json 的 section（provider_keys / integration_keys）里按顺序取第一个非空 Key。"""
+    sec = _load_settings_json().get(section)
+    if not isinstance(sec, dict):
+        return ""
+    for n in names:
+        v = sec.get(n)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return ""
+
+
 def dashscope_key() -> str:
     return (
         os.environ.get("DASHSCOPE_PAYG_API_KEY")
         or os.environ.get("DASHSCOPE_API_KEY")
+        or _settings_key("provider_keys", "dashscope_payg", "dashscope")
         or ""
     ).strip()
 
 
 def deepseek_key() -> str:
-    return (os.environ.get("DEEPSEEK_API_KEY") or "").strip()
+    return (
+        os.environ.get("DEEPSEEK_API_KEY")
+        or _settings_key("provider_keys", "deepseek")
+        or ""
+    ).strip()
 
 
 # ---------------------------------------------------------------- DeepSeek LLM
@@ -55,7 +100,91 @@ def deepseek_chat(messages: list[dict[str, str]], *, temperature: float = 0.8, t
     return (data["choices"][0]["message"].get("content") or "").strip()
 
 
-# ---------------------------------------------------------------- 百炼 CosyVoice
+# ---------------------------------------------------------------- 百炼 多模态（看素材图：qwen3-vl-plus）
+
+VISION_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+VISION_MODEL = "qwen3-vl-plus"
+
+
+def image_size(path: Path) -> tuple[int, int]:
+    """读图片宽高；读不到返回 (0, 0)。"""
+    try:
+        from PIL import Image
+
+        with Image.open(path) as im:
+            return int(im.size[0]), int(im.size[1])
+    except Exception:  # noqa: BLE001
+        return 0, 0
+
+
+def _image_data_uri(path: Path, max_side: int = 1024) -> str:
+    """图片压到最长边 ≤ max_side 的 JPEG data URI（省 token）；PIL 不可用或打不开时退回原文件 base64。"""
+    try:
+        import io
+
+        from PIL import Image
+
+        with Image.open(path) as im:
+            im.load()
+            if im.mode not in ("RGB", "L"):
+                im = im.convert("RGB")
+            w, h = im.size
+            side = max(w, h)
+            if side > max_side > 0:
+                r = max_side / float(side)
+                im = im.resize((max(1, int(w * r)), max(1, int(h * r))))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=85)
+            raw = buf.getvalue()
+        return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+    except Exception:  # noqa: BLE001
+        raw = path.read_bytes()
+        ctype = mimetypes.guess_type(path.name)[0] or "image/jpeg"
+        return f"data:{ctype};base64," + base64.b64encode(raw).decode("ascii")
+
+
+def vision_chat(image_path: Path, system: str, user_text: str, *, model: str = "", temperature: float = 0.2,
+                max_side: int = 1024, timeout: int = 120) -> str:
+    """百炼多模态（DashScope OpenAI 兼容接口，默认 qwen3-vl-plus）看一张图，返回模型文本（一般要求是 JSON）。
+
+    注意：这里不做 JSON 解析，由调用方解析；HTTP 错误抛 RuntimeError（带响应正文前 300 字）。
+    """
+    key = dashscope_key()
+    if not key:
+        raise RuntimeError("未配置百炼 API Key（DASHSCOPE_PAYG_API_KEY / DASHSCOPE_API_KEY）")
+    p = Path(image_path)
+    if not p.is_file():
+        raise RuntimeError(f"图片不存在：{p.name}")
+    uri = _image_data_uri(p, max_side)
+    payload = {
+        "model": (model or VISION_MODEL),
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": uri}},
+                {"type": "text", "text": user_text},
+            ]},
+        ],
+        "temperature": temperature,
+        "response_format": {"type": "json_object"},
+    }
+    req = urllib.request.Request(
+        VISION_BASE + "/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", "replace")[:300]
+        raise RuntimeError(f"视觉模型调用失败（HTTP {exc.code}）：{body}") from exc
+    return (data["choices"][0]["message"].get("content") or "").strip()
+
+
+
+# ---------------------------------------------------------------- 百炼 CosyVoice（deprecated v0.32.0：插件内已不调用）
 
 def enroll_voice(name: str, audio_path: Path, model: str = "cosyvoice-v3.5-plus") -> str:
     """用参考音频创建一个克隆音色，返回 voice_id。"""
@@ -122,7 +251,6 @@ def split_tts_paragraphs(text: str) -> list[str]:
 # 语气标记：写在文案里的【笑】【停顿】【轻声】…，TTS 层解析成真实的停顿/笑声/语气
 # 注意：CosyVoice v3.5 不支持 SSML（<break>、[laughter] 会被原样念出来），所以由插件在
 # 文本层切段、逐段换 instruction、段间插静音、在【笑】处插入同音色的"哈哈哈"短音频。
-MARKER_HELP = "【停顿】/【停顿400】【笑】【叹气】【轻声】…【/轻声】【重音】…【/重音】【快】…【/快】【慢】…【/慢】"
 _LAUGH_TEXT, _LAUGH_INSTR = "哈哈哈。", "自然大笑三声，笑出声来。"
 _SIGH_TEXT, _SIGH_INSTR = "唉。", "长叹一口气。"
 _MARKER_RE = None
@@ -326,7 +454,7 @@ def cosyvoice_tts(
     return wav_duration(out_path)
 
 
-# ---------------------------------------------------------------- Qwen-Audio-TTS（可选配音引擎，走捆绑百炼 CLI）
+# ---------------------------------------------------------------- Qwen-Audio-TTS（deprecated v0.32.0：插件内已不调用）
 
 # 百炼 TTS 模型目录（设置页「配音模型」/ 素材库「克隆音色模型」下拉用）。
 # 注意：voice_id 与模型绑定，换模型要用同一段录音重新复刻音色。
@@ -342,8 +470,6 @@ TTS_MODEL_OPTIONS: list[tuple[str, str]] = [
     ("qwen-audio-3.0-tts-flash", "Qwen-Audio-TTS 3.0 Flash"),
 ]
 
-QWEN_TTS_MODELS = ("qwen-audio-3.1-tts-plus", "qwen-audio-3.1-tts-flash")
-
 
 def is_qwen_tts(model: str) -> bool:
     return str(model or "").strip().lower().startswith("qwen-audio") or str(model or "").strip().lower().startswith("qwen-tts") or str(model or "").strip().lower().startswith("qwen3-tts")
@@ -357,12 +483,6 @@ def tts_model_family(model: str) -> str:
     if m.startswith("cosyvoice"):
         return "cosyvoice"
     return m
-
-
-def tts_models_for(model: str) -> list[tuple[str, str]]:
-    """某音色可选的合成模型：同家族、可复用该克隆音色的型号。"""
-    fam = tts_model_family(model)
-    return [(k, label) for k, label in TTS_MODEL_OPTIONS if tts_model_family(k) == fam]
 
 
 def _bailian_cli_paths() -> tuple[Path, Path]:
@@ -551,23 +671,6 @@ def synth_tts(*, model: str, voice_id: str, text: str, out_path: Path, speech_ra
                          speech_rate=speech_rate, instruction=instruction, pause_ms=pause_ms)
 
 
-def _fix_wav_header(path: Path) -> None:
-    """百炼流式 WAV 的 RIFF/data 长度是占位值（0x7FFFFFFF），改写成真实长度。"""
-    try:
-        size = path.stat().st_size
-        data = bytearray(path.read_bytes())
-        if len(data) < 44 or data[0:4] != b"RIFF" or data[8:12] != b"WAVE":
-            return
-        pos = data.find(b"data", 12)
-        if pos < 0:
-            return
-        data[4:8] = (size - 8).to_bytes(4, "little")
-        data[pos + 4:pos + 8] = (size - (pos + 8)).to_bytes(4, "little")
-        path.write_bytes(bytes(data))
-    except Exception:
-        pass
-
-
 def wav_duration(path: Path) -> float:
     try:
         with wave.open(str(path), "rb") as w:
@@ -582,26 +685,6 @@ def wav_duration(path: Path) -> float:
         return round(max(0.0, (size - 44) / 48000.0), 3)
 
 
-def audio_duration_any(path: Path) -> float:
-    """优先 wave；否则用 ffprobe；再不然按字节粗估。"""
-    if path.suffix.lower() == ".wav":
-        d = wav_duration(path)
-        if d:
-            return d
-    try:
-        import subprocess
-
-        out = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
-        return round(float(out.stdout.strip()), 3)
-    except Exception:
-        return round(path.stat().st_size / 32000.0, 3)
-
-
 # ---------------------------------------------------------------- RunningHub AI 应用（数字人视频）
 
 RH_HOST = "https://www.runninghub.cn"
@@ -610,7 +693,12 @@ DEFAULT_RH_APP_ID = "2132020791385616385"
 
 
 def rh_key() -> str:
-    return (os.environ.get("RH_API_KEY") or os.environ.get("RUNNINGHUB_API_KEY") or "").strip()
+    return (
+        os.environ.get("RH_API_KEY")
+        or os.environ.get("RUNNINGHUB_API_KEY")
+        or _settings_key("integration_keys", "runninghub")
+        or ""
+    ).strip()
 
 
 def _rh_http(url, *, payload=None, params=None, timeout=120, method=None, data=None, headers=None):
@@ -692,15 +780,29 @@ def rh_app_nodes(webapp_id: str) -> list[dict[str, Any]]:
     return list(nodes)
 
 
+# 素材加载节点「空槽」的写法（与 RunningHub apiCallDemo 的默认空值一致：图=""，视频/音频="None"）
+_MEDIA_SLOT_EMPTY = {"LoadImage": "", "LoadVideo": "None", "LoadAudio": "None"}
+
+
 def rh_app_submit(webapp_id: str, overrides: dict[str, dict[str, str]]) -> str:
-    """overrides: {nodeId: {fieldName: value}}；value 以 @file: 开头表示先上传本地文件。"""
+    """overrides: {nodeId: {fieldName: value}}；value 以 @file: 开头表示先上传本地文件。
+
+    v0.30.5：webapp 的 apiCallDemo 节点表里 LoadImage/LoadVideo/LoadAudio 带着作者 demo 留下的示例素材
+    （LoadImage 图01..图10 十张 openapi/... 示例图）——没被 overrides 覆盖的素材槽一律清空，
+    只把本次真正要传的参考图 / 音频（@file）发给模型。
+    """
     key = rh_key()
     if not key:
         raise RuntimeError("未配置 RunningHub API Key（Desktop 设置 → AIGC 平台 → RunningHub）")
     nodes = rh_app_nodes(webapp_id)
     for n in nodes:
-        ov = (overrides.get(str(n.get("nodeId"))) or {}).get(str(n.get("fieldName")))
+        nid = str(n.get("nodeId"))
+        fn = str(n.get("fieldName"))
+        ov = (overrides.get(nid) or {}).get(fn)
         if ov is None:
+            nm = str(n.get("nodeName") or "")
+            if nm in _MEDIA_SLOT_EMPTY:
+                n["fieldValue"] = _MEDIA_SLOT_EMPTY[nm]
             continue
         if isinstance(ov, str) and ov.startswith("@file:"):
             ov = rh_app_upload(Path(ov[6:]))

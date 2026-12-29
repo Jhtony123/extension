@@ -6,8 +6,8 @@
 
 | 工具 | 计费 | 报价话术模板 |
 |---|---|---|
+| `gen_video(engine="happywan")`（**默认**） | 480p ≈0.38 元/秒（720p ≈0.75） | 「HappyWan 参考生视频 480p，约 X 秒 ≈ Y 元，按停顿分 N 段（每段 ≤30 秒），确认提交吗？」 |
 | `gen_video(engine="runninghub")` | 约 0.055 元/秒 | 「数字人视频走 RunningHub，约 X 秒 ≈ Y 元，约 N 分钟，确认提交吗？」 |
-| `gen_video(engine="happywan")` | 约 0.8 元/秒 | 「HappyWan 参考生视频约 0.8 元/秒，X 秒 ≈ Y 元，按停顿分 N 段，每段 3~5 分钟，确认吗？」 |
 | `gen_video(engine="local_comfyui")` | 0 元 | 「走本地 ComfyUI，不花钱，但约 13 分钟/段、串行 N 段，确认现在开始吗？」 |
 | `illustrate(provider="runninghub")` | 计费（张数） | 「配图走 RunningHub，X 张，确认吗？」 |
 | `illustrate(provider="comfyui")` | 0 元 | 本地，可直接跑（ComfyUI 没开要提示） |

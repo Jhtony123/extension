@@ -1,0 +1,51 @@
+{
+  "type": "object",
+  "required": ["title", "total_sec", "structure", "shots"],
+  "properties": {
+    "title": {"type": "string", "description": "分镜标题，≤20 字"},
+    "total_sec": {"type": "number", "description": "目标总时长（秒）"},
+    "angle": {"type": "string", "description": "这条说给谁听（一句话，≤20 字）"},
+    "hook_type": {"type": "string", "description": "钩子类型：数字型 / 反常识型 / 冲突型 / 悬念型 / 利益型 / 身份型 / 共鸣型 / 生活流型"},
+    "hook_line": {"type": "string", "description": "首镜台词原文（≤16 字，含数字/时间/对比/疑问/共鸣 之一）"},
+    "structure": {
+      "type": "array",
+      "description": "场景结构 3~5 个",
+      "items": {
+        "type": "object",
+        "required": ["no", "name"],
+        "properties": {
+          "no": {"type": "integer", "description": "场景编号 1..k"},
+          "name": {"type": "string", "description": "场景名（如 门头 / 大厅 / 吧台 / 庭院）"},
+          "desc": {"type": "string", "description": "一句话场景说明"},
+          "ref_materials": {"type": "array", "items": {"type": "string"}, "description": "该场景主参考图 id，如 m:14"}
+        }
+      }
+    },
+    "shots": {
+      "type": "array",
+      "description": "逐镜脚本（按时间顺序）",
+      "items": {
+        "type": "object",
+        "required": ["idx", "t0", "t1", "scene_no", "scene_name", "shot_size", "camera", "action", "evidence", "light", "ref_materials", "speaker", "dialogue", "performance", "sfx"],
+        "properties": {
+          "idx": {"type": "integer", "description": "镜头编号 1..N"},
+          "t0": {"type": "number", "description": "开始秒"},
+          "t1": {"type": "number", "description": "结束秒"},
+          "scene_no": {"type": "integer", "description": "所属场景编号"},
+          "scene_name": {"type": "string", "description": "所属场景名"},
+          "shot_size": {"type": "string", "description": "景别 + 角度"},
+          "camera": {"type": "string", "description": "运镜"},
+          "action": {"type": "string", "description": "画面与动作 30~80 字（只写素材卡 description 里有、或 ref 图里看得见的）"},
+          "evidence": {"type": "string", "description": "信息任务：`[B0x] 观众知道：___`（禁止用 交代/展示/呈现/描绘/表现 开头）；首镜 `[B01][钩子:类型] 观众知道：…`；纯气氛镜 `[B0x] 演绎（无事实断言）`"},
+          "light": {"type": "string", "description": "光线"},
+          "ref_materials": {"type": "array", "items": {"type": "string"}, "description": "参考图 id 1~2 个，如 m:14；同一张图全片最多用 3 镜"},
+          "ref_voice": {"type": "string", "description": "音色参考素材 id（有音频素材才填），如 m:21；没有填 \"\""},
+          "speaker": {"type": "string", "enum": ["画外音旁白", "博主出镜口播", "无人声"]},
+          "dialogue": {"type": "string", "description": "台词原文：对一个人说话、每句有新信息；≤ 时长×3.5 字（不含标点），单句 ≤14 字；没有新信息就留空（speaker=无人声）；不写画面词、不复述 action、不押韵对仗"},
+          "performance": {"type": "string", "description": "表演/情绪/表情"},
+          "sfx": {"type": "string", "description": "音效 / BGM 提示，可空"}
+        }
+      }
+    }
+  }
+}

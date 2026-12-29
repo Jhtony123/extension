@@ -54,7 +54,7 @@ gen_video_prompt(id, extra="多用手势、表情松弛")        # 可选：预�
 gen_video(id, engine="runninghub", prompt_extra="…")
 video_status(id)                                       # 提交后查一次；running 就告知用户稍后再查
 ```
-- 引擎选择：`runninghub` 0.055 元/秒（默认）；`happywan` 0.8 元/秒（效果最好、按停顿≤10s 分段）；`local_comfyui` 0 元（约 13 分钟/段串行）。
+- 引擎选择：`happywan`（**默认**，480p ≈0.38 元/秒，按停顿 ≤30 秒分段，效果最好）；`runninghub` 0.055 元/秒；`local_comfyui` 0 元（约 13 分钟/段串行）。
 - `engine` 留空用设置 `video_engine`——先用 `get_settings` 看看再报价。
 - 视频需要的两件东西：**形象图**（`avatar_id`，没有就 `add_avatar` 后 `update_project(avatar_id=…)`）与**配音**（`audio_file`）。
 - 全部片段完成后 `video_status` 会自动拼接并登记成片版本（kind=avatar）。

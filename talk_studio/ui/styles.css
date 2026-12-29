@@ -18,6 +18,9 @@
   --radius-lg: 12px;
   --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  --card-min: 220px;
+  --rail-w: 200px;
+  --side-w: 320px;
 }
 
 * { box-sizing: border-box; }
@@ -25,7 +28,7 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); fon
 h1, h2 { margin: 0; font-weight: 700; }
 a { color: var(--acid); }
 
-.shell { max-width: 1180px; margin: 0 auto; padding: 14px 16px 40px; }
+.shell { max-width: min(100%, 1600px); margin: 0 auto; padding: 14px 16px 40px; }
 
 .head {
   display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
@@ -111,7 +114,7 @@ audio, video { width: 100%; margin-top: 10px; border-radius: var(--radius-md); b
 .details { margin-top: 8px; }
 .details summary { cursor: pointer; color: var(--fg-muted); font-size: 12px; margin-bottom: 6px; }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-top: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr)); gap: 10px; margin-top: 12px; }
 .card {
   background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md);
   padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
@@ -130,7 +133,7 @@ audio, video { width: 100%; margin-top: 10px; border-radius: var(--radius-md); b
 .tbl td.st-bad { color: var(--danger); }
 .tbl td.st-run { color: var(--cyan); }
 
-.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min)), 1fr)); gap: 10px; margin-bottom: 8px; }
 
 .toast {
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
@@ -152,7 +155,7 @@ audio, video { width: 100%; margin-top: 10px; border-radius: var(--radius-md); b
 
 /* ---- 项目卡片（首页） ---- */
 .home-title { font-size: 15px; color: var(--fg); }
-.proj-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.proj-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr)); gap: 12px; }
 .proj-card {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
   overflow: hidden; display: flex; flex-direction: column; cursor: pointer;
@@ -173,17 +176,17 @@ audio, video { width: 100%; margin-top: 10px; border-radius: var(--radius-md); b
 .proj-card__actions .btn { flex: 1 1 auto; min-width: 0; }
 
 /* ---- 项目素材 ---- */
-.mat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
-.mat-item { background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; display: flex; flex-direction: column; }
-.mat-item__media { background: #000; aspect-ratio: 16 / 10; display: flex; align-items: center; justify-content: center; }
+.mat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr)); gap: 10px; margin-top: 10px; }
+.mat-item { background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.mat-item__media { background: #000; aspect-ratio: 3 / 4; display: flex; align-items: center; justify-content: center; }
 .mat-item__media img, .mat-item__media video { width: 100%; height: 100%; margin: 0; border-radius: 0; object-fit: cover; max-height: none; }
 .mat-item__media .ico { font-size: 22px; color: var(--fg-muted); }
-.mat-item__body { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
-.mat-item__name { font-size: 11px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mat-item__body { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mat-item__name { font-size: 11px; color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mat-item .btn { width: 100%; }
 
 /* ---- 成片版本 ---- */
-.out-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+.out-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr)); gap: 10px; margin-top: 10px; }
 .out-item { background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; display: flex; flex-direction: column; }
 .out-item.is-final { border-color: var(--acid); box-shadow: 0 0 0 1px var(--acid) inset; }
 .out-item__media { background: #000; aspect-ratio: 16 / 10; display: flex; align-items: center; justify-content: center; }
@@ -195,3 +198,108 @@ audio, video { width: 100%; margin-top: 10px; border-radius: var(--radius-md); b
 .out-item__actions .btn { flex: 1 1 auto; min-width: 0; padding: 4px 8px; }
 /* 主按钮「设为最终成品」独占一行；其余（另存为/打开目录/删除）在下一行等分卡片宽度，窄卡片也不会把「删除」挤出卡片被裁掉 */
 .out-item__actions .btn--primary { flex: 1 1 100%; }
+
+/* ---- 分镜工作台 ---- */
+.sb-shots { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.sb-shot { background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 10px 12px; }
+.sb-shot__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sb-shot__edit { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.sb-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr)); gap: 10px; margin-top: 10px; }
+.sb-card { background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 10px; min-width: 0; }
+.sb-card .card__title { min-width: 0; }
+.sb-card .card__title span { overflow: hidden; text-overflow: ellipsis; }
+.sb-tts__row, .sb-video { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); margin-top: 6px; }
+.sb-prompts details { margin-top: 6px; }
+.sb-prompts pre { white-space: pre-wrap; font-size: 11px; background: var(--s2); padding: 8px; border-radius: 6px; }
+
+.sb-cast__block { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 8px; }
+.sb-cast__block h3 { margin: 0 0 6px; font-size: 13px; }
+.sb-bgms { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.sb-bgms .empty { color: var(--muted, #888); font-size: 12px; }
+.sb-video__prompt { flex-basis: 100%; }
+.sb-video__prompt pre { white-space: pre-wrap; font-size: 11px; background: var(--s2); padding: 8px; border-radius: 6px; }
+
+.sb-seg { background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 10px 12px; margin-top: 8px; }
+.sb-seg__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sb-seg__refs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.sb-seg__ref { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--muted, #888); }
+.sb-seg__ref img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+.sb-seg__ref i { font-style: normal; }
+.sb-seg__clips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.sb-seg__clip { margin: 0; display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted, #888); }
+.sb-seg__clip video { max-width: 180px; border-radius: 6px; }
+.sb-seg__prompt { flex-basis: 100%; margin-top: 6px; }
+.sb-seg__prompt pre { white-space: pre-wrap; font-size: 11px; background: var(--s2); padding: 8px; border-radius: 6px; }
+.sb-seg__prompt-edit { width: 100%; box-sizing: border-box; min-height: 180px; white-space: pre-wrap; font-size: 12px; line-height: 1.5; font-family: inherit; background: var(--s2); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-top: 6px; resize: vertical; }
+.sb-seg__prompt-tools { margin-top: 6px; }
+.sb-seg__prompt-ins { flex: 1 1 260px; min-width: 220px; }
+
+/* ---- 二次设计：三栏工作区 / 徽章 / 断点 ---- */
+.ws { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--side-w); gap: 12px; align-items: start; }
+.ws-rail { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 12px; }
+.ws-rail__item, .ws-rail__cast {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--line);
+  border-radius: var(--radius-md); padding: 8px 10px; cursor: pointer; text-align: left;
+}
+.ws-rail__item.is-active { border-color: var(--acid); color: var(--acid); }
+.ws-rail__item.is-locked { opacity: 0.45; }
+.ws-rail__dot { margin-left: auto; font-size: 11px; color: var(--fg-muted); }
+.ws-main { min-width: 0; }
+.ws-side {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  padding: 12px; position: sticky; top: 12px; min-width: 0;
+}
+.ws-side h2 { font-size: 14px; margin-bottom: 8px; }
+.ws-next { display: flex; align-items: center; gap: 10px; margin: 8px 0 16px; flex-wrap: wrap; }
+.nav-task-badge { margin-left: 4px; font-size: 11px; color: var(--warn); }
+.state-badge {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700;
+  padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--fg-muted);
+}
+.state-badge[data-state="queued"] { color: var(--cyan); border-color: rgba(34, 211, 238, 0.4); }
+.state-badge[data-state="running"] { color: var(--warn); border-color: rgba(251, 191, 36, 0.45); animation: pulse 1.6s ease-in-out infinite; }
+.state-badge[data-state="done"] { color: var(--ok); border-color: rgba(52, 211, 153, 0.4); }
+.state-badge[data-state="failed"] { color: var(--danger); border-color: rgba(244, 63, 94, 0.45); cursor: pointer; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+.seg-progress { height: 6px; background: var(--s2); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+.seg-progress > i { display: block; height: 100%; width: 0; background: var(--cyan); transition: width 200ms ease; }
+.sb-shot { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; }
+.sb-shot__thumb { width: 64px; height: 114px; object-fit: cover; border-radius: 6px; background: #000; }
+.sb-shot__body { min-width: 0; }
+.sb-seg__clip video, .sb-final video, #sb-final video { aspect-ratio: 9 / 16; width: min(180px, 100%); max-height: none; object-fit: contain; }
+.modal {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; z-index: 80;
+}
+.modal[hidden] { display: none; }
+.modal__card { background: var(--elev); border: 1px solid var(--line); border-radius: 16px; padding: 16px; width: min(480px, calc(100% - 32px)); }
+#sb-step-cast.is-drawer {
+  position: fixed; right: 16px; top: 72px; bottom: 16px; width: min(420px, calc(100% - 32px));
+  overflow: auto; z-index: 70; box-shadow: 0 8px 32px rgba(0,0,0,0.45);
+}
+
+@media (min-width: 1360px) {
+  :root { --card-min: 260px; --rail-w: 200px; --side-w: 320px; }
+  .ws { grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--side-w); }
+}
+@media (min-width: 1100px) and (max-width: 1359px) {
+  :root { --card-min: 220px; --rail-w: 64px; }
+  .ws { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
+  .ws-rail__label { display: none; }
+  .ws-side { position: fixed; right: 12px; top: 72px; width: min(320px, calc(100% - 24px)); z-index: 60; }
+  .ws-side.is-collapsed { display: none; }
+}
+@media (min-width: 768px) and (max-width: 1099px) {
+  :root { --card-min: 220px; }
+  .ws { grid-template-columns: 1fr; }
+  .ws-rail { flex-direction: row; flex-wrap: wrap; position: static; }
+  .ws-side { position: fixed; left: 12px; right: 12px; bottom: 12px; top: auto; z-index: 60; }
+  .ws-side.is-collapsed { display: none; }
+}
+@media (max-width: 767px) {
+  :root { --card-min: 160px; }
+  .ws { grid-template-columns: 1fr; }
+  .ws-rail { flex-direction: row; flex-wrap: wrap; position: static; }
+  .proj-cards, .mat-grid, .sb-cards, .cards, .out-list { grid-template-columns: 1fr; }
+  .ws-side { position: fixed; left: 8px; right: 8px; bottom: 8px; top: auto; z-index: 60; }
+}

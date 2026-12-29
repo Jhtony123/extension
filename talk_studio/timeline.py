@@ -9,12 +9,7 @@
 """
 from __future__ import annotations
 
-import json
-import math
-import os
 import subprocess
-import tempfile
-import wave
 from pathlib import Path
 from typing import Any
 
@@ -25,26 +20,6 @@ SR = 16000
 
 def _run(cmd: list[str], *, cwd: str | None = None, timeout: int = 3600) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
-
-
-def probe_video(path: str | Path) -> dict[str, Any]:
-    r = _run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,r_frame_rate",
-              "-of", "json", str(path)], timeout=120)
-    try:
-        d = json.loads(r.stdout or "{}")
-    except Exception:  # noqa: BLE001
-        d = {}
-    out = {"duration": 0.0, "width": 0, "height": 0}
-    try:
-        out["duration"] = float((d.get("format") or {}).get("duration") or 0)
-    except Exception:  # noqa: BLE001
-        pass
-    for s in d.get("streams") or []:
-        if s.get("codec_type") == "video":
-            out["width"] = int(s.get("width") or 0)
-            out["height"] = int(s.get("height") or 0)
-            break
-    return out
 
 
 def read_pcm16k(audio_or_video: str | Path) -> list[float]:
@@ -362,123 +337,77 @@ def timeline_ass(
     return "\n".join(head + events) + "\n"
 
 
-# ---------------------------------------------------------------- BGM（古筝拨弦，内置合成）
+# ---------------------------------------------------------------- 逐镜拼接（v0.27.0 分镜模式）
 
-def synth_guzheng(out_path: str | Path, duration: float = 90.0) -> str:
-    """程序合成一段安静的古筝拨弦垫乐（Karplus-Strong，D 宫五声音阶）。"""
-    import numpy as np
+def has_audio(path: str | Path) -> bool:
+    """文件里有没有音轨（ffprobe）。"""
+    r = _run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_type",
+              "-of", "csv=p=0", str(path)], timeout=120)
+    return bool((r.stdout or "").strip())
 
-    sr = 48000
-    n = int(sr * duration)
-    rng = np.random.default_rng(20261219)
 
-    def ks_pluck(freq: float, dur: float, decay: float = 0.9975, seed: int = 0, soft: float = 0.55):
-        nn = int(dur * sr)
-        npd = max(2, int(round(sr / freq)))
-        r2 = np.random.default_rng(seed)
-        buf = r2.uniform(-1, 1, npd)
-        for _ in range(2):
-            buf = soft * buf + (1 - soft) * np.roll(buf, 1)
-        out = np.zeros(nn)
-        idx = 0
-        prev = 0.0
-        for i in range(nn):
-            v = buf[idx]
-            out[i] = v
-            nv = decay * 0.5 * (v + prev)
-            prev = v
-            buf[idx] = nv
-            idx += 1
-            if idx == npd:
-                idx = 0
-        a = int(0.004 * sr)
-        out[:a] *= np.linspace(0, 1, a)
-        return out
+def concat_clips(
+    clips: list[dict[str, Any]],
+    out_path: str | Path,
+    *,
+    width: int,
+    height: int,
+    fps: int = 30,
+    crf: int = 16,
+    preset: str = "veryfast",
+) -> Path:
+    """逐镜 mp4 依次拼接成一条音画连续的视频（分镜模式 v0.27.0）。
 
-    L = np.zeros(n)
-    R = np.zeros(n)
-
-    def add(sig, start, amp, pan):
-        s = int(start * sr)
-        if s >= n:
-            return
-        m = min(len(sig), n - s)
-        gl = math.sqrt((1 - pan) / 2)
-        gr = math.sqrt((1 + pan) / 2)
-        L[s:s + m] += sig[:m] * amp * gl
-        R[s:s + m] += sig[:m] * amp * gr
-
-    D3, E3, Fs3, A3, B3 = 146.83, 164.81, 185.00, 220.00, 246.94
-    D4, E4, Fs4, A4, B4 = 293.66, 329.63, 369.99, 440.00, 493.88
-    D5, A5 = 587.33, 880.00
-    step = 0.70
-    patterns = [
-        [D3, None, D4, A4, Fs4, None, E4, D4],
-        [A3, None, E4, B4, A4, None, Fs4, E4],
-        [D3, None, A4, D5, B4, A4, Fs4, None],
-        [B3, None, Fs4, E4, D4, None, E4, A3],
-    ]
-    t = 0.0
-    k = 0
-    while t < duration - 3.0:
-        pat = patterns[(k // 8) % len(patterns)]
-        for i, f in enumerate(pat):
-            tt = t + i * step
-            if tt > duration - 4.0:
-                break
-            if tt < 8.0 and i % 2 == 1:
-                continue
-            if f is not None:
-                amp = 0.62 + 0.10 * rng.random()
-                if i == 0:
-                    amp *= 1.12
-                pan = 0.35 if (i % 2 == 0) else -0.35
-                add(ks_pluck(f, 4.0, 0.9975, int(tt * 100), 0.55), tt, amp * 0.33, pan)
-                if i in (2, 3) and rng.random() < 0.5:
-                    add(ks_pluck(f * 2, 2.4, 0.996, int(tt * 77), 0.6), tt + 0.02, amp * 0.10, -pan)
-        t += len(pat) * step
-        k += 1
-
-    x = np.arange(n) / sr
-    drone = 0.075 * np.sin(2 * np.pi * 73.42 * x) + 0.045 * np.sin(2 * np.pi * 110.0 * x + 0.5)
-    drone *= 0.65 + 0.35 * np.sin(2 * np.pi * 0.07 * x)
-    L += drone
-    R += drone
-
-    ir_n = int(2.2 * sr)
-    ir = rng.standard_normal(ir_n) * np.exp(-np.arange(ir_n) / (0.55 * sr))
-    ir[: int(0.012 * sr)] = 0
-    ir /= np.sqrt(np.sum(ir ** 2))
-
-    def rev(sig):
-        m = len(sig) + ir_n - 1
-        nfft = 1 << (m - 1).bit_length()
-        return np.fft.irfft(np.fft.rfft(sig, nfft) * np.fft.rfft(ir, nfft), nfft)[: len(sig)]
-
-    mL = 0.75 * L + 0.45 * rev(L)
-    mR = 0.75 * R + 0.45 * rev(R)
-    fi = int(2.0 * sr)
-    fo = int(3.5 * sr)
-    mL[:fi] *= np.linspace(0, 1, fi)
-    mR[:fi] *= np.linspace(0, 1, fi)
-    mL[-fo:] *= np.linspace(1, 0, fo)
-    mR[-fo:] *= np.linspace(1, 0, fo)
-    peak = max(float(np.abs(mL).max()), float(np.abs(mR).max())) or 1.0
-    sc = 0.82 / peak
-    mL *= sc
-    mR *= sc
-    stereo = np.empty(n * 2, dtype=np.float64)
-    stereo[0::2] = mL
-    stereo[1::2] = mR
-    pcm = (np.clip(stereo, -1, 1) * 32767).astype(np.int16)
+    clips: [{"file": 路径, "dur": 目标秒数}]（"has_audio" 可传，不传现场 ffprobe）
+    - 统一 scale+pad 到 width×height、fps、48k 立体声
+    - 每镜裁到 dur；视频比 dur 短 → 冻最后一帧补齐（tpad），音频不够 → 补静音（apad）
+    - 无音轨的镜头 → 自动垫 anullsrc 静音
+    """
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(out_path), "wb") as w:
-        w.setnchannels(2)
-        w.setsampwidth(2)
-        w.setframerate(sr)
-        w.writeframes(pcm.tobytes())
-    return str(out_path)
+    if not clips:
+        raise RuntimeError("没有可拼接的镜头")
+    cmd: list[str] = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
+    v_idx: list[int] = []
+    a_idx: list[int] = []
+    k = 0
+    for c in clips:
+        f = Path(c["file"])
+        if not f.is_file():
+            raise RuntimeError(f"镜头文件丢失：{f.name}")
+        d = max(0.2, float(c.get("dur") or 0.0))
+        cmd += ["-i", str(f)]
+        v_idx.append(k)
+        k += 1
+        has_a = c.get("has_audio")
+        if has_a is None:
+            has_a = has_audio(f)
+        if has_a:
+            a_idx.append(v_idx[-1])
+        else:
+            cmd += ["-f", "lavfi", "-t", f"{d:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+            a_idx.append(k)
+            k += 1
+    fc: list[str] = []
+    for i, c in enumerate(clips):
+        d = max(0.2, float(c.get("dur") or 0.0))
+        fc.append(
+            f"[{v_idx[i]}:v]fps={fps},scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
+            f"tpad=stop_mode=clone:stop_duration={d:.3f},trim=duration={d:.3f},setpts=PTS-STARTPTS[v{i}]"
+        )
+        fc.append(
+            f"[{a_idx[i]}:a]aresample=48000,aformat=channel_layouts=stereo,"
+            f"apad=pad_dur={d:.3f},atrim=0:{d:.3f},asetpts=PTS-STARTPTS[a{i}]"
+        )
+    fc.append("".join(f"[v{i}][a{i}]" for i in range(len(clips))) + f"concat=n={len(clips)}:v=1:a=1[vcat][acat]")
+    cmd += ["-filter_complex", ";".join(fc), "-map", "[vcat]", "-map", "[acat]",
+            "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p", "-r", str(fps),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(out_path)]
+    r = _run(cmd, timeout=3600)
+    if r.returncode != 0 or not out_path.is_file() or out_path.stat().st_size < 1024:
+        raise RuntimeError("镜头拼接失败：" + (r.stderr or "")[-600:])
+    return out_path
 
 
 # ---------------------------------------------------------------- 成片合成

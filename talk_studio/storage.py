@@ -27,19 +27,29 @@ DEFAULT_SETTINGS = {
     "video_prompt": "",
     "max_duration": "0",
     "video_chunk_sec": "15",
-    # 数字人视频引擎：runninghub（付费云）/ local_comfyui（本机 ComfyUI MiniMax H3 R2V，0 费用）
-    "video_engine": "runninghub",
+    # 数字人视频引擎默认 happywan（2026-12-27 用户定策）：happywan（RunningHub HappyWan 参考生视频，480p ≈0.38 元/秒）
+    # 其它：runninghub（付费云 Minimax 数字人，约 0.055 元/秒）/ local_comfyui（本机 ComfyUI MiniMax H3 R2V，0 费用）
+    "video_engine": "happywan",
     "comfyui_url": "http://127.0.0.1:8188",
     "local_dh_chunk_sec": "10",
     "local_dh_crop_x": "0.5",
     # Tela 显存预算：auto = 跟手动跑工作流一样让 Tela 自适应显卡；也可指定 24gb / 16gb / 12gb / 8gb / 6gb
     "local_dh_vram": "auto",
     "local_dh_seed": "0",
-    # RunningHub · HappyWan 标准参考生视频（AI 应用 2136051583078191106，付费，约 0.8 元/秒）
+    # RunningHub · HappyWan 标准参考生视频（AI 应用 2136051583078191106）：默认 480p（≈0.38 元/秒；720p ≈0.75 元/秒）
+    # 单段时长上限 30 秒（官方支持 45s 但实测太慢 → 不用；见 douyin-daihuo-video/references/happywan-standard.md）
     "happywan_app_id": "2136051583078191106",
-    "happywan_resolution": "720p",
-    "happywan_chunk_sec": "10",
+    "happywan_resolution": "480p",
+    "happywan_chunk_sec": "30",
     "happywan_scene": "",
+    # HappyWan 提示词【声音设定】：BGM 主题描述（留空=内置默认轻快器乐垫底；none/off/0/无=不要配乐）
+    # 与 环境底音 / 音效描述（留空=默认环境底噪）。写法见 douyin-daihuo-video/references/happywan-bgm-sound.md
+    "happywan_bgm": "",
+    "happywan_sfx": "",
+    # HappyWan 实测单价（元/秒）：480p ≈0.38（2s=0.76 元）｜720p 0.75（8s=6 元）｜1080p 未实测，按 720p×2 估
+    "happywan_price_480p": "0.38",
+    "happywan_price_720p": "0.75",
+    "happywan_price_1080p": "1.5",
     "speech_rate": "1.0",
     "rewrite_style": "natural",
     "tts_tone": "none",
@@ -60,6 +70,18 @@ DEFAULT_SETTINGS = {
     "auto_edit_bgm_vol": "0.12",
     # 成片另存目录（留空 = 桌面）
     "export_dir": "",
+    # 素材视觉分析（v0.23.0 分镜模式）：百炼多模态模型 + 送模型前图片最长边（px）
+    "vision_model": "qwen3-vl-plus",
+    "material_analysis_max_side": "1024",
+    # 分镜脚本（v0.24.0）：默认目标时长 / 单镜时长上限（HappyWan 参考生视频单镜 ≤10 秒）/ 下限
+    "sb_duration": "15",
+    "sb_max_shot_sec": "10",
+    "sb_min_shot_sec": "1.5",
+    # 分镜拆段生成任务（v0.30.0；v0.30.6 默认只在超过单段时长上限时拆段）：一段 = 1~N 个连续镜头（≤30 秒）→ 一次 HappyWan 任务
+    # max_shots=0 不限镜头数；group_by_scene=0 不按场景切 —— ≤30 秒 = 1 段（有限素材不跨段重复用）
+    "sb_seg_max_sec": "30",
+    "sb_seg_max_shots": "0",
+    "sb_seg_group_by_scene": "0",
 }
 
 # 已在百炼账户中创建的克隆音色（首次建库时写入，可在素材库删改）
@@ -99,6 +121,7 @@ def conn() -> Iterator[sqlite3.Connection]:
     c.row_factory = sqlite3.Row
     try:
         c.executescript(SCHEMA)
+        _migrate(c)   # 旧库补列（CREATE TABLE IF NOT EXISTS 不会给已有表加列）
         yield c
         c.commit()
     finally:
@@ -108,9 +131,35 @@ def conn() -> Iterator[sqlite3.Connection]:
 def _migrate(c: sqlite3.Connection) -> None:
     cols = [r[1] for r in c.execute("PRAGMA table_info(ext_talk_studio_projects)").fetchall()]
     for col in ("source_url", "subtitle_file", "subtitle_json", "edit_file", "edit_style", "jy_export", "video_chunks",
-                "timeline_json", "qa_json", "bgm_material_id", "tts_rate", "tts_tone", "tts_model", "video_prompt_extra"):
+                "timeline_json", "qa_json", "bgm_material_id", "tts_rate", "tts_tone", "tts_model", "video_prompt_extra",
+                "script_json", "gen_settings"):
         if col not in cols:
             c.execute(f"ALTER TABLE ext_talk_studio_projects ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+    if "mode" not in cols:
+        c.execute("ALTER TABLE ext_talk_studio_projects ADD COLUMN mode TEXT NOT NULL DEFAULT 'monologue'")
+    mcols = [r[1] for r in c.execute("PRAGMA table_info(ext_talk_studio_materials)").fetchall()]
+    for col in ("role", "analysis_json"):
+        if col not in mcols:
+            c.execute(f"ALTER TABLE ext_talk_studio_materials ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+    for col in ("width", "height"):
+        if col not in mcols:
+            c.execute(f"ALTER TABLE ext_talk_studio_materials ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
+    if "duration" not in mcols:
+        c.execute("ALTER TABLE ext_talk_studio_materials ADD COLUMN duration REAL NOT NULL DEFAULT 0")
+    if "channel" not in mcols:
+        # v0.29.0 素材通道：scene 场景照片 / character 角色图 / bgm BGM 音频（'' = 旧素材）
+        c.execute("ALTER TABLE ext_talk_studio_materials ADD COLUMN channel TEXT NOT NULL DEFAULT ''")
+        c.execute("UPDATE ext_talk_studio_materials SET channel = 'scene' WHERE kind = 'image'")
+    if "voice_id" not in mcols:
+        # v0.29.0 角色 → 音色绑定（ext_talk_studio_voices.voice_id）
+        c.execute("ALTER TABLE ext_talk_studio_materials ADD COLUMN voice_id TEXT NOT NULL DEFAULT ''")
+    scols = [r[1] for r in c.execute("PRAGMA table_info(ext_talk_studio_shots)").fetchall()]
+    if scols:
+        for col in ("audio_file",):
+            if col not in scols:
+                c.execute(f"ALTER TABLE ext_talk_studio_shots ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+        if "audio_dur" not in scols:
+            c.execute("ALTER TABLE ext_talk_studio_shots ADD COLUMN audio_dur REAL NOT NULL DEFAULT 0")
 
 
 # 旧版「每次重新生成都带时间戳另存一份」的产物命名（0.15.0 起改为固定名覆盖）
@@ -175,6 +224,24 @@ def ensure_seed() -> None:
             if cur and str(cur["value"]).strip().lower() == "16gb":
                 c.execute("UPDATE ext_talk_studio_settings SET value = 'auto' WHERE key = 'local_dh_vram'")
             c.execute("INSERT OR REPLACE INTO ext_talk_studio_settings(key, value) VALUES ('local_dh_vram_migrated', '1')")
+        # 0.24.1 一次性迁移：HappyWan 成为默认引擎（480p / 单段 30s）；旧默认值（旧库 seed 写入）一并改到新默认
+        done_defaults = c.execute("SELECT value FROM ext_talk_studio_settings WHERE key = 'happywan_defaults_0241'").fetchone()
+        if not done_defaults:
+            for _k, _old, _new in (("video_engine", "runninghub", "happywan"),
+                                   ("happywan_resolution", "720p", "480p"),
+                                   ("happywan_chunk_sec", "10", "30")):
+                _cur = c.execute("SELECT value FROM ext_talk_studio_settings WHERE key = ?", (_k,)).fetchone()
+                if _cur is not None and str(_cur["value"]).strip() == _old:
+                    c.execute("UPDATE ext_talk_studio_settings SET value = ? WHERE key = ?", (_new, _k))
+            c.execute("INSERT OR REPLACE INTO ext_talk_studio_settings(key, value) VALUES ('happywan_defaults_0241', '1')")
+        # 0.30.6 一次性迁移：拆段默认改为「≤30 秒只做 1 段」（不再按 ≤5 镜 / 场景边界切碎）——旧默认值改回 0
+        seg_defaults = c.execute("SELECT value FROM ext_talk_studio_settings WHERE key = 'sb_seg_defaults_0306'").fetchone()
+        if not seg_defaults:
+            for _k, _old, _new in (("sb_seg_max_shots", "5", "0"), ("sb_seg_group_by_scene", "1", "0")):
+                _cur = c.execute("SELECT value FROM ext_talk_studio_settings WHERE key = ?", (_k,)).fetchone()
+                if _cur is not None and str(_cur["value"]).strip() == _old:
+                    c.execute("UPDATE ext_talk_studio_settings SET value = ? WHERE key = ?", (_new, _k))
+            c.execute("INSERT OR REPLACE INTO ext_talk_studio_settings(key, value) VALUES ('sb_seg_defaults_0306', '1')")
         # 0.15.0 一次性清理：重新生成的产物改为固定文件名覆盖，把旧版遗留的时间戳重复文件清掉
         swept = c.execute("SELECT value FROM ext_talk_studio_settings WHERE key = 'legacy_files_swept'").fetchone()
         if not swept:

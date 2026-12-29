@@ -33,7 +33,7 @@ description: >-
 
 ## 页面常见问答口径
 
-- **报价**：`gen_video` 走 RunningHub 约 0.055 元/秒（`engine=happywan` 约 0.8 元/秒，`local_comfyui` 0 元）；**未经用户明确同意不调 `gen_video`**。其余步骤（改写/标题/配音/字幕/烧制）不额外扣 RunningHub。
+- **报价**：`gen_video` 默认引擎 happywan（480p ≈0.38 元/秒、单段 ≤30 秒）；`engine=runninghub` 约 0.055 元/秒；`local_comfyui` 0 元；**未经用户明确同意不调 `gen_video`**。其余步骤（改写/标题/配音/字幕/烧制）不额外扣 RunningHub。
 - **视频进度**：提交后不要反复轮询 `video_status`；告知用户在工作台看进度，或隔一会再查一次。
 - **剪映**：`export_to_jianying` 只导包（`downloads/jianying_p{id}/`），不调剪映 MCP 代剪；用户剪完回传路径 → `import_output(id, path=…)`。
 - **未上传的本地文件**：让用户在界面选文件上传到插件 uploads，再把文件名传进工具。

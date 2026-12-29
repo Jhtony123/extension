@@ -1,8 +1,8 @@
 {
   "name": "talk_studio",
-  "version": "0.22.0",
+  "version": "0.32.2",
   "display_name": "口播工作台",
-  "description": "口播数字人工作台：多项目 → 文案改写 → 配音（CosyVoice / Qwen-Audio-TTS 可选）→ 数字人口播视频（引擎可选：RunningHub 付费云 / 本地 ComfyUI MiniMax H3 R2V 零费用，按停顿分片拼接）→ 配图可选 → 成片剪辑（Remotion 精剪动效成片 / ffmpeg 时间轴自动剪辑）→ 质检报告；剪映只做「导入包」手动剪辑；全部操作都有 MCP 工具。",
+  "description": "实拍分镜短视频工作台：多项目（默认实拍分镜）→ 素材导入 → AI 素材卡 → 分镜脚本 → 参考音频（HappyWan 音色参考） → 段提示词 → HappyWan 分段生成 → 拼接成片 → 质检报告；另有文案改写/标题话题/配图/剪辑等辅助通道；已移除 TTS 配音（v0.32.0 起只上传参考音频，不再合成语音）。全部操作都有 MCP 工具。",
   "entry_script": "run.py",
   "allowed_domains": [
     "dashscope.aliyuncs.com",
@@ -73,7 +73,7 @@
   "mcp_tools": [
     {
       "name": "talk_studio__check_env",
-      "description": "检查口播工作台依赖是否就绪：百炼配音 Key、大模型 Key、RunningHub Key 与余额。",
+      "description": "检查工作台依赖是否就绪：大模型 Key（deepseek）、RunningHub Key 与余额、Vision（百炼）Key（看素材图用）。不再检查配音 / TTS 模型。",
       "permission": "action",
       "action": "check_env",
       "params": []
@@ -98,13 +98,14 @@
     },
     {
       "name": "talk_studio__create_project",
-      "description": "新建口播项目（可带原文案、标题、materials 素材文件名列表）；每个项目是独立工程。",
+      "description": "新建项目（可带原文案、标题、materials 素材文件名列表）；每个项目是独立工程。mode：storyboard（实拍分镜，v0.32.0 起默认）| monologue（旧口播项目，仅兼容打开）；mode 留空 = storyboard。",
       "permission": "action",
       "action": "create_project",
       "params": [
         "source_text",
         "title",
-        "materials"
+        "materials",
+        "mode"
       ]
     },
     {
@@ -145,14 +146,16 @@
     },
     {
       "name": "talk_studio__add_material",
-      "description": "把一个已上传到插件 uploads 目录的文件登记为该项目的素材（图片/视频/音频，供后期剪辑使用）。",
+      "description": "把一个已上传到插件 uploads 目录的文件登记为该项目的素材（图片/视频/音频）。v0.29.0 分镜通道 channel：scene=场景照片（图片默认，AI 素材卡 / 分镜参考图只用它）/ character=角色图（四视图·形象照，参考图之一：@图N）+ voice_id 绑定参考音频（v0.32.0 起音色只是参考音频样本，用于 HappyWan 音色参考）/ bgm=BGM 音频（拼接成片时混入）。",
       "permission": "action",
       "action": "add_material",
       "params": [
         "id",
         "file",
         "kind",
-        "name"
+        "name",
+        "channel",
+        "voice_id"
       ]
     },
     {
@@ -163,6 +166,34 @@
       "params": [
         "id",
         "material_id"
+      ]
+    },
+    {
+      "name": "talk_studio__update_material",
+      "description": "改素材通道 / 名称 / 角色绑定的参考音频（v0.29.0 分镜通道）。channel：scene 场景照片 / character 角色图 / bgm BGM 音频，传空串 = 按类型回默认。voice_id：仅角色用（传 \"\" 解绑；必须是「参考音频」通道上传过的记录）。把素材移出 scene 会清掉它的素材卡（角色图不会被当场景参考）。",
+      "permission": "action",
+      "action": "update_material",
+      "params": [
+        "id",
+        "material_id",
+        "channel",
+        "name",
+        "voice_id"
+      ]
+    },
+    {
+      "name": "talk_studio__set_storyboard_options",
+      "description": "分镜生成开关（项目级，写 projects.gen_settings）：use_ref_voice 是否用参考音频（1=默认：音频1＝绑定参考音频的样本 → HappyWan 官方「音色参考」，只参考音色、台词由模型按提示词「」念出；0=不要参考音频 —— v0.32.0 起生成时会直接报错「分镜模式必须有参考音频」）；voice_ref_src 兼容保留，只接受 sample（传 tts 报错，TTS/按镜配音已移除）；gen_bgm 是否让 HappyWan 生成 BGM；gen_sfx 是否生成音效 / 环境底音；character_id 用哪个角色素材当人物参考（0=自动）；bgm_material_id 拼接成片混入的 BGM 素材（channel=bgm）。只传要改的字段；开关真的变了会清空各段已存提示词（返回 cleared_prompts），展开时重建模板稿。",
+      "permission": "action",
+      "action": "set_storyboard_options",
+      "params": [
+        "id",
+        "use_ref_voice",
+        "gen_bgm",
+        "gen_sfx",
+        "character_id",
+        "bgm_material_id",
+        "voice_ref_src"
       ]
     },
     {
@@ -218,36 +249,6 @@
       ]
     },
     {
-      "name": "talk_studio__tts",
-      "description": "用克隆音色合成配音（百炼 CosyVoice / Qwen-Audio-TTS）：解析文案里的【笑】【叹气】【停顿】【轻声】【重音】【快】【慢】标记（仅 CosyVoice）；tone 语气 natural/lively/calm/warm；instruction 自定义语气；model 可切换同家族模型型号对比（如 qwen-audio-3.1-tts-flash ↔ qwen-audio-3.1-tts-plus）。",
-      "permission": "action",
-      "action": "tts",
-      "params": [
-        "id",
-        "voice_id",
-        "speech_rate",
-        "tone",
-        "instruction",
-        "model"
-      ]
-    },
-    {
-      "name": "talk_studio__run_pipeline",
-      "description": "一键执行文案→配音流水线：steps 默认 rewrite,humanize,titles,tts（humanize=去AI味）；可传 style/tone/markers/speech_rate/voice_id/model。不会提交 RunningHub 视频任务。",
-      "permission": "action",
-      "action": "run_pipeline",
-      "params": [
-        "id",
-        "style",
-        "tone",
-        "markers",
-        "speech_rate",
-        "voice_id",
-        "steps",
-        "model"
-      ]
-    },
-    {
       "name": "talk_studio__gen_video_prompt",
       "description": "按项目信息用 LLM 生成数字人视频镜头提示词（标题、口播文案、形象、场景图、画面比例），extra=用户补充要求（如「多用手势、表情更松弛」；不传则用项目里保存的 video_prompt_extra），只返回提示词文本，不提交视频、不扣费。",
       "permission": "action",
@@ -259,7 +260,7 @@
     },
     {
       "name": "talk_studio__gen_video",
-      "description": "提交数字人口播视频任务（人物图+音频）。prompt 留空时：先用形象自带 prompt，否则由 LLM 按项目信息（标题/文案/形象/场景图/画面比例 + prompt_extra 用户补充要求）动态生成镜头提示词（也可先调 gen_video_prompt 预览）。引擎由 engine 或设置 video_engine 决定：runninghub（付费，长音频按 video_chunk_sec 分 15 秒段，每段约 8 分钟）、local_comfyui（本地 ComfyUI MiniMax H3 Tela R2V，0 费用，自动把人物照裁 9:16、按停顿分片，每段约 10 秒、约 13 分钟，串行排队）、happywan（RunningHub HappyWan 标准参考生视频，付费约 0.8 元/秒，效果最好；按停顿分 ≤10 秒段、按段上传人物图+音频切片并写导演稿提示词，每段约 3~5 分钟）。",
+      "description": "提交数字人口播视频任务（人物图+音频）。prompt 留空时：先用形象自带 prompt，否则由 LLM 按项目信息（标题/文案/形象/场景图/画面比例 + prompt_extra）动态生成镜头提示词（也可先调 gen_video_prompt 预览）。引擎由 engine 或设置 video_engine 决定，默认 happywan：happywan（RunningHub HappyWan 参考生视频，480p 默认 ≈0.38 元/秒；按停顿分 ≤30 秒段（45s 太慢不用），每段上传人物图+音频切片，提示词按 HappyWan 高级公式（概要/参考素材绑定/整体设定/声音设定 BGM+环境底音/分镜设计 台词「」语气<>音效{}/负向提示）——写法同 douyin-daihuo-video 技能）；runninghub（付费云 Minimax 数字人，约 0.055 元/秒，长音频按 video_chunk_sec 分 15 秒段，每段约 8 分钟）；local_comfyui（本地 ComfyUI MiniMax H3 Tela R2V，0 费用，按停顿分片，每段约 10 秒、约 13 分钟，串行排队）。",
       "permission": "action",
       "action": "gen_video",
       "params": [
@@ -404,26 +405,25 @@
     },
     {
       "name": "talk_studio__enroll_voice",
-      "description": "上传参考音频创建克隆音色（百炼 TTS：cosyvoice-v3.5-plus/flash、cosyvoice-v3-plus/flash、cosyvoice-v2、qwen-audio-3.1/3.0-tts-plus/flash）。model 不传则用设置里的配音模型；音色与模型绑定，换模型要重新克隆。",
+      "description": "上传参考音频（HappyWan 音色参考样本）：把已上传到插件 uploads 目录的音频登记为参考音频（voices.ref_audio），同名视为覆盖更新，设为默认。v0.32.0 起不再做音色克隆 / 不调百炼 TTS（voice_id 只写 ref:<uuid> 作记录标识）；分镜生成的音频1 用它做「音色参考」，台词由模型按提示词念出。",
       "permission": "action",
       "action": "enroll_voice",
       "params": [
         "name",
         "audio_file",
-        "ref_text",
-        "model"
+        "ref_text"
       ]
     },
     {
       "name": "talk_studio__list_voices",
-      "description": "列出已克隆的音色。",
+      "description": "列出已上传的参考音频记录（字段沿用 voices 表：name / ref_audio / is_default…）。",
       "permission": "action",
       "action": "list_voices",
       "params": []
     },
     {
       "name": "talk_studio__voice_preview",
-      "description": "音色试听：返回可播放的音频 URL。优先本地参考音频；本地缺失时从百炼取回该克隆音色的参考音频；都不行则用该音色合成一句试听（会走一次 TTS）。",
+      "description": "参考音频试听：只返回本地参考音频（uploads/voices.ref_audio）的可播放 URL；本地文件缺失直接报错（不再合成试听）。",
       "permission": "action",
       "action": "voice_preview",
       "params": [
@@ -505,7 +505,7 @@
     },
     {
       "name": "talk_studio__save_settings",
-      "description": "保存工作台设置（RunningHub 应用 ID、画面比例、提示词、语速、视频引擎、本地 ComfyUI 地址、配音模型（tts_model）、配图来源、自动剪辑等）。",
+      "description": "保存工作台设置（RunningHub 应用 ID、画面比例、提示词、视频引擎、本地 ComfyUI 地址、配图来源、自动剪辑、HappyWan 参数（分辨率/价格/时长/段上限）等）。v0.32.0 起不再有配音模型 / 语速 / 语气设置。",
       "permission": "action",
       "action": "save_settings",
       "params": [
@@ -513,11 +513,7 @@
         "rh_aspect",
         "rh_megapixels",
         "scene_file",
-        "tts_model",
-        "tts_tone",
-        "tts_pause_ms",
         "max_duration",
-        "speech_rate",
         "rewrite_style",
         "rewrite_markers",
         "video_chunk_sec",
@@ -542,7 +538,15 @@
         "happywan_app_id",
         "happywan_resolution",
         "happywan_chunk_sec",
-        "happywan_scene"
+        "happywan_scene",
+        "happywan_bgm",
+        "happywan_sfx",
+        "sb_duration",
+        "sb_max_shot_sec",
+        "sb_min_shot_sec",
+        "happywan_price_480p",
+        "happywan_price_720p",
+        "happywan_price_1080p"
       ]
     },
     {
@@ -617,6 +621,119 @@
         "title_outline_w",
         "title_x",
         "title_y"
+      ]
+    },
+    {
+      "name": "talk_studio__analyze_materials",
+      "description": "分镜模式第 1 步：对项目里的场景照片（materials.channel=scene，角色图 / BGM 不做）逐张做视觉分析（百炼 qwen3-vl-plus），产出「素材卡」（caption 一句话看点 / description 画面描述 / subjects 主体 / scene 场景 / light 光线 / text_in_image 画面文字 OCR / usable_as 可用作 first_frame·ref·empty_shot·detail·proof / suggested_role / quality），写回 materials.analysis_json 并回填 width/height/role。material_ids 留空=全部图片素材（可传 m:3 或 3,4）；已有分析的默认跳过（缓存），force=1 重新分析。单张约 4~10 秒，并发 3 路，按 token 计费（很便宜）。",
+      "permission": "action",
+      "action": "analyze_materials",
+      "params": [
+        "id",
+        "material_ids",
+        "force"
+      ]
+    },
+    {
+      "name": "talk_studio__gen_script",
+      "description": "分镜模式第 2 步：按项目里已分析的素材卡 + 目标时长（默认设置 sb_duration=15 秒）用 LLM 生成逐秒分镜脚本（script_json + shots 行）：场景结构 structure、每镜 景别/运镜/画面动作/信息任务[B0x]/光线/参考图 ref_materials（只能用素材 id，如 m:14）/音色参考 ref_voice/说话人/台词/表演/音效。程序校验（总时长=目标、单镜 1.5~10 秒、参考图合法、台词字数≤时长×3.5）不过会自动回灌修复最多 2 次。 v0.30.0：提示词 v2「爆款口播」——台词是对一个人说话（好台词 4 判据，没新信息的镜头 speaker=无人声、dialogue 留空）；新增可选 audience（目标人群）/ persona（账号人设）/ selling_point（主推点）；程序新增文案质检：绝对化用语 / 素材卡之外的经营事实（纸杯≠可带走的 claim_not_in_source）/ 描写式开场 / 钩子>12 字 会直接报错回炉；复述画面 / 押韵对仗 / 画面词 / 无「你」等给 warning；v0.32.0：lifeflow_overuse / experience_missing / interaction_missing 属必须改 —— 即使没有 error 也会再送 critic 修 1 轮；新增 ref_role_mismatch（博主出镜口播镜引用了 detail/empty_shot 等非人物/开场素材）。",
+      "permission": "action",
+      "action": "gen_script",
+      "params": [
+        "id",
+        "duration",
+        "extra",
+        "audience",
+        "persona",
+        "selling_point"
+      ]
+    },
+    {
+      "name": "talk_studio__update_script",
+      "description": "改分镜脚本：① 传 shot_idx + patch 只改这一个镜头（patch 可含 dialogue / speaker / ref_materials / ref_voice / dur / shot_size / camera / action / evidence / light / performance / sfx / scene_name）；改时长会顺延后面镜头的时间轴；改动后该镜视频失效（state=pending），改台词还会清掉该镜配音。② 传 script_json 整份替换（重新校验）。",
+      "permission": "action",
+      "action": "update_script",
+      "params": [
+        "id",
+        "shot_idx",
+        "patch",
+        "script_json"
+      ]
+    },
+    {
+      "name": "talk_studio__list_shots",
+      "description": "列出项目的全部镜头（分镜模式）：idx / t0 / t1 / 场景 / 景别 / 运镜 / 画面 / 取证 / 参考图 / 台词 / 配音文件 / 视频状态。",
+      "permission": "action",
+      "action": "list_shots",
+      "params": [
+        "id"
+      ]
+    },
+    {
+      "name": "talk_studio__estimate_cost",
+      "description": "分镜模式费用预估（v0.30.0：按生成任务（段）算 —— 每段 = 1~N 个连续镜头、总时长 ≤30 秒；≤30 秒整片只算 1 段；每段 duration_opt(段总时长) × 单价）。单价：480p 0.38 / 720p 0.75 / 1080p 1.5 元/秒（可在设置 happywan_price_* 改）。返回 segs[]（seg_no / shot_idxs / dur / duration_opt / cost / state）/ total_cost / pending_cost。不扣费。",
+      "permission": "action",
+      "action": "estimate_cost",
+      "params": [
+        "id",
+        "engine",
+        "resolution"
+      ]
+    },
+    {
+      "name": "talk_studio__gen_shot_video",
+      "description": "分镜模式第 4 步：按**生成任务（段）**提交 HappyWan 参考生视频（v0.30.0 智能拆段：一段 = 1~N 个连续镜头、≤30 秒，一次 HappyWan 任务生成整段，完成后再按镜头切成 shot_p{id}_s{NN}.mp4；480p 默认 ≈0.38 元/秒，单段 ≤30 秒）。seg_no 留空=全部未完成的段（可传 \"1,3\"）；shot_idx 仍可用（选包含这些镜头的段）；force=1 已完成/生成中的也重做；dry_run=1 只返回每段提示词（写回 segs.prompt + 段内各镜 shots.prompt，不提交不扣费）；confirm 不是 1 只返回 need_confirm + 费用预估。每段：参考图（段内镜头引用的场景图去重全部保留 + 角色设定图）按上传顺序直传 LoadImage 图01..图N（提示词按官方指南写 @图1..@图N）+ 音频1＝绑定参考音频的样本（v0.32.0：只有「音色参考」一种来源 —— 只参考说话音色、模型按提示词「」念出台词；不再有 TTS 按镜配音 / 静音模式，use_ref_voice=0 直接报错「分镜模式必须有参考音频」）+ 段提示词（HappyWan 六段公式多镜版）。提交后用 shot_status 查进度。v0.30.1：每段提示词可在工作台段卡片里展开查看 / 手改 /「LLM 优化」（seg_prompt）；提交时优先用已保存的 segs.prompt。v0.30.6：拆段只在总时长 >30 秒时发生；提示词严格按 HappyWan 官方 Prompt 指南用 @图N / @音频1 引用。",
+      "permission": "action",
+      "action": "gen_shot_video",
+      "params": [
+        "id",
+        "seg_no",
+        "shot_idx",
+        "resolution",
+        "force",
+        "confirm",
+        "dry_run",
+        "prompt_extra"
+      ]
+    },
+    {
+      "name": "talk_studio__seg_prompt",
+      "description": "分镜模式：查看 / 编辑 / LLM 优化**某一段**（生成任务）的 HappyWan 提示词（v0.30.1）。mode=build 按段内镜头字段重建模板稿（不调 LLM）；mode=save 保存手改稿（prompt=编辑后的全文，prompt_source=manual）；mode=optimize 把当前稿（传了 prompt 用它，否则用已保存的；都没有先建模板稿）交 shot_prompt_writer LLM 优化（instruction=优化要求，可空），校验不过（六段 / 台词「」逐字 / 声音设定）报错且不改库，通过后 prompt_source=llm。写到 segs.prompt + 段内各镜 shots.prompt；gen_shot_video 提交时优先用已保存的 segs.prompt。",
+      "permission": "action",
+      "action": "seg_prompt",
+      "params": [
+        "id",
+        "seg_no",
+        "mode",
+        "prompt",
+        "instruction"
+      ]
+    },
+    {
+      "name": "talk_studio__shot_status",
+      "description": "查分镜逐镜生成进度（v0.30.0：按段查）：段 SUCCESS → 下载 segs_p{id}_g{NN}.mp4 → 按段内偏移切出 shot_p{id}_s{NN}.mp4（该段镜头 state=done）；FAILED → 段内镜头 failed；否则 running。shot_idx 留空=全部段。返回 shots（逐镜）+ segs（逐段：state / prompt / refs / shots）+ counts / seg_counts / all_done。",
+      "permission": "action",
+      "action": "shot_status",
+      "params": [
+        "id",
+        "shot_idx"
+      ]
+    },
+    {
+      "name": "talk_studio__assemble_storyboard",
+      "description": "分镜模式第 5 步（成片拼接）：按镜头顺序把 shot_p{id}_s01…mp4 拼成一条视频（每镜裁到脚本时长 t1−t0，视频短了冻最后一帧、没音轨垫静音、不同分辨率等比缩放），烧进逐镜字幕（每镜 dialogue 按 max_chars 切条，时间落在本镜 [t0, t1]，有 audio_dur 就压实），可选叠 BGM → storyboard_p{id}.mp4 + storyboard_p{id}.srt，登记为成片版本（label 默认「分镜成片」，默认设为最终成品）。有镜头没生成完会报 shots_not_ready。字幕字号按画幅宽度等比缩放（480p 自动缩到 26 号）。bgm：不传=沿用项目 bgm_material_id；空串/none=不加；m:<素材id>/文件名/绝对路径=额外叠一条配乐（分镜每镜音频自带 HappyWan 的 BGM，通常不用再叠）。可传 title_text / ending_text 加片头标题、收尾大字。",
+      "permission": "action",
+      "action": "assemble_storyboard",
+      "params": [
+        "id",
+        "label",
+        "bgm",
+        "bgm_vol",
+        "set_final",
+        "title_text",
+        "ending_text",
+        "crf",
+        "fps"
       ]
     },
     {

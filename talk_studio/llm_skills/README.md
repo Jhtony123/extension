@@ -22,8 +22,32 @@ llm_skills/
 ├─ humanize/   SKILL.md  # 去 AI 味（humanizer-zh）
 ├─ titles/     SKILL.md  # 标题话题
 ├─ video_prompt/ SKILL.md # 数字人口播单镜镜头提示词（口播模式）
-└─ illustrate/ SKILL.md  # 口播配图提示词
+├─ illustrate/ SKILL.md  # 口播配图提示词
+├─ material_analyst/     # v0.23.0 分镜模式：单图 → 素材卡（qwen3-vl-plus，多模态）
+│  ├─ SKILL.md           # shared: true；只看图说话 / OCR 只抄清晰字 / 五种 usable_as
+│  └─ schemas/material_card.json
+├─ script_director/      # v0.24.0 分镜模式：素材卡 + 时长 → 逐秒分镜脚本（deepseek-flash）
+│  ├─ SKILL.md           # shared: true；时长/编号/素材绑定/台词字数/不编造 五组硬规则
+│  └─ schemas/script.json
+├─ script_critic/        # v0.24.0 校验失败回灌：只改错处，输出完整 script JSON（temperature 0.2）
+│  └─ SKILL.md
+└─ shot_prompt_writer/   # v0.26.0 分镜单镜 → HappyWan 六段提示词（模板初稿 → LLM 润色 → 校验）
+   └─ SKILL.md
 ```
+
+### 当前技能清单
+
+| 技能 | 调用点 | 模型 | 说明 |
+|---|---|---|---|
+| `rewrite`（+ variants markers_on/off） | `rewrite_copy` | deepseek-flash | 口播文案改写 |
+| `humanize` | `humanize_copy` | deepseek-flash | 去 AI 味 |
+| `titles` | `gen_titles` | deepseek-flash | 标题 + 话题 |
+| `video_prompt` | `gen_video_prompt` / `gen_video` | deepseek-flash | 数字人口播单镜提示词 |
+| `illustrate` | `illustrate` | deepseek-flash | 配图提示词 |
+| `material_analyst` | `analyze_materials` | qwen3-vl-plus | 素材卡（多模态，`shared: true` + schema） |
+| `script_director` | `gen_script` | deepseek-flash | 分镜脚本 JSON（`shared: true` + schema/script.json） |
+| `script_critic` | `gen_script` 校验失败时 | deepseek-flash | 只改错处、输出完整 script JSON（最多 2 轮） |
+| `shot_prompt_writer` | `gen_shot_video` / `dry_run` | deepseek-flash | 分镜单镜 HappyWan 提示词（六段，台词「」逐字 / BGM 行逐字 / 参考绑定不改名） |
 
 ## SKILL.md 格式
 

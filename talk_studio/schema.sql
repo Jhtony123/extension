@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS ext_talk_studio_projects (
   tts_tone TEXT NOT NULL DEFAULT '',
   tts_model TEXT NOT NULL DEFAULT '',
   video_prompt_extra TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'monologue',
+  script_json TEXT NOT NULL DEFAULT '',
+  gen_settings TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
@@ -72,6 +75,13 @@ CREATE TABLE IF NOT EXISTS ext_talk_studio_materials (
   name TEXT NOT NULL DEFAULT '',
   file_name TEXT NOT NULL DEFAULT '',
   size INTEGER NOT NULL DEFAULT 0,
+  role TEXT NOT NULL DEFAULT '',
+  analysis_json TEXT NOT NULL DEFAULT '',
+  width INTEGER NOT NULL DEFAULT 0,
+  height INTEGER NOT NULL DEFAULT 0,
+  duration REAL NOT NULL DEFAULT 0,
+  channel TEXT NOT NULL DEFAULT '',
+  voice_id TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
@@ -94,3 +104,50 @@ CREATE TABLE IF NOT EXISTS ext_talk_studio_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT ''
 );
+
+-- v0.23.0 分镜模式：一行 = 一个镜头（生成、重试、排序、拼接的最小单元）
+CREATE TABLE IF NOT EXISTS ext_talk_studio_shots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  idx INTEGER NOT NULL DEFAULT 0,
+  t0 REAL NOT NULL DEFAULT 0,
+  t1 REAL NOT NULL DEFAULT 0,
+  scene_no INTEGER NOT NULL DEFAULT 0,
+  scene_name TEXT NOT NULL DEFAULT '',
+  shot_size TEXT NOT NULL DEFAULT '',
+  camera TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL DEFAULT '',
+  evidence TEXT NOT NULL DEFAULT '',
+  light TEXT NOT NULL DEFAULT '',
+  speaker TEXT NOT NULL DEFAULT '',
+  dialogue TEXT NOT NULL DEFAULT '',
+  performance TEXT NOT NULL DEFAULT '',
+  sfx TEXT NOT NULL DEFAULT '',
+  ref_material_ids TEXT NOT NULL DEFAULT '[]',
+  ref_voice_material_id TEXT NOT NULL DEFAULT '',
+  prompt TEXT NOT NULL DEFAULT '',
+  engine TEXT NOT NULL DEFAULT '',
+  task_id TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'pending',
+  audio_file TEXT NOT NULL DEFAULT '',
+  audio_dur REAL NOT NULL DEFAULT 0,
+  file_name TEXT NOT NULL DEFAULT '',
+  duration REAL NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_talk_studio_shots_project ON ext_talk_studio_shots(project_id, idx);
+
+-- v0.30.0 分镜拆段：一行 = 一个 HappyWan 生成任务（≤30 秒，1~N 个连续镜头）
+CREATE TABLE IF NOT EXISTS ext_talk_studio_segs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  seg_no INTEGER NOT NULL DEFAULT 0,
+  shot_idxs TEXT NOT NULL DEFAULT '[]',
+  prompt TEXT NOT NULL DEFAULT '',
+  prompt_source TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_talk_studio_segs_project ON ext_talk_studio_segs(project_id, seg_no);
