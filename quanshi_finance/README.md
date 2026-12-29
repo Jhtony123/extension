@@ -5,7 +5,7 @@
 - id：`quanshi_finance`
 - 激活：会话输入 `/ext:quanshi_finance`
 - 独立页：`http://127.0.0.1:8765/extensions/quanshi_finance/ui/`
-- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.6.0）
+- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.7.0）
 - 数据：`data/extensions/quanshi_finance/plugin.db`（表前缀 `ext_qsfin_`，含采购闭环 P1/P2 表）
 
 ## 功能范围
@@ -70,6 +70,7 @@ sqlite3 <DesktopAgent>\data\extensions\quanshi_finance\plugin.db ".read quanshi_
 
 ## 变更记录
 
+- 2026-12-29 · v0.7.0 · P6 宽屏自适应：取消页面 1180px 硬上限（上限 2200px、内边距随视口 clamp）；≥1400px 总览板块 结论条/4卡通栏 + 红灯清单与成本构成并排；≥1500px 出肉差异维度汇总与批次明细并排；窄屏保持单列
 - 2026-12-29 · v0.6.0 · P5 红灯清单改版：按类目卡片分组（严重/关注色带、逐类计数与涉及金额、默认预览 4 条可展开/折叠）+ 告警带 单号/对方/金额/差异率 结构化字段
 - 2026-12-29 · v0.5.0 · P4 驾驶舱分板块（总览 / 采购管线 / 出肉差异 / 应付与账龄）+ 出肉差异按牛源供应商 / 渠道类型 / 屠宰场分段（批次新增 source_code、slaughter_house_code）
 - 2026-12-29 · v0.4.0 · P3 胴体出肉量差异预警（理论 vs 实际、四级灯、阈值可维护）+ 应付账龄分档

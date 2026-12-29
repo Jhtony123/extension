@@ -22,8 +22,9 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
-body { padding: 0 18px 60px; }
-.shell { max-width: 1180px; margin: 0 auto; }
+body { padding: 0 clamp(12px, 1.4vw, 30px) 60px; }
+/* 宽屏自适应：去掉 1180px 硬上限，最大化窗口时左右留白转为内容宽度 */
+.shell { width: 100%; max-width: 2200px; margin: 0 auto; }
 
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 22px 0 12px; border-bottom: 1px solid var(--line); }
 .eyebrow { margin: 0 0 4px; font-size: 12px; letter-spacing: 0.12em; color: var(--acid); text-transform: uppercase; }
@@ -363,3 +364,42 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .alt-amt.is-hot { color: var(--danger); }
 .alt-more { width: 100%; margin-top: 6px; padding: 4px 10px; background: transparent; border: 1px dashed var(--line); border-radius: 6px; color: var(--fg-muted); font-size: 12px; cursor: pointer; }
 .alt-more:hover { color: var(--fg); border-color: var(--fg-muted); }
+
+/* ---------- P6 宽屏自适应：最大化窗口时利用左右空间 ---------- */
+/* 总览板块（≥1500px）：结论条 / 4 卡通栏，下面 红灯清单(宽) + 成本构成(窄) 并排 */
+@media (min-width: 1400px) {
+  .ck-pane[data-ck-pane="overview"]:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 2.15fr) minmax(340px, 1fr);
+    column-gap: 14px;
+    align-items: start;
+  }
+  .ck-pane[data-ck-pane="overview"] > #ck-hero,
+  .ck-pane[data-ck-pane="overview"] > #ck-kpis { grid-column: 1 / -1; }
+  .ck-pane[data-ck-pane="overview"] > #ck-kpis { margin-bottom: 14px; }
+  .ck-pane[data-ck-pane="overview"] > .panel { margin-bottom: 14px; }
+}
+/* 宽屏：指标卡更大、红灯卡片 3 列、表格字号稍大，减少空旷感 */
+@media (min-width: 1500px) {
+  .stat-grid { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  .stat { padding: 14px 16px; }
+  .alt-grid { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; }
+  .bar-row { grid-template-columns: 140px 1fr 96px; }
+  .panel { padding: 16px 18px; }
+  .ck-yv-chips { gap: 8px; }
+}
+/* 超宽（≥1800px）：板块内再用两栏，出肉差异的「分段表 + 批次表」并排 */
+@media (min-width: 1500px) {
+  .ck-yv-two {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    column-gap: 16px;
+    align-items: start;
+  }
+}
+.ck-yv-col { min-width: 0; }
+.yv-cap { font-size: 12px; color: var(--fg-muted); margin: 6px 0 4px; letter-spacing: .02em; }
+/* 窄屏保留原有行为：单列、较小卡片 */
+@media (max-width: 1100px) {
+  .alt-grid { grid-template-columns: 1fr; }
+}

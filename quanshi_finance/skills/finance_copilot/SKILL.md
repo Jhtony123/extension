@@ -31,6 +31,7 @@ description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/�
 - **出肉量差异 P3（v0.4.0）**：`yield_variance` 按批次比较理论出肉 vs 实际分割，四级灯（正常/关注/预警/异常）；`yield_variance_detail` 看分部位。阈值 `yield_var_green/yellow/red/min_kg` 可用 `set_param` 改。`payable_by_supplier` 每行带 aging 四档
 - **出肉差异来源分段 + 驾驶舱分板块 P4（v0.5.0）**：批次归属 `source_code`（牛源供应商）/ `slaughter_house_code`（屠宰场）；`yield_variance` 返回 `by_source` / `by_channel`（活牛养殖直采·活牛批发·牛肉批发）/ `by_slaughter` 三段汇总与每行归属字段，`yield_variance_detail` 带 `attribution`；`upsert_purchase` 可传 `source_code`、`slaughter_house_code`。`#/cockpit` 拆为 4 个板块 tab：总览（结论条 + 4 卡 + 红灯 + 成本构成）/ 采购管线 / 出肉差异（分部位·牛源供应商·渠道类型·屠宰场 四维切换）/ 应付与账龄
 - **红灯清单卡片化 P5（v0.6.0）**：`procurement_cockpit` 的 `alert_groups` 按类目（出肉异常 / 应付超期 / 活重差异 / 屠宰率）分组，带 count / danger / warn / amount / items；`alert_summary` 给 total / danger / warn / kinds；告警自带 doc_no / party / amount / rate。页面按类目卡片呈现，严重红 / 关注黄，默认每类预览 4 条可展开、可折叠类目
+- **宽屏自适应 P6（v0.7.0）**：页面容器由 1180px 固定上限改为流式（最大 2200px）；浏览器最大化时 ≥1400px 总览「红灯清单 + 成本构成」并排、≥1500px 出肉差异「维度汇总 + 批次明细」并排，≤1100px 回落单列
 
 ## 常用查询
 - 总览：`quanshi_finance__overview`（月营收/边际贡献率/三种 BEP/安全边际/日清灯号/红灯）
