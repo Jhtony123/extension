@@ -5,7 +5,7 @@
 - id：`quanshi_finance`
 - 激活：会话输入 `/ext:quanshi_finance`
 - 独立页：`http://127.0.0.1:8765/extensions/quanshi_finance/ui/`
-- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.10.0）
+- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.11.0）
 - 数据：`data/extensions/quanshi_finance/plugin.db`（表前缀 `ext_qsfin_`，含采购闭环 P1/P2 表）
 
 ## 功能范围
@@ -70,6 +70,7 @@ sqlite3 <DesktopAgent>\data\extensions\quanshi_finance\plugin.db ".read quanshi_
 
 ## 变更记录
 
+- 2026-12-29 · v0.11.0 · P10 出肉差异补「成本金额」：批次/分组/summary 加 purchase_cost / processing_fee / total_cost / cost_per_head / cost_per_kg_carcass / cost_per_kg_actual / cost_per_kg_theory / cost_gap_per_kg；明细抽屉与列表新增单头成本、实际出成成本列
 - 2026-12-29 · v0.10.0 · P9 出肉差异补「牛只数 + 出肉率」：批次/分组/summary 加 heads、carcass_per_head；分部位加 标准出肉率 theory_rate、实际出肉率 actual_rate、偏差 rate_gap_pp；批次明细抽屉放宽到 900px 并加口径说明；明细表增加 头数/出成率列
 - 2026-12-29 · v0.9.0 · P8 出肉差异点击联动：等级 chip / 维度汇总行 → 筛选批次明细（含筛选条与清除）；红灯「出肉异常」条目 → 跳到出肉差异并打开该批分部位抽屉；批次行新增 cuts_bad
 - 2026-12-29 · v0.8.0 · P7 全屏信息密度优化：顶部 chrome 压紧（标题/期间条/导航）；≥1500px 页面标题+说明与子页 tab 合并同一行、驾驶舱期间 chip 与板块 tab 同行；指标数字 22→28/30px、表格 13px；出肉差异 chips 与等级计数同行

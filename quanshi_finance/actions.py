@@ -3045,11 +3045,21 @@ def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: di
     level = _yield_level(var_kg, var_rate, th)
     actual_rate = (actual / carcass) if carcass else 0.0
     theory_rate = float(std["std_rate"] or 0)
+    # ---- 成本口径：一头牛买进来多少钱、摊到每 kg 实际出成是多少 ----
+    n_heads = max(1, int(heads or 1))
+    unit_price = float(batch.get("unit_price") or 0)
+    purchase_cost = float(batch.get("total_cost") or 0) or carcass * unit_price
+    proc_fee = float(batch.get("processing_fee") or 0)
+    total_cost = purchase_cost + proc_fee
+    cost_per_head = total_cost / n_heads
+    cost_per_kg_carcass = (total_cost / carcass) if carcass else 0.0
+    cost_per_kg_actual = (total_cost / actual) if actual else 0.0
+    cost_per_kg_theory = (total_cost / theory) if theory else 0.0
     row = {
         "batch_no": batch["batch_no"], "date": batch.get("date") or "",
         "supplier": batch.get("supplier") or "", "supplier_code": batch.get("supplier_code") or "",
         "po_no": batch.get("po_no") or "", "carcass_kg": round(carcass, 2),
-        "heads": int(heads or 1), "carcass_per_head": round(carcass / (int(heads or 1)), 2),
+        "heads": n_heads, "carcass_per_head": round(carcass / n_heads, 2),
         "theory_kg": round(theory, 2), "actual_kg": round(actual, 2),
         "theory_rate": round(theory_rate, 4), "actual_rate": round(actual_rate, 4),
         "rate_gap_pp": round((actual_rate - theory_rate) * 100, 2),
@@ -3057,6 +3067,16 @@ def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: di
         "level": level, "level_label": YIELD_LEVEL_LABEL[level],
         "direction": _yield_direction(var_kg, level),
         "amount_impact": round(amount, 2),
+        # 成本金额（单头口径 + 每 kg 口径）
+        "unit_price": round(unit_price, 2),
+        "purchase_cost": round(purchase_cost, 2),
+        "processing_fee": round(proc_fee, 2),
+        "total_cost": round(total_cost, 2),
+        "cost_per_head": round(cost_per_head, 2),
+        "cost_per_kg_carcass": round(cost_per_kg_carcass, 2),
+        "cost_per_kg_actual": round(cost_per_kg_actual, 2),
+        "cost_per_kg_theory": round(cost_per_kg_theory, 2),
+        "cost_gap_per_kg": round(cost_per_kg_actual - cost_per_kg_theory, 2),
         "offcut_kg": float(batch.get("offcut_kg") or 0),
         # 非绿灯部位名（用于「部位汇总行 → 批次明细」联动筛选）
         "cuts_bad": [cr["cut"] for cr in cut_rows if cr["level"] != "green"],
@@ -3131,7 +3151,8 @@ def _yield_group(all_rows: list[dict], key_fn, th: dict, extra_fn=None) -> list[
                 "key": key, "name": extra.get("name") or key, "type": extra.get("type") or "",
                 "channel": extra.get("channel") or "",
                 "batches": 0, "heads": 0, "carcass_kg": 0.0, "theory_kg": 0.0, "actual_kg": 0.0,
-                "amount_impact": 0.0, "counts": {"green": 0, "yellow": 0, "orange": 0, "red": 0},
+                "amount_impact": 0.0, "total_cost": 0.0,
+                "counts": {"green": 0, "yellow": 0, "orange": 0, "red": 0},
             }
             groups[key] = g
         g["batches"] += 1
@@ -3140,6 +3161,7 @@ def _yield_group(all_rows: list[dict], key_fn, th: dict, extra_fn=None) -> list[
         g["theory_kg"] += float(r.get("theory_kg") or 0)
         g["actual_kg"] += float(r.get("actual_kg") or 0)
         g["amount_impact"] += float(r.get("amount_impact") or 0)
+        g["total_cost"] += float(r.get("total_cost") or 0)
         lvl = r.get("level") or "green"
         g["counts"][lvl] = g["counts"].get(lvl, 0) + 1
     out = []
@@ -3156,6 +3178,9 @@ def _yield_group(all_rows: list[dict], key_fn, th: dict, extra_fn=None) -> list[
             "var_kg": round(var_kg, 2), "var_rate": round(var_rate, 4),
             "level": level, "level_label": YIELD_LEVEL_LABEL[level],
             "amount_impact": round(g["amount_impact"], 2), "counts": g["counts"],
+            "total_cost": round(g["total_cost"], 2),
+            "cost_per_head": round(g["total_cost"] / g["heads"], 2) if g["heads"] else 0.0,
+            "cost_per_kg_actual": round(g["total_cost"] / actual, 2) if actual else 0.0,
         })
     out.sort(key=lambda x: x["amount_impact"])
     return out
@@ -3230,6 +3255,9 @@ def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to:
             "amount_impact": round(acc["impact"], 2),
         })
     cut_summary.sort(key=lambda x: x["amount_impact"])
+    sum_purchase = sum(float(r.get("purchase_cost") or 0) for r in all_rows)
+    sum_proc = sum(float(r.get("processing_fee") or 0) for r in all_rows)
+    sum_cost = sum(float(r.get("total_cost") or 0) for r in all_rows)
     summary = {
         "batches": len(all_rows), "heads": heads_total, "carcass_kg": round(carcass_kg, 2),
         "carcass_per_head": round(carcass_kg / heads_total, 2) if heads_total else 0.0,
@@ -3238,6 +3266,13 @@ def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to:
         "std_rate": std["std_rate"], "actual_rate": round(actual_rate, 4),
         "rate_gap_pp": round((actual_rate - float(std["std_rate"])) * 100, 1),
         "amount_impact": round(amount_impact, 2),
+        # 成本合计与单头/每 kg 口径
+        "purchase_cost": round(sum_purchase, 2),
+        "processing_fee": round(sum_proc, 2),
+        "total_cost": round(sum_cost, 2),
+        "cost_per_head": round(sum_cost / heads_total, 2) if heads_total else 0.0,
+        "cost_per_kg_actual": round(sum_cost / actual_kg, 2) if actual_kg else 0.0,
+        "cost_per_kg_theory": round(sum_cost / theory_kg, 2) if theory_kg else 0.0,
         "counts": counts,
         "worst": [{k: w[k] for k in ("batch_no", "date", "var_kg", "var_rate", "level", "amount_impact")} for w in worst],
     }

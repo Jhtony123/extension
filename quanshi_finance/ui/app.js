@@ -1869,6 +1869,9 @@ function renderYieldPanel(yv) {
   }
   $("ck-yield-chips").innerHTML =
     `<span class="chip">牛只数<b>${num(s.heads, 0)} 头</b></span>` +
+    `<span class="chip">采购成本<b>${money(s.total_cost)}</b></span>` +
+    `<span class="chip">单头成本<b>${money(s.cost_per_head)}</b></span>` +
+    `<span class="chip">实际出成成本<b>${money(s.cost_per_kg_actual)}/kg</b></span>` +
     `<span class="chip">理论出成率<b>${pct(std.std_rate, 1)}</b></span>` +
     `<span class="chip">实际出成率<b>${pct(s.actual_rate, 1)}</b>（${num(s.rate_gap_pp, 1)}pp）</span>` +
     `<span class="chip">差异<b class="${(s.var_kg || 0) < 0 ? "yv-neg" : ""}">${num(s.var_kg, 1)} kg（${pct(s.var_rate)}）</b></span>` +
@@ -1892,9 +1895,10 @@ function renderYieldPanel(yv) {
   if (yvDim === "source") {
     const segs = yv.by_source || [];
     $("ck-yield-cuts").innerHTML = segs.length ? `<table class="pe-table"><thead><tr>
-        <th class="text">牛源供应商</th><th class="text">渠道</th><th>批次</th><th>头数</th><th>出成率</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+        <th class="text">牛源供应商</th><th class="text">渠道</th><th>批次</th><th>头数</th><th>单头成本</th><th>实际成本/kg</th><th>出成率</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
       </tr></thead><tbody>${segs.map((c) => `<tr class="pe-row yv-pick ${yvPickOn("source", c.key ?? c.name) ? "is-on" : ""}" data-yv-pick="source" data-yv-key="${esc(c.key ?? c.name)}" data-yv-label="${esc(c.name)}" title="点击筛选下方该牛源的批次">
         <td class="text">${esc(c.name)}</td><td class="text">${esc(c.channel || "—")}</td><td>${num(c.batches, 0)}</td><td>${num(c.heads, 0)}</td>
+        <td>${money(c.cost_per_head)}</td><td>${money(c.cost_per_kg_actual)}</td>
         <td>${pct(c.carcass_kg ? c.actual_kg / c.carcass_kg : 0, 1)}</td>
         <td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
         <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
@@ -1903,9 +1907,10 @@ function renderYieldPanel(yv) {
   } else if (yvDim === "channel") {
     const segs = yv.by_channel || [];
     $("ck-yield-cuts").innerHTML = segs.length ? `<table class="pe-table"><thead><tr>
-        <th class="text">渠道类型</th><th>批次</th><th>头数</th><th>出成率</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+        <th class="text">渠道类型</th><th>批次</th><th>头数</th><th>单头成本</th><th>实际成本/kg</th><th>出成率</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
       </tr></thead><tbody>${segs.map((c) => `<tr class="pe-row yv-pick ${yvPickOn("channel", c.key ?? c.name) ? "is-on" : ""}" data-yv-pick="channel" data-yv-key="${esc(c.key ?? c.name)}" data-yv-label="${esc(c.name)}" title="点击筛选下方该渠道的批次">
         <td class="text">${esc(c.name)}</td><td>${num(c.batches, 0)}</td><td>${num(c.heads, 0)}</td>
+        <td>${money(c.cost_per_head)}</td><td>${money(c.cost_per_kg_actual)}</td>
         <td>${pct(c.carcass_kg ? c.actual_kg / c.carcass_kg : 0, 1)}</td>
         <td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
         <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
@@ -1914,9 +1919,10 @@ function renderYieldPanel(yv) {
   } else if (yvDim === "slaughter") {
     const segs = yv.by_slaughter || [];
     $("ck-yield-cuts").innerHTML = segs.length ? `<table class="pe-table"><thead><tr>
-        <th class="text">屠宰场</th><th>批次</th><th>头数</th><th>出成率</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+        <th class="text">屠宰场</th><th>批次</th><th>头数</th><th>单头成本</th><th>实际成本/kg</th><th>出成率</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
       </tr></thead><tbody>${segs.map((c) => `<tr class="pe-row yv-pick ${yvPickOn("slaughter", c.key ?? c.name) ? "is-on" : ""}" data-yv-pick="slaughter" data-yv-key="${esc(c.key ?? c.name)}" data-yv-label="${esc(c.name)}" title="点击筛选下方该屠宰场的批次">
         <td class="text">${esc(c.name)}</td><td>${num(c.batches, 0)}</td><td>${num(c.heads, 0)}</td>
+        <td>${money(c.cost_per_head)}</td><td>${money(c.cost_per_kg_actual)}</td>
         <td>${pct(c.carcass_kg ? c.actual_kg / c.carcass_kg : 0, 1)}</td>
         <td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
         <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
@@ -1957,12 +1963,13 @@ function renderYieldPanel(yv) {
     : `<div class="yv-filter yv-filter--idle"><span class="muted">点上方等级或汇总行，可筛选下方批次（${allRows.length} 批）</span></div>`;
   const shown = rows.slice(0, 15);
   $("ck-yield-rows").innerHTML = bar + (shown.length ? `<table class="pe-table"><thead><tr>
-      <th class="text">批次</th><th class="text">日期</th><th class="text">牛源</th><th class="text">屠宰场</th><th>头数</th><th>胴体kg</th><th>出成率</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+      <th class="text">批次</th><th class="text">日期</th><th class="text">牛源</th><th class="text">屠宰场</th><th>头数</th><th>胴体kg</th><th>单头成本</th><th>实际成本/kg</th><th>出成率</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
     </tr></thead><tbody>${shown.map((r) => `<tr class="pe-row" data-yv-batch="${esc(r.batch_no)}" title="点击查看分部位">
       <td class="text">${esc(r.batch_no)}</td><td class="text">${esc(r.date)}</td>
       <td class="text">${esc(r.source_name || "—")}</td><td class="text">${esc(r.slaughter_house_name || "—")}</td>
       <td>${num(r.heads, 0)}</td>
-      <td>${num(r.carcass_kg, 1)}</td><td>${pct(r.actual_rate, 1)}</td>
+      <td>${num(r.carcass_kg, 1)}</td><td>${money(r.cost_per_head)}</td><td>${money(r.cost_per_kg_actual)}</td>
+      <td>${pct(r.actual_rate, 1)}</td>
       <td>${num(r.theory_kg, 1)}</td><td>${num(r.actual_kg, 1)}</td>
       <td class="${r.var_kg < 0 ? "yv-neg" : ""}">${num(r.var_kg, 1)}</td><td>${pct(r.var_rate)}</td>
       <td class="text">${yvTag(r.level, r.level_label)}</td><td>${money(r.amount_impact)}</td>
@@ -2000,6 +2007,16 @@ async function openYieldDetail(batchNo) {
       `<span class="chip">等级<b>${yvTag(b.level, b.level_label)}</b></span>` +
       `<span class="chip">差异率<b>${pct(b.var_rate)}</b></span>` +
       `<span class="chip">金额影响<b>${money(b.amount_impact)}</b></span></div>` +
+      `<div class="strip yv-cost-row">` +
+      `<span class="chip">采购单价<b>${money(b.unit_price)}/kg 胴体</b></span>` +
+      `<span class="chip">采购金额<b>${money(b.purchase_cost)}</b></span>` +
+      `<span class="chip">加工费<b>${money(b.processing_fee)}</b></span>` +
+      `<span class="chip">采购总成本<b>${money(b.total_cost)}</b></span>` +
+      `<span class="chip chip--acid">单头成本<b>${money(b.cost_per_head)}</b></span>` +
+      `<span class="chip">每 kg 胴体成本<b>${money(b.cost_per_kg_carcass)}</b></span>` +
+      `<span class="chip">理论出成成本<b>${money(b.cost_per_kg_theory)}/kg</b></span>` +
+      `<span class="chip ${(b.cost_gap_per_kg || 0) > 0 ? "chip--danger" : ""}">实际出成成本<b>${money(b.cost_per_kg_actual)}/kg</b>（${num(b.cost_gap_per_kg, 2)}）</span>` +
+      `</div>` +
       `<table class="pe-table"><thead><tr><th class="text">部位</th><th>标准出肉率</th><th>实际出肉率</th><th>偏差</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th></tr></thead><tbody>` +
       cuts.map((c) => `<tr><td class="text">${esc(c.cut)}</td>` +
         `<td>${pct(c.theory_rate, 2)}</td><td>${pct(c.actual_rate, 2)}</td>` +
