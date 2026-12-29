@@ -163,3 +163,5 @@ update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘
 - 时间序列券台账按渠道结构折扣率 mock，正式用门店平台账单替换。
 - 03 旧模板净料率（0.75/150g）与 02 v0.2（0.88/120g）冲突：插件统一采用 02 v0.2 口径，DOC-03 日清参数以 02 为准。
 - 不做远程库、不做公司 Open API 直连；真实数据通过 CSV 导入或手动录入。
+
+P14（v0.14.0）：`procurement_pipeline` / `procurement_cockpit.pipeline` 每节点追加 `items_done`、`items_stuck`（PO 摘要 po_no/date/supplier/heads/recv_heads/amount/status）与 `stuck_hint`；页面「采购进度」改为 7 张独立卡片，点击开抽屉看该节点明细（不跳子页）。

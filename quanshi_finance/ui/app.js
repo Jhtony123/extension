@@ -1630,7 +1630,7 @@ function alertRowHtml(a) {
     meta = esc(a.party || a.message || "");
     right = a.rate !== undefined && a.rate !== null ? `<span class="alt-delta">${pct(Math.abs(Number(a.rate)))}</span>` : "";
   }
-  const pipeAttr = kind === "管线挂起" ? ` data-alt-pipe="${esc(a.go || "po")}" style="cursor:pointer"` : "";
+  const pipeAttr = kind === "管线挂起" ? ` data-alt-pipe="${esc(a.pipe_key || "")}" style="cursor:pointer"` : "";
   return `<div class="alt-row is-${lv}"${kind === "出肉异常" ? ` data-alt-batch="${doc}" style="cursor:pointer"` : ""}${pipeAttr} title="${esc(a.message || "")}${kind === "出肉异常" ? " · 点击查看该批分部位" : (kind === "管线挂起" ? " · 点击前往相关页面" : "")}">
     <span class="alt-sev">${alertSevLabel(a)}</span>
     <b class="alt-doc">${doc}</b>
@@ -1703,13 +1703,51 @@ function renderAlerts() {
     switchCkTab(b.getAttribute("data-alt-go"));
   }));
   el.querySelectorAll("[data-alt-pipe]").forEach((row) => row.addEventListener("click", () => {
-    goPurchaseSub(row.getAttribute("data-alt-pipe"));
+    openPipeDrawer(row.getAttribute("data-alt-pipe"));
   }));
   el.querySelectorAll("[data-alt-batch]").forEach((row) => row.addEventListener("click", () => {
     switchCkTab("yield");
     openYieldDetail(row.getAttribute("data-alt-batch"));
   }));
 }
+let lastPipeNodes = [];
+function pipePoTable(items, emptyText) {
+  if (!items || !items.length) return `<p class="muted">${emptyText}</p>`;
+  return `<table class="pe-table"><thead><tr>
+      <th class="text">采购订单</th><th class="text">日期</th><th class="text">供应商</th><th>头数</th><th>金额</th><th class="text">状态</th>
+    </tr></thead><tbody>${items.map((r) => `<tr>
+      <td class="text"><b>${esc(r.po_no)}</b></td><td class="text">${esc(r.date || "—")}</td>
+      <td class="text">${esc(r.supplier || "—")}</td>
+      <td>${num(r.heads, 0)}</td><td>${money(r.amount)}</td>
+      <td class="text">${esc(r.status || "—")}</td>
+    </tr>`).join("")}</tbody></table>`;
+}
+
+function openPipeDrawer(key) {
+  const n = (lastPipeNodes || []).find((x) => x.key === key);
+  if (!n) return;
+  const stuck = n.items_stuck || [];
+  const done = n.items_done || [];
+  $("yv-drawer-title").textContent = `采购进度 · ${n.label}`;
+  $("yv-drawer-sub").textContent = `${num(n.done, 0)} 批已进入 · ${money(n.amount)} · 共 ${num(n.heads_done, 0)} 头` +
+    (stuck.length ? ` · 卡 ${num(n.stuck, 0)} 批 / ${num(n.heads_stuck, 0)} 头（${n.stuck_hint || n.hint || ""}）` : " · 无挂起");
+  $("yv-drawer-body").innerHTML =
+    `<div class="strip"><span class="chip">已进入<b>${num(n.done, 0)} 批</b></span>` +
+    `<span class="chip">金额<b>${money(n.amount)}</b></span>` +
+    `<span class="chip">头数<b>${num(n.heads_done, 0)} 头</b></span>` +
+    `<span class="chip ${stuck.length ? "chip--warn" : ""}">卡住<b>${num(n.stuck, 0)} 批</b></span></div>` +
+    (stuck.length ? `<h4 style="margin:14px 0 6px">卡在这一步（${stuck.length}）<span class="muted" style="font-weight:400"> · ${esc(n.stuck_hint || "")}</span></h4>${pipePoTable(stuck, "")}` : "") +
+    `<h4 style="margin:14px 0 6px">已进入该步骤（${done.length}）</h4>${pipePoTable(done, "该步骤暂无订单")}`;
+  $("yv-drawer-foot").innerHTML =
+    `<button type="button" class="btn btn--ghost" id="btn-yv-cancel">关闭</button>` +
+    `<button type="button" class="btn btn--primary" id="btn-pipe-go">去对应页面处理 →</button>`;
+  $("btn-yv-cancel").addEventListener("click", closeYieldDrawer);
+  $("btn-pipe-go").addEventListener("click", () => { closeYieldDrawer(); goPurchaseSub(n.go || "po"); });
+  setStatus("yv-status", "", "");
+  $("yv-drawer-mask").hidden = false;
+  $("yv-drawer").hidden = false;
+}
+
 let yvDim = "cut";
 let yvFilter = null;   // {kind:'level'|'cut'|'source'|'channel'|'slaughter', key, label}
 let lastYield = null;
@@ -1768,16 +1806,18 @@ async function loadCockpit() {
 
   const pipe = d.pipeline || {};
   const nodes = pipe.nodes || [];
+  lastPipeNodes = nodes;
   $("ck-pipeline").innerHTML = nodes.map((n, i) => {
     const stuck = Number(n.stuck) || 0;
-    return `<div class="pipe-node pipe-node--sm ${stuck > 0 ? "has-stuck" : ""}" data-pipe-go="${esc(n.go || "po")}" title="点击前往相关页面${n.hint ? " · " + esc(n.hint) : ""}">
-      <div class="pipe-node__top"><span class="n">${i + 1}</span><span class="lbl">${esc(n.label)}</span></div>
-      <div class="meta">${num(n.done, 0)} 批 · ${money(n.amount)}</div>
-      ${stuck > 0 ? `<div class="stuck">卡 ${stuck}${n.hint ? " · " + esc(n.hint) : ""}</div>` : ""}
-    </div>`;
+    return `<button type="button" class="pipe-card ${stuck > 0 ? "has-stuck" : ""}" data-pipe-node="${esc(n.key)}" title="点击查看该节点明细">
+      <div class="pipe-card__head"><span class="n">${i + 1}</span><span class="lbl">${esc(n.label)}</span></div>
+      <div class="pipe-card__num">${num(n.done, 0)}<span> 批</span></div>
+      <div class="pipe-card__amt">${money(n.amount)}</div>
+      <div class="pipe-card__foot">${stuck > 0 ? `<span class="stuck">卡 ${stuck} 批</span><span class="meta">${esc(n.hint || "")}</span>` : '<span class="meta">无挂起</span>'}</div>
+    </button>`;
   }).join("") || '<p class="muted">暂无管线数据</p>';
-  $("ck-pipeline").querySelectorAll("[data-pipe-go]").forEach((el) => {
-    el.addEventListener("click", () => goPurchaseSub(el.getAttribute("data-pipe-go")));
+  $("ck-pipeline").querySelectorAll("[data-pipe-node]").forEach((el) => {
+    el.addEventListener("click", () => openPipeDrawer(el.getAttribute("data-pipe-node")));
   });
   if ($("ck-pipeline-note")) {
     const u = pipe.unlinked_batches || 0;
@@ -1793,7 +1833,7 @@ async function loadCockpit() {
     amount: 0,
     items: pipeStuck.map((n) => ({
       level: "warn", kind: "管线挂起", doc_no: n.label, party: n.hint || "",
-      message: n.hint || "", go: n.go || "po", rate: null,
+      message: n.hint || "", go: n.go || "po", rate: null, pipe_key: n.key,
     })),
   } : null;
 

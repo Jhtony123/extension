@@ -2672,6 +2672,7 @@ def _po_node_flags(conn: sqlite3.Connection, po: dict) -> dict:
         "po": True, "receive": has_recv, "slaughter": has_sl, "cut": has_cut,
         "fee": has_fee, "stock": has_stock, "settled": settled,
         "heads": heads, "recv_heads": rec_h, "amount": amount, "status": st,
+        "po_no": no, "date": po.get("date") or "", "supplier": po.get("supplier") or "",
     }
 
 
@@ -2708,12 +2709,23 @@ def _pipeline_data(conn: sqlite3.Connection, date_from: str = "", date_to: str =
         hint = ""
         if stuck_fs:
             hint = f"{heads_stuck} 头{hints.get(key, '卡住')} · {len(stuck_fs)} 批"
+        def _brief(f: dict) -> dict:
+            return {
+                "po_no": f["po_no"], "date": f["date"], "supplier": f["supplier"],
+                "heads": int(f["heads"] or 0), "recv_heads": int(f["recv_heads"] or 0),
+                "amount": round(float(f["amount"] or 0), 2), "status": f["status"],
+            }
+
         nodes.append({
             "key": key, "label": label, "go": go,
             "done": len(done_fs), "stuck": len(stuck_fs),
             "heads_done": heads_done, "heads_stuck": heads_stuck,
             "amount": round(sum(f["amount"] for f in done_fs), 2),
             "hint": hint,
+            # 卡片抽屉明细：已进入该节点的 PO、卡在该节点的 PO（按日期倒序）
+            "items_done": [_brief(f) for f in sorted(done_fs, key=lambda x: x["date"], reverse=True)],
+            "items_stuck": [_brief(f) for f in sorted(stuck_fs, key=lambda x: x["date"], reverse=True)],
+            "stuck_hint": hints.get(key, ""),
         })
     unlinked = int(conn.execute(
         "SELECT COUNT(*) FROM ext_qsfin_sc_purchases WHERE po_no='' OR po_no IS NULL"
