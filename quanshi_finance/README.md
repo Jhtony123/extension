@@ -5,7 +5,7 @@
 - id：`quanshi_finance`
 - 激活：会话输入 `/ext:quanshi_finance`
 - 独立页：`http://127.0.0.1:8765/extensions/quanshi_finance/ui/`
-- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.16.0）
+- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.17.0）
 - 数据：`data/extensions/quanshi_finance/plugin.db`（表前缀 `ext_qsfin_`，含采购闭环 P1/P2 表）
 
 ## 功能范围
@@ -70,6 +70,7 @@ sqlite3 <DesktopAgent>\data\extensions\quanshi_finance\plugin.db ".read quanshi_
 
 ## 变更记录
 
+- 2026-12-29 · v0.17.0 · P17 采购订单建模修正：① 阶段改按头数进度推导（部分验收/分批送宰/多头分屠宰场），批次头数按送宰单分摊，部分验收不再把整单金额缩成已收部分；② 新增订单类型 po_type（活牛 LIVE / 物料 MATERIAL）+ 物料明细表 po_item，物料单只有 已下单→已结算，不进验收送宰管线
 - 2026-12-29 · v0.16.0 · P16 驾驶舱总览底部改版：红灯清单与成本构成不再左右分栏（上下通栏）；红灯卡片固定 2 列、行内改两行（单号+数值 / 全量说明换行，不再省略号截断）；近 30 天成本构成改 4 张卡（金额 + 占比 + 进度条）
 - 2026-12-29 · v0.15.0 · P15 顶层「采购」改名「采购驾驶舱」；驾驶舱与业务页合并为一条统一标签栏（驾驶舱总览 / 出肉差异 / 应付与账龄 ｜ 采购订单 / 采购日录入 / 付款台账 / 供应商管理 / 供应链总览），当前标签始终高亮；抽屉异步竞态修复（关闭后迟到的结果不再把抽屉顶开）
 - 2026-12-29 · v0.14.0 · P14 采购进度改成 7 张独立卡片，点击开抽屉看该节点 PO 明细（卡住/已进入），Esc/关闭返回不跳页；procurement_pipeline 每节点增 items_done / items_stuck

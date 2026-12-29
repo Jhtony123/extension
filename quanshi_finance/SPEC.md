@@ -169,3 +169,5 @@ P14（v0.14.0）：`procurement_pipeline` / `procurement_cockpit.pipeline` 每�
 P15（v0.15.0）：顶层导航「采购」改名「采购驾驶舱」；原两层 tab（subtabs + #ck-tabs）合并为一条统一标签栏（驾驶舱总览/出肉差异/应付与账龄 + 采购订单/采购日录入/付款台账/供应商管理/供应链总览，data-subpage="cockpit" + data-ck 区分驾驶舱内 3 个板块，当前项高亮，期间 chip 在标签栏右侧）；openYieldDetail 加请求令牌，抽屉关闭后迟到结果丢弃。
 
 P16（v0.16.0）：总览板块取消 ≥1400px 左右两栏（红灯清单 + 成本构成），改上下通栏；`.alt-grid` 固定 2 列（<1300px 单列），`.alt-row` 结构改为 严重标签 + 两行主区（alt-line1: 单号 + 右对齐数值；alt-meta 整行换行不再 ellipsis）；`#ck-mix` 改为 4 张 `.mix-card`（名称 / 金额 / 占比 / 进度条）+ 合计与单头均价脚注。
+
+P17（v0.17.0）：采购订单建模修正。① 阶段推导从「有无一条记录」改为「头数进度」：新增 `_batch_heads_map`（批次头数 = 所属送宰单头数在批次数间分摊）、`_po_progress`（ordered/received/slaughtered/cut/fee/stock 头数 + stages 数组 + is_partial + status_text），`_po_status` 基于它；部分验收时订单金额 = 已验收实收 + 未验收部分按订单预估（_refresh_po_receive / po_upsert）；`_po_node_flags` 与管线按头数判「走完」，卡住头数取 remain；`_yield_heads_map` 改用 `_batch_heads_map`（旧口径会把整单头数摊到单个批次）。② `ext_qsfin_po` 增 `po_type`（LIVE 默认 / MATERIAL），新增 `ext_qsfin_po_item`；`po_upsert` 追加 `po_type`、`items`（JSON 明细）参数；物料单供应商须非活牛类、只走 ORDERED→SETTLED，拒收验收/送宰；管线只统计 LIVE；`procurement_cockpit` 的 hero/kpis/cost_mix 拆分 活牛 与 物料金额。

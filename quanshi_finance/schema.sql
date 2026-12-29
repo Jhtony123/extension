@@ -315,7 +315,23 @@ CREATE TABLE IF NOT EXISTS ext_qsfin_po (
   status TEXT NOT NULL DEFAULT 'ORDERED',             -- 推导值，见实施方案 2.3
   operator TEXT NOT NULL DEFAULT '',
   source_no TEXT NOT NULL DEFAULT '',
-  note TEXT NOT NULL DEFAULT ''
+  note TEXT NOT NULL DEFAULT '',
+  po_type TEXT NOT NULL DEFAULT 'LIVE'                                 -- LIVE 活牛 | MATERIAL 物料（配菜/酱料/包材…）
+);
+-- 注：po_type 索引在 seed_mock._migrate 里补列后再建（旧库此时还没这一列，放这里会报 no such column）
+
+-- 物料采购订单明细（po_type=MATERIAL 时使用；活牛单不用此表）
+CREATE TABLE IF NOT EXISTS ext_qsfin_po_item (
+  po_no TEXT NOT NULL,
+  line_no INTEGER NOT NULL DEFAULT 1,
+  item TEXT NOT NULL DEFAULT '',          -- 物料名称，如 牛骨清汤底料 / 沙茶酱 / 打包盒
+  spec TEXT NOT NULL DEFAULT '',          -- 规格，如 5kg/桶
+  unit TEXT NOT NULL DEFAULT 'kg',
+  qty REAL NOT NULL DEFAULT 0,
+  unit_price REAL NOT NULL DEFAULT 0,
+  amount REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (po_no, line_no)
 );
 CREATE INDEX IF NOT EXISTS idx_qsfin_po_date ON ext_qsfin_po(date);
 

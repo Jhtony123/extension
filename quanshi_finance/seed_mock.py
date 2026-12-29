@@ -277,6 +277,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     pcols = {r[1] for r in conn.execute("PRAGMA table_info(ext_qsfin_po)")}
     if pcols and "live_weight_kg" not in pcols:
         conn.execute("ALTER TABLE ext_qsfin_po ADD COLUMN live_weight_kg REAL NOT NULL DEFAULT 0")
+    # P17 采购订单类型：旧库补 po_type（历史订单全是活牛单 → 默认 LIVE）
+    if pcols and "po_type" not in pcols:
+        conn.execute("ALTER TABLE ext_qsfin_po ADD COLUMN po_type TEXT NOT NULL DEFAULT 'LIVE'")
+    if pcols:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_qsfin_po_type ON ext_qsfin_po(po_type)")
     # 供应商主数据：旧库为空时灌入演示清单
     try:
         if not conn.execute("SELECT COUNT(*) FROM ext_qsfin_suppliers").fetchone()[0]:

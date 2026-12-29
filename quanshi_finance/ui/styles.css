@@ -329,6 +329,29 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .pipe-arrow { align-self: center; color: var(--fg-muted); font-size: 16px; padding: 0 2px; }
 @media (max-width: 1100px) { .pipe-arrow { display: none; } }
 
+/* ---------- P17 采购订单：类型徽标 / 部分进度 / 头数进度条 / 物料明细编辑 ---------- */
+.po-type { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
+.po-type--live { color: var(--acid); border-color: rgba(232, 255, 74, .45); }
+.po-type--mat { color: #7cc7ff; border-color: rgba(124, 199, 255, .45); }
+.po-partial { color: var(--warn); }
+.po-house-hint { display: block; font-size: 11px; }
+.po-stages { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0 10px; font-size: 11.5px; }
+.po-stage { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--fg-muted); }
+.po-stage b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); }
+.po-stage.is-done { border-color: var(--ok); color: var(--ok); }
+.po-stage.is-done b { color: var(--ok); }
+.po-stage.is-partial { border-color: var(--warn); color: var(--warn); }
+.po-stage.is-partial b { color: var(--warn); }
+.po-stage.is-started { border-color: var(--fg-muted); }
+.po-stage__arrow { color: var(--fg-muted); font-size: 11px; }
+.po-items-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 6px; }
+.po-items .pi-item { width: 100%; min-width: 110px; }
+.po-items .pi-spec { width: 80px; }
+.po-items .pi-unit { width: 54px; }
+.po-items .pi-qty, .po-items .pi-price { width: 84px; }
+.po-items td { padding-top: 3px; padding-bottom: 3px; }
+.po-items .pi-del { padding: 2px 8px; }
+
 /* 采购进度独立卡片（v0.14）：每节点一张可点卡片，点开抽屉看明细，Esc/关闭返回 */
 .pipe-card { display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; color: inherit; background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 8px 10px 9px; cursor: pointer; transition: border-color .12s, background .12s; min-width: 0; }
 .pipe-card:hover { border-color: var(--acid); background: rgba(232, 255, 74, .04); }

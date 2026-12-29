@@ -1801,6 +1801,65 @@ PO_STATUS_LABEL = {
     "IN_STOCK": "已入库", "SETTLED": "已结算", "CLOSED": "已关闭",
 }
 LIVE_SUPPLIER_TYPES = {"活牛养殖", "活牛批发", "牛肉批发"}
+# 采购订单类型：LIVE=活牛采购订单（验收→送宰→分割→加工费→入库→结算 全链路）
+#              MATERIAL=物料采购订单（配菜/酱料/包材/酒水等，只有 已下单 → 已结算，靠明细行金额）
+PO_TYPE_LIVE = "LIVE"
+PO_TYPE_MATERIAL = "MATERIAL"
+PO_TYPE_LABEL = {"LIVE": "活牛", "MATERIAL": "物料"}
+
+
+def _po_is_material(po: Any) -> bool:
+    return (_asdict(po).get("po_type") or PO_TYPE_LIVE) == PO_TYPE_MATERIAL
+
+
+def _po_items_parse(items: Any) -> tuple[list[dict] | None, str]:
+    """解析物料明细 JSON 数组 → [{item,spec,unit,qty,unit_price,amount,note}]。"""
+    if items in (None, ""):
+        return [], ""
+    data = items
+    if isinstance(items, str):
+        try:
+            data = json.loads(items)
+        except Exception:
+            return None, "items 须为 JSON 数组"
+    if not isinstance(data, list):
+        return None, "items 须为 JSON 数组"
+    out = []
+    for i, it in enumerate(data):
+        if not isinstance(it, dict):
+            return None, f"第 {i + 1} 行明细格式不对"
+        name = str(it.get("item") or "").strip()
+        qty = _f(it.get("qty"), 0)
+        up = _f(it.get("unit_price"), 0)
+        if not name:
+            return None, f"第 {i + 1} 行缺物料名称"
+        if qty <= 0:
+            return None, f"第 {i + 1} 行数量必须大于 0"
+        if up < 0:
+            return None, f"第 {i + 1} 行单价不能为负"
+        out.append({
+            "item": name, "spec": str(it.get("spec") or "").strip(),
+            "unit": str(it.get("unit") or "kg").strip() or "kg",
+            "qty": round(qty, 3), "unit_price": round(up, 2),
+            "amount": round(qty * up, 2), "note": str(it.get("note") or "").strip(),
+        })
+    return out, ""
+
+
+def _po_items_get(conn: sqlite3.Connection, po_no: str) -> list[dict]:
+    try:
+        return rows(conn, "SELECT * FROM ext_qsfin_po_item WHERE po_no=? ORDER BY line_no", (po_no,))
+    except sqlite3.OperationalError:
+        return []
+
+
+def _po_items_save(conn: sqlite3.Connection, po_no: str, items: list[dict]) -> None:
+    conn.execute("DELETE FROM ext_qsfin_po_item WHERE po_no=?", (po_no,))
+    for i, it in enumerate(items, start=1):
+        conn.execute(
+            "INSERT INTO ext_qsfin_po_item(po_no,line_no,item,spec,unit,qty,unit_price,amount,note) VALUES(?,?,?,?,?,?,?,?,?)",
+            (po_no, i, it["item"], it["spec"], it["unit"], it["qty"], it["unit_price"], it["amount"], it["note"]),
+        )
 PAY_KINDS = {"DEPOSIT", "BALANCE", "PROC", "FREIGHT", "OTHER"}
 PAY_KIND_LABEL = {"DEPOSIT": "定金", "BALANCE": "尾款", "PROC": "加工费", "FREIGHT": "运费", "OTHER": "其他"}
 _NO_TABLES = {
@@ -1899,49 +1958,127 @@ def _has_row(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> bool:
         return False
 
 
-def _po_status(conn: sqlite3.Connection, po: Any) -> str:
+def _batch_heads_map(conn: sqlite3.Connection, po_no: str) -> dict[str, int]:
+    """某张 PO 下「批次 → 头数」。
+    优先按送宰单分摊：一张送宰单 N 头 → 它名下的批次数间整除分摊（余数给前几批）；
+    未挂送宰单的批次无法归属，按 1 头/批兜底。这样 3 头分 2 批送、或分送两个屠宰场，
+    每批只拿到自己那张送宰单的头数，不会再被整单头数均摊。"""
+    out: dict[str, int] = {}
+    orders = {r["slaughter_no"]: int(r["head_count"] or 0)
+              for r in rows(conn, "SELECT slaughter_no, head_count FROM ext_qsfin_slaughter_order WHERE po_no=?", (po_no,))}
+    batches = rows(conn, "SELECT batch_no, slaughter_no FROM ext_qsfin_sc_purchases WHERE po_no=? ORDER BY batch_no", (po_no,))
+    by_sl: dict[str, list[str]] = {}
+    for b in batches:
+        by_sl.setdefault(b["slaughter_no"] or "", []).append(b["batch_no"])
+    for sl, blist in by_sl.items():
+        hc = orders.get(sl, 0) if sl else 0
+        if hc <= 0:
+            for bn in blist:
+                out[bn] = 1
+            continue
+        base, rem = divmod(hc, len(blist))
+        for i, bn in enumerate(blist):
+            out[bn] = base + (1 if i < rem else 0)
+    return out
+
+
+def _po_houses(conn: sqlite3.Connection, po_no: str) -> list[dict]:
+    """该 PO 实际送宰过的屠宰场（多头分送多家时为多行）。"""
+    return rows(
+        conn,
+        "SELECT s.slaughter_house_code AS code, COALESCE(NULLIF(sup.name,''), s.slaughter_house_code) AS name,"
+        "       COALESCE(SUM(s.head_count),0) AS heads, COUNT(DISTINCT s.slaughter_no) AS orders,"
+        "       MIN(s.date) AS first_date, MAX(s.date) AS last_date"
+        "  FROM ext_qsfin_slaughter_order s LEFT JOIN ext_qsfin_suppliers sup ON sup.code = s.slaughter_house_code"
+        " WHERE s.po_no=? GROUP BY s.slaughter_house_code ORDER BY heads DESC, code",
+        (po_no,),
+    )
+
+
+def _po_progress(conn: sqlite3.Connection, po: Any) -> dict:
+    """按「头数」推导订单进度：部分验收 / 分批送宰 / 部分分割入库。
+    status 取最远一个已有进展的阶段；is_partial=该阶段头数 < 订单头数。
+    物料单（po_type=MATERIAL）只有 已下单 → 已结算（付清）。"""
     po = _asdict(po)
-    if po.get("status") == "CLOSED":
-        return "CLOSED"
     no = po["po_no"]
-    has_recv = _has_row(conn, "SELECT 1 FROM ext_qsfin_po_receive WHERE po_no=?", (no,))
-    has_sl = _has_row(conn, "SELECT 1 FROM ext_qsfin_slaughter_order WHERE po_no=?", (no,))
-    has_cut = _has_row(conn, "SELECT 1 FROM ext_qsfin_sc_purchases WHERE po_no=?", (no,))
-    has_fee = _has_row(
-        conn,
-        "SELECT 1 FROM ext_qsfin_proc_fee WHERE batch_no IN (SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=?)",
-        (no,),
-    )
-    has_stock = _has_row(
-        conn,
-        "SELECT 1 FROM ext_qsfin_inventory_move WHERE doc_type='IN_CUT' AND batch_no IN "
-        "(SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=?)",
-        (no,),
-    ) or _has_row(
-        conn,
-        "SELECT 1 FROM ext_qsfin_sc_cut_output WHERE batch_no IN "
-        "(SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=?)",
-        (no,),
-    )
-    has_fee = has_fee or _has_row(
-        conn,
-        "SELECT 1 FROM ext_qsfin_sc_purchases WHERE po_no=? AND processing_fee>0",
-        (no,),
-    )
-    if has_stock:
+    ordered = int(po.get("head_count") or 0)
+    if _po_is_material(po):
+        pay = _payable_of(conn, no)
+        due = float(pay["total_due"] or 0)
+        done = due > 0.004 and float(pay["total_balance"] or 0) <= 0.004
+        base = "SETTLED" if done else "ORDERED"
+        stages = [
+            {"key": "ordered", "label": "已下单", "heads": 1, "ordered": 1, "started": True, "done": True, "partial": False},
+            {"key": "settled", "label": "已结算", "heads": 1 if done else 0, "ordered": 1,
+             "started": done, "done": done, "partial": False},
+        ]
+        return {
+            "po_type": "MATERIAL", "ordered_heads": 0, "received_heads": 0, "slaughtered_heads": 0,
+            "cut_heads": 0, "fee_heads": 0, "stock_heads": 0, "stages": stages,
+            "is_partial": False, "status": base, "status_label": PO_STATUS_LABEL.get(base, base),
+            "text": PO_STATUS_LABEL.get(base, base),
+        }
+
+    rec_h, _rec_kg, _rec_amt = _recv_totals(conn, no)
+    sl_h = _sl_heads(conn, no)
+    bmap = _batch_heads_map(conn, no)
+    cut_h = sum(bmap.values()) if bmap else 0
+    fee_h = stock_h = 0
+    if bmap:
+        fee_b = {r["batch_no"] for r in rows(conn,
+                 "SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=? AND processing_fee>0", (no,))}
+        stk_b = {r["batch_no"] for r in rows(conn,
+                 "SELECT DISTINCT batch_no FROM ext_qsfin_sc_cut_output WHERE batch_no IN "
+                 "(SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=?)", (no,))}
+        fee_h = sum(h for bn, h in bmap.items() if bn in fee_b)
+        stock_h = sum(h for bn, h in bmap.items() if bn in stk_b)
+
+    pay = _payable_of(conn, no)
+    if ordered > 0 and stock_h >= ordered and float(pay["total_balance"] or 0) <= 0.004:
+        base = "SETTLED"
+    elif stock_h > 0:
         base = "IN_STOCK"
-    elif has_fee:
+    elif fee_h > 0:
         base = "FEE_CONFIRMED"
-    elif has_cut:
+    elif cut_h > 0:
         base = "CUT_DONE"
-    elif has_sl:
+    elif sl_h > 0:
         base = "AT_SLAUGHTER"
-    elif has_recv:
+    elif rec_h > 0:
         base = "RECEIVED"
     else:
         base = "ORDERED"
-    if base == "IN_STOCK" and _payable_of(conn, no)["total_balance"] <= 0.004:
-        base = "SETTLED"
+
+    cur_qty = {"ORDERED": ordered, "RECEIVED": rec_h, "AT_SLAUGHTER": sl_h, "CUT_DONE": cut_h,
+               "FEE_CONFIRMED": fee_h, "IN_STOCK": stock_h, "SETTLED": ordered, "CLOSED": ordered}.get(base, ordered)
+    is_partial = base not in ("ORDERED", "SETTLED", "CLOSED") and ordered > 0 and cur_qty < ordered
+
+    def _st(key: str, label: str, qty: int) -> dict:
+        started = qty > 0 or (key == "ordered" and ordered > 0)
+        return {"key": key, "label": label, "heads": int(qty), "ordered": ordered, "started": started,
+                "done": ordered > 0 and qty >= ordered, "partial": ordered > 0 and 0 < qty < ordered}
+
+    stages = [
+        _st("ordered", "已下单", ordered), _st("received", "验收", rec_h), _st("slaughter", "送宰", sl_h),
+        _st("cut", "分割", cut_h), _st("fee", "加工费", fee_h), _st("stock", "入库", stock_h),
+        _st("settled", "结算", ordered if base == "SETTLED" else (stock_h if base == "IN_STOCK" else 0)),
+    ]
+    label = PO_STATUS_LABEL.get(base, base)
+    text = f"{label} {cur_qty}/{ordered} 头" if is_partial else label
+    return {
+        "po_type": "LIVE", "ordered_heads": ordered, "received_heads": rec_h, "slaughtered_heads": sl_h,
+        "cut_heads": cut_h, "fee_heads": fee_h, "stock_heads": stock_h, "stages": stages,
+        "is_partial": is_partial, "status": base, "status_label": label, "text": text,
+        "current_heads": cur_qty,
+    }
+
+
+def _po_status(conn: sqlite3.Connection, po: Any) -> str:
+    po = _asdict(po)
+    no = po["po_no"]
+    if po.get("status") == "CLOSED":
+        return "CLOSED"
+    base = _po_progress(conn, po)["status"]
     conn.execute("UPDATE ext_qsfin_po SET status=? WHERE po_no=? AND status<>?", (base, no, base))
     return base
 
@@ -1988,12 +2125,19 @@ def _refresh_po_receive(conn: sqlite3.Connection, po_no: str) -> dict:
     heads, live, amt = _recv_totals(conn, po_no)
     est = float(po["est_weight_kg"] or 0) if po else 0
     diff = round((live - est) / est, 4) if est else 0.0
+    # 订单金额：全部验收完 → 按实收；只验收一部分 → 已验收部分按实收 + 未验收部分按订单预估
+    order_heads = int(po["head_count"] or 0) if po else 0
+    order_amt = 0.0
+    if po:
+        pr = float(po["price"] or 0)
+        order_amt = heads * pr if (po["pricing_mode"] or "") == "per_head" else est * pr
+    po_amount = amt if (not order_heads or heads >= order_heads) else round(amt + order_amt * (order_heads - heads) / order_heads, 2)
     conn.execute(
         "UPDATE ext_qsfin_po SET amount=?, live_weight_kg=? WHERE po_no=?",
-        (round(amt, 2), round(live, 2), po_no),
+        (round(po_amount, 2), round(live, 2), po_no),
     )
     conn.execute("UPDATE ext_qsfin_po_receive SET weight_diff_rate=? WHERE po_no=?", (diff, po_no))
-    return {"heads": heads, "live": live, "amount": amt, "weight_diff_rate": diff}
+    return {"heads": heads, "live": live, "amount": amt, "po_amount": po_amount, "weight_diff_rate": diff}
 
 
 def po_list(date_from: str = "", date_to: str = "", status: str = "", q: str = "") -> dict:
@@ -2028,6 +2172,13 @@ def po_list(date_from: str = "", date_to: str = "", status: str = "", q: str = "
             item["paid_amount"] = pay["paid"]
             item["payable_balance"] = pay["total_balance"]
             item["stage"] = _po_stage(st)
+            prog = _po_progress(conn, raw)
+            item["po_type"] = prog["po_type"]
+            item["po_type_label"] = PO_TYPE_LABEL.get(prog["po_type"], prog["po_type"])
+            item["progress"] = prog
+            item["is_partial"] = prog["is_partial"]
+            item["status_text"] = prog["text"]
+            item["houses"] = _po_houses(conn, raw["po_no"]) if prog["po_type"] == "LIVE" else []
             out.append(item)
         heads = sum(int(x["head_count"] or 0) for x in out)
         est_amt = round(sum(float(x["amount"] or 0) for x in out), 2)
@@ -2060,18 +2211,26 @@ def po_get(po_no: str = "") -> dict:
         po_d["paid_amount"] = pay["paid"]
         po_d["payable_balance"] = pay["total_balance"]
         po_d["stage"] = _po_stage(st)
+        prog = _po_progress(conn, po)
+        po_d["po_type"] = prog["po_type"]
+        po_d["po_type_label"] = PO_TYPE_LABEL.get(prog["po_type"], prog["po_type"])
+        po_d["progress"] = prog
+        po_d["is_partial"] = prog["is_partial"]
+        po_d["status_text"] = prog["text"]
         receives = rows(conn, "SELECT * FROM ext_qsfin_po_receive WHERE po_no=? ORDER BY date, recv_no", (po_no,))
         sls = rows(conn, "SELECT * FROM ext_qsfin_slaughter_order WHERE po_no=? ORDER BY date, slaughter_no", (po_no,))
         pays = rows(conn, "SELECT * FROM ext_qsfin_payment WHERE doc_no=? ORDER BY date, pay_no", (po_no,))
         batches = rows(conn, "SELECT * FROM ext_qsfin_sc_purchases WHERE po_no=? ORDER BY date, batch_no", (po_no,))
         return _ok(
-            f"{po_no} · {PO_STATUS_LABEL.get(st, st)}",
+            f"{po_no} · {prog['text']}",
             {
                 "po": po_d,
                 "receives": receives,
                 "slaughter_orders": sls,
                 "payments": pays,
                 "batches": batches,
+                "items": _po_items_get(conn, po_no),
+                "houses": _po_houses(conn, po_no) if prog["po_type"] == "LIVE" else [],
                 "payable": pay,
             },
         )
@@ -2081,26 +2240,23 @@ def po_upsert(po_no: str = "", date: str = "", supplier_code: str = "", head_cou
               est_weight_kg: Any = None, pricing_mode: str = "per_kg_live", price: Any = None,
               slaughter_house_code: str = "", agreed_proc_rate: Any = 0, freight_bearer: str = "我方",
               deposit_ratio: Any = 0.3, credit_days: Any = 7, operator: str = "", source_no: str = "",
-              note: str = "") -> dict:
+              note: str = "", po_type: str = PO_TYPE_LIVE, items: Any = "") -> dict:
+    """采购订单：LIVE=活牛（头数/活重/单价 + 验收送宰分割链路）；MATERIAL=物料（items 明细行，只有下单/结算）。
+    追加参数 po_type / items 不影响旧调用（缺省 = 活牛单）。"""
     date = (date or "").strip()
     supplier_code = (supplier_code or "").strip()
     po_no = (po_no or "").strip()
+    ptype = (po_type or PO_TYPE_LIVE).strip().upper()
+    if ptype in ("活牛", "活牛采购", "LIVE_CATTLE"):
+        ptype = PO_TYPE_LIVE
+    elif ptype in ("物料", "物料采购", "配菜", "辅料", "MATERIAL_PO"):
+        ptype = PO_TYPE_MATERIAL
+    if ptype not in (PO_TYPE_LIVE, PO_TYPE_MATERIAL):
+        return _err("po_type 只能是 LIVE（活牛）或 MATERIAL（物料）")
     if not _is_ymd(date):
         return _err("请提供 date（YYYY-MM-DD）")
     if not supplier_code:
         return _err("请提供 supplier_code")
-    heads = _i(head_count, 0)
-    est = _f(est_weight_kg, 0)
-    pr = _f(price, 0)
-    if heads <= 0:
-        return _err("头数必须大于 0")
-    if est <= 0:
-        return _err("预估活重必须大于 0")
-    if pr <= 0:
-        return _err("单价必须大于 0")
-    mode = (pricing_mode or "per_kg_live").strip() or "per_kg_live"
-    if mode not in ("per_kg_live", "per_head"):
-        return _err("计价方式只能是 per_kg_live 或 per_head")
     dep = _f(deposit_ratio, 0.3)
     if dep < 0 or dep > 1:
         return _err("定金比例须在 0–1 之间")
@@ -2108,50 +2264,84 @@ def po_upsert(po_no: str = "", date: str = "", supplier_code: str = "", head_cou
     if cred < 0:
         return _err("账期天数不能为负")
     house = (slaughter_house_code or "").strip()
+    mode = (pricing_mode or "per_kg_live").strip() or "per_kg_live"
+    if mode not in ("per_kg_live", "per_head"):
+        return _err("计价方式只能是 per_kg_live 或 per_head")
+
+    if ptype == PO_TYPE_MATERIAL:
+        li, msg = _po_items_parse(items)
+        if li is None:
+            return _err(msg)
+        if not li:
+            return _err("物料采购订单至少需要 1 行物料明细（items：名称 / 数量 / 单价）")
+        amount = round(sum(x["amount"] for x in li), 2)
+        heads, est, pr, house = 0, 0.0, 0.0, ""
+    else:
+        li = []
+        heads = _i(head_count, 0)
+        est = _f(est_weight_kg, 0)
+        pr = _f(price, 0)
+        if heads <= 0:
+            return _err("头数必须大于 0")
+        if est <= 0:
+            return _err("预估活重必须大于 0")
+        if pr <= 0:
+            return _err("单价必须大于 0")
+        amount = round(heads * pr if mode == "per_head" else est * pr, 2)
+
     with write_connection() as conn:
         _ensure_seed(conn)
         sup = _supplier_row(conn, supplier_code)
         if not sup:
             return _err(f"未找到供应商：{supplier_code}", "not_found")
-        if sup.get("supplier_type") not in LIVE_SUPPLIER_TYPES:
-            return _err("采购订单的供应商必须是「活牛养殖 / 活牛批发 / 牛肉批发」类")
-        if house:
-            hs = _supplier_row(conn, house)
-            if not hs:
-                return _err(f"未找到屠宰场：{house}", "not_found")
-            if hs.get("supplier_type") != "屠宰分割":
-                return _err("约定屠宰场必须是「屠宰分割」类供应商")
-        amount = round(heads * pr if mode == "per_head" else est * pr, 2)
         existing = conn.execute("SELECT * FROM ext_qsfin_po WHERE po_no=?", (po_no,)).fetchone() if po_no else None
+        if existing and (existing["po_type"] or PO_TYPE_LIVE) != ptype:
+            return _err(f"订单 {po_no} 类型是「{PO_TYPE_LABEL.get(existing['po_type'] or PO_TYPE_LIVE)}」，不能改成「{PO_TYPE_LABEL[ptype]}」")
+        if ptype == PO_TYPE_MATERIAL:
+            if sup.get("supplier_type") in LIVE_SUPPLIER_TYPES:
+                return _err("物料采购订单的供应商不能是活牛类；活牛采购请用「活牛」类型")
+        else:
+            if sup.get("supplier_type") not in LIVE_SUPPLIER_TYPES:
+                return _err("活牛采购订单的供应商必须是「活牛养殖 / 活牛批发 / 牛肉批发」类；配菜/酱料/包材等用「物料」类型")
+            if house:
+                hs = _supplier_row(conn, house)
+                if not hs:
+                    return _err(f"未找到屠宰场：{house}", "not_found")
+                if hs.get("supplier_type") != "屠宰分割":
+                    return _err("约定屠宰场必须是「屠宰分割」类供应商")
         if not po_no:
             po_no = _next_no(conn, "PO", "ext_qsfin_po", "po_no")
-        rec_h, rec_kg, rec_amt = _recv_totals(conn, po_no) if existing else (0, 0.0, 0.0)
-        if rec_h:
-            amount = round(rec_amt, 2)
+        if ptype == PO_TYPE_LIVE and existing:
+            rec_h, _rec_kg, rec_amt = _recv_totals(conn, po_no)
+            if rec_h and heads:
+                # 已验收的头按实收金额，未验收的头仍按订单预估（部分验收不把整单金额缩成已收部分）
+                amount = round(rec_amt + amount * max(0, heads - rec_h) / heads, 2)
         fields = (
             date, supplier_code, sup["name"], heads, est, mode, pr, amount,
             house, _f(agreed_proc_rate, 0), (freight_bearer or "我方").strip() or "我方",
-            dep, cred, (operator or "").strip(), (source_no or "").strip(), (note or "").strip(),
+            dep, cred, (operator or "").strip(), (source_no or "").strip(), (note or "").strip(), ptype,
         )
         if existing:
             conn.execute(
                 "UPDATE ext_qsfin_po SET date=?, supplier_code=?, supplier=?, head_count=?, est_weight_kg=?, pricing_mode=?,"
                 "price=?, amount=?, slaughter_house_code=?, agreed_proc_rate=?, freight_bearer=?, deposit_ratio=?,"
-                "credit_days=?, operator=?, source_no=?, note=? WHERE po_no=?",
+                "credit_days=?, operator=?, source_no=?, note=?, po_type=? WHERE po_no=?",
                 (*fields, po_no),
             )
         else:
             conn.execute(
                 "INSERT INTO ext_qsfin_po(po_no,date,supplier_code,supplier,head_count,est_weight_kg,pricing_mode,price,amount,"
-                "slaughter_house_code,agreed_proc_rate,freight_bearer,deposit_ratio,credit_days,status,operator,source_no,note) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'ORDERED', ?,?,?)",
+                "slaughter_house_code,agreed_proc_rate,freight_bearer,deposit_ratio,credit_days,status,operator,source_no,note,po_type) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'ORDERED', ?,?,?,?)",
                 (po_no, *fields),
             )
+        _po_items_save(conn, po_no, li)
         row = conn.execute("SELECT * FROM ext_qsfin_po WHERE po_no=?", (po_no,)).fetchone()
         st = _po_status(conn, row)
+        tail = f"{heads} 头 · 金额 ¥{amount:,.0f}" if ptype == PO_TYPE_LIVE else f"{len(li)} 行物料 · 金额 ¥{amount:,.0f}"
         return _ok(
-            f"已保存采购订单 {po_no} · {heads} 头 · 金额 ¥{amount:,.0f} · {PO_STATUS_LABEL.get(st, st)}",
-            {"po_no": po_no, "status": st, "amount": amount},
+            f"已保存采购订单 {po_no}（{PO_TYPE_LABEL[ptype]}）· {tail} · {PO_STATUS_LABEL.get(st, st)}",
+            {"po_no": po_no, "status": st, "amount": amount, "po_type": ptype},
         )
 
 
@@ -2193,6 +2383,8 @@ def receive_upsert(recv_no: str = "", po_no: str = "", date: str = "", head_coun
         po = conn.execute("SELECT * FROM ext_qsfin_po WHERE po_no=?", (po_no,)).fetchone()
         if not po:
             return _err(f"未找到采购订单：{po_no}", "not_found")
+        if _po_is_material(po):
+            return _err("物料采购订单不做活牛验收（只有 已下单 / 已结算 两个阶段）")
         existing = conn.execute("SELECT * FROM ext_qsfin_po_receive WHERE recv_no=?", (recv_no,)).fetchone() if recv_no else None
         if existing and existing["po_no"] != po_no:
             return _err("验收单号已挂在其他采购订单上")
@@ -2252,6 +2444,8 @@ def slaughter_upsert(slaughter_no: str = "", date: str = "", po_no: str = "", he
         po = conn.execute("SELECT * FROM ext_qsfin_po WHERE po_no=?", (po_no,)).fetchone()
         if not po:
             return _err(f"未找到采购订单：{po_no}", "not_found")
+        if _po_is_material(po):
+            return _err("物料采购订单不做送宰（只有 已下单 / 已结算 两个阶段）")
         rec_h, _, _ = _recv_totals(conn, po_no)
         if rec_h <= 0:
             return _err("该采购订单尚未验收，不能送宰")
@@ -2564,9 +2758,13 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
             "kinds": len(alert_groups),
         }
         start30 = (today - timedelta(days=30)).isoformat()
-        mix_live = mix_freight = mix_proc = mix_other = 0.0
+        mix_live = mix_freight = mix_proc = mix_other = mix_material = 0.0
         mix_heads = 0
         for raw in pos:
+            if _po_is_material(raw):
+                if raw["date"] >= start30:
+                    mix_material += float(raw["amount"] or 0)
+                continue
             rec_h, _, rec_amt = _recv_totals(conn, raw["po_no"])
             if not rec_h:
                 continue
@@ -2590,17 +2788,21 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
         cost_mix = {
             "live": round(mix_live, 2), "freight": round(mix_freight, 2),
             "proc": round(mix_proc, 2), "other": round(mix_other, 2),
+            "material": round(mix_material, 2),
             "per_head_avg": round(mix_total / mix_heads, 2) if mix_heads else 0,
         }
         inv = _inventory_balance_data(conn)
         pipe = _pipeline_data(conn, date_from, date_to)
         payable = _payable_by_supplier_data(conn, date_to or today.isoformat())
-        heads = sum(int(p["head_count"] or 0) for p in pos)
+        live_pos = [p for p in pos if not _po_is_material(p)]
+        mat_pos = [p for p in pos if _po_is_material(p)]
+        heads = sum(int(p["head_count"] or 0) for p in live_pos)
         purch_amt = 0.0
-        for raw in pos:
+        for raw in live_pos:
             rec_h, _, rec_amt = _recv_totals(conn, raw["po_no"])
             purch_amt += rec_amt if rec_h else float(raw["amount"] or 0)
         purch_amt = round(purch_amt, 2)
+        material_amt = round(sum(float(p["amount"] or 0) for p in mat_pos), 2)
         per_head = round(purch_amt / heads, 2) if heads else 0.0
         pt = payable.get("totals") or {}
         stock_kg = float((inv.get("totals") or {}).get("balance_kg") or 0)
@@ -2611,12 +2813,13 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
         period = (date_from or "")[:7] or (date_to or "")[:7] or today.strftime("%Y-%m")
         hero = {
             "period": period, "heads": heads, "amount": purch_amt, "per_head": per_head,
+            "material_amount": material_amt, "material_count": len(mat_pos),
             "payable": round(payable_bal, 2), "opening": float(pt.get("opening") or 0),
             "current_due": float(pt.get("current_due") or 0), "current_paid": float(pt.get("current_paid") or 0),
             "overdue_count": overdue_n, "overdue_amount": round(overdue_amt, 2), "stock_kg": round(stock_kg, 2),
         }
         kpis = {
-            "purchase_amount": purch_amt, "heads": heads, "per_head": per_head,
+            "purchase_amount": purch_amt, "material_amount": material_amt, "heads": heads, "per_head": per_head,
             "payable_balance": round(payable_bal, 2), "payable_opening": float(pt.get("opening") or 0),
             "payable_current_due": float(pt.get("current_due") or 0), "payable_paid": float(pt.get("current_paid") or 0),
             "overdue_count": overdue_n, "overdue_amount": round(overdue_amt, 2),
@@ -2649,35 +2852,45 @@ PIPE_NODES = [
 
 
 def _po_node_flags(conn: sqlite3.Connection, po: dict) -> dict:
+    """节点是否「走完」：以头数为准（该节点头数 ≥ 订单头数），而不是「有无一条记录」。
+    这样 3 头的单只验收了 1 头时，在验收节点算「卡住 2 头」而不是已完成。"""
     no = po["po_no"]
     rec_h, rec_kg, rec_amt = _recv_totals(conn, no)
-    has_recv = rec_h > 0
-    has_sl = _has_row(conn, "SELECT 1 FROM ext_qsfin_slaughter_order WHERE po_no=?", (no,))
-    has_cut = _has_row(conn, "SELECT 1 FROM ext_qsfin_sc_purchases WHERE po_no=?", (no,))
-    fee = float(conn.execute(
-        "SELECT COALESCE(SUM(processing_fee),0) FROM ext_qsfin_sc_purchases WHERE po_no=?", (no,)
-    ).fetchone()[0] or 0)
-    has_fee = fee > 0
-    has_stock = _has_row(
-        conn,
-        "SELECT 1 FROM ext_qsfin_sc_cut_output WHERE batch_no IN (SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=?)",
-        (no,),
-    )
-    st = _po_status(conn, po)
+    prog = _po_progress(conn, po)
+    heads = int(prog["ordered_heads"] or po.get("head_count") or 0)
+
+    def _full(q: int) -> bool:
+        return heads > 0 and q >= heads
+
+    has_recv = _full(prog["received_heads"])
+    has_sl = _full(prog["slaughtered_heads"])
+    has_cut = _full(prog["cut_heads"])
+    has_fee = _full(prog["fee_heads"])
+    has_stock = _full(prog["stock_heads"])
+    st = prog["status"]
     pay = _payable_of(conn, no)
     settled = st in ("SETTLED", "CLOSED") or (has_stock and pay["total_balance"] <= 0.004)
-    heads = int(po.get("head_count") or 0)
-    amount = rec_amt if has_recv else float(po.get("amount") or 0)
+    amount = rec_amt if prog["received_heads"] else float(po.get("amount") or 0)
     return {
         "po": True, "receive": has_recv, "slaughter": has_sl, "cut": has_cut,
         "fee": has_fee, "stock": has_stock, "settled": settled,
-        "heads": heads, "recv_heads": rec_h, "amount": amount, "status": st,
+        "heads": heads, "recv_heads": int(prog["received_heads"] or 0), "amount": amount, "status": st,
         "po_no": no, "date": po.get("date") or "", "supplier": po.get("supplier") or "",
+        # 各节点还差多少头（用于「卡 N 头」的准确口径）
+        "remain": {
+            "receive": max(0, heads - int(prog["received_heads"] or 0)),
+            "slaughter": max(0, heads - int(prog["slaughtered_heads"] or 0)),
+            "cut": max(0, heads - int(prog["cut_heads"] or 0)),
+            "fee": max(0, heads - int(prog["fee_heads"] or 0)),
+            "stock": max(0, heads - int(prog["stock_heads"] or 0)),
+            "settled": 0 if settled else heads,
+        },
     }
 
 
 def _pipeline_data(conn: sqlite3.Connection, date_from: str = "", date_to: str = "") -> dict:
-    sql = "SELECT * FROM ext_qsfin_po WHERE 1=1"
+    # 管线是「买牛 → 验收 → 送宰 → 分割 → 加工费 → 入库 → 结算」的活牛闭环，物料采购单不入户
+    sql = "SELECT * FROM ext_qsfin_po WHERE COALESCE(po_type,'LIVE')='LIVE'"
     args: list[Any] = []
     if date_from:
         sql += " AND date>=?"
@@ -2705,7 +2918,7 @@ def _pipeline_data(conn: sqlite3.Connection, date_from: str = "", date_to: str =
             prev = keys[i - 1]
             stuck_fs = [f for f in flags if f[prev] and not f[key]]
         heads_done = sum(f["recv_heads"] if key != "po" and f["recv_heads"] else f["heads"] for f in done_fs)
-        heads_stuck = sum(f["heads"] for f in stuck_fs)
+        heads_stuck = sum(int((f.get("remain") or {}).get(key) or f["heads"]) for f in stuck_fs)
         hint = ""
         if stuck_fs:
             hint = f"{heads_stuck} 头{hints.get(key, '卡住')} · {len(stuck_fs)} 批"
@@ -3126,9 +3339,10 @@ def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: di
 
 
 def _yield_heads_map(conn: sqlite3.Connection) -> dict[str, int]:
-    """每批牛只数：挂 PO 的按该 PO 的下单头数在批次数间整除分摊（余数给前几批），未挂 PO 的按 1 头。"""
+    """每批牛只数：挂 PO 的按「送宰单头数 → 该单名下批次」分摊（见 _batch_heads_map），
+    未挂 PO 的批次按 1 头。修正了旧口径「整张 PO 头数在全部批次间均摊」——
+    那样 3 头的单只切了 1 批时，会把 3 头都压在 1 个批次上，单头成本被摊成 1/3。"""
     out: dict[str, int] = {}
-    po_heads = {r["po_no"]: int(r["head_count"] or 0) for r in rows(conn, "SELECT po_no, head_count FROM ext_qsfin_po")}
     by_po: dict[str, list[str]] = {}
     for r in rows(conn, "SELECT batch_no, po_no FROM ext_qsfin_sc_purchases ORDER BY batch_no"):
         no = r.get("po_no") or ""
@@ -3136,13 +3350,9 @@ def _yield_heads_map(conn: sqlite3.Connection) -> dict[str, int]:
         if no:
             by_po.setdefault(no, []).append(r["batch_no"])
     for no, blist in by_po.items():
-        hc = po_heads.get(no, 0)
-        if hc <= 0:
-            continue
-        n = len(blist)
-        base, rem = divmod(hc, n)
-        for i, bno in enumerate(blist):
-            out[bno] = max(1, base + (1 if i < rem else 0))
+        m = _batch_heads_map(conn, no)
+        for bno in blist:
+            out[bno] = max(1, int(m.get(bno) or 1))
     return out
 
 
