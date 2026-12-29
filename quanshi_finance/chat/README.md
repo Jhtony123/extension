@@ -1,0 +1,31 @@
+# Chat instruction index · quanshi_finance / 采购闭环
+
+- Workspace: `D:\DesktopAgent\extensions\user\quanshi_finance`
+- Status: design ready → P1 handoff to Cursor
+- Current focus: 采购模块闭环设计 v3.0（财务一号位 / 老板视角），待 Cursor 实施 P1（PO / 验收 / 送宰 / 付款 / 驾驶舱）
+- Mode next: write（Cursor agent）
+
+## Documents
+
+| File | Role | Updated |
+|---|---|---|
+| chat/README.md | 本索引 | 2026-12-29 |
+| chat/00-brief.md | 简报：目标 / 范围 / 非目标 / 验收 | 2026-12-29 |
+| chat/01-todo-p1.md | 给 Cursor 的 P1 任务书（只做 P1，不改口径） | 2026-12-29 |
+| docs/PRD-采购模块.md | PRD v3.0：老板视角的系统设计（角色权限、9 节点闭环、状态机、报表、指标灯、数据模型、ERP/OA 对接、分期） | 2026-12-29 |
+| docs/采购闭环-实施方案-Cursor.md | Cursor 施工图：DDL、工具签名、状态推导、页面 id、验收用例（Sprint 1/2/3） | 2026-12-29 |
+| SPEC.md / README.md / skills/finance_copilot/SKILL.md | 现有规格与说明（实施后须同步） | — |
+
+## Read order（Cursor 开工前）
+
+1. chat/README.md
+2. chat/00-brief.md
+3. chat/01-todo-p1.md
+4. docs/采购闭环-实施方案-Cursor.md
+5. docs/PRD-采购模块.md（背景；P1 只做 §4 的 ①②③④ 节点）
+
+## 运行方式（Desktop 侧）
+
+```powershell
+python "D:\DesktopAgent\skills\coding_cli\scripts\run_coding_cli.py" --provider cursor --workspace "D:\DesktopAgent\extensions\user\quanshi_finance" --mode write --prompt-file "D:\DesktopAgent\extensions\user\quanshi_finance\chat\00-brief.md"
+```
