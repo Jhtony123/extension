@@ -99,6 +99,17 @@ tfoot td { font-weight: 700; color: var(--acid); }
 .bar-fill--dim { background: #5c6b1f; }
 .bar-val { text-align: right; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
 
+/* 近 30 天单头成本构成（v0.16）：4 张卡横排，名称/金额/占比各占一行，不再挤在三列里被裁 */
+.mix-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1100px) { .mix-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.mix-card { background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 10px 12px 9px; min-width: 0; }
+.mix-card__l { font-size: 12px; color: var(--fg-muted); }
+.mix-card__v { font-family: var(--font-display); font-size: 20px; line-height: 1.25; color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mix-card__p { font-size: 11.5px; color: var(--fg-muted); font-variant-numeric: tabular-nums; margin-top: 1px; }
+.mix-track { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 7px; }
+.mix-fill { height: 100%; background: var(--acid); border-radius: 3px; }
+.mix-foot { margin: 10px 0 0; font-size: 12px; }
+
 .input, .select, .textarea { background: var(--s2); border: 1px solid var(--line); color: var(--fg); border-radius: var(--radius-md); padding: 6px 9px; font-size: 13px; }
 .input:focus, .textarea:focus { outline: none; border-color: var(--acid); }
 .input--num { width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -367,7 +378,8 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 /* ---------- P5 红灯清单：按类目卡片 + 严重度色带 ---------- */
 .alt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 .alt-bar-hint { color: var(--fg-muted); font-size: 12px; margin-left: auto; }
-.alt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 10px; align-items: start; }
+.alt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 1300px) { .alt-grid { grid-template-columns: 1fr; } }
 .alt-card { border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: var(--radius-md); background: var(--s2); overflow: hidden; }
 .alt-card.is-danger { border-left-color: var(--danger); }
 .alt-head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: transparent; border: none; color: var(--fg); font: inherit; cursor: pointer; text-align: left; }
@@ -383,13 +395,16 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .alt-head-amt { font-size: 12px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .alt-caret { color: var(--fg-muted); font-size: 12px; }
 .alt-body { padding: 0 12px 10px; }
-.alt-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-top: 6px; border-radius: 6px; border-left: 3px solid var(--warn); background: rgba(251, 191, 36, .05); font-size: 12.5px; }
+.alt-row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; margin-top: 6px; border-radius: 6px; border-left: 3px solid var(--warn); background: rgba(251, 191, 36, .05); font-size: 12.5px; }
 .alt-row.is-danger { border-left-color: var(--danger); background: rgba(244, 63, 94, .07); }
-.alt-sev { flex: none; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: rgba(251, 191, 36, .18); color: var(--warn); }
+.alt-sev { flex: none; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: rgba(251, 191, 36, .18); color: var(--warn); margin-top: 1px; }
 .alt-row.is-danger .alt-sev { background: rgba(244, 63, 94, .2); color: var(--danger); }
+/* 行内两行：第一行 单号 + 右侧数值，第二行 全量说明（自动换行，不再省略号截断） */
+.alt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.alt-line1 { display: flex; align-items: baseline; gap: 10px; }
 .alt-doc { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.alt-meta { flex: 1; min-width: 0; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.alt-right { flex: none; display: inline-flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.alt-right { flex: none; display: inline-flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; margin-left: auto; }
+.alt-meta { display: block; color: var(--fg-muted); white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.45; overflow-wrap: anywhere; }
 .alt-delta { color: var(--fg); font-weight: 600; }
 .alt-delta.is-neg { color: var(--danger); }
 .alt-amt { font-weight: 600; color: var(--fg); }
@@ -397,27 +412,15 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .alt-more { width: 100%; margin-top: 6px; padding: 4px 10px; background: transparent; border: 1px dashed var(--line); border-radius: 6px; color: var(--fg-muted); font-size: 12px; cursor: pointer; }
 .alt-more:hover { color: var(--fg); border-color: var(--fg-muted); }
 
-/* ---------- P6 宽屏自适应：最大化窗口时利用左右空间 ---------- */
-/* 总览板块（≥1500px）：结论条 / 4 卡通栏，下面 红灯清单(宽) + 成本构成(窄) 并排 */
-@media (min-width: 1400px) {
-  .ck-pane[data-ck-pane="overview"]:not([hidden]) {
-    display: grid;
-    grid-template-columns: minmax(0, 2.15fr) minmax(340px, 1fr);
-    column-gap: 14px;
-    align-items: start;
-  }
-  .ck-pane[data-ck-pane="overview"] > #ck-hero,
-  .ck-pane[data-ck-pane="overview"] > #ck-kpis,
-  .ck-pane[data-ck-pane="overview"] > .ck-pipe-panel { grid-column: 1 / -1; }
-  .ck-pane[data-ck-pane="overview"] > #ck-kpis { margin-bottom: 14px; }
-  .ck-pane[data-ck-pane="overview"] > .panel { margin-bottom: 14px; }
-}
-/* 宽屏：指标卡更大、红灯卡片 3 列、表格字号稍大，减少空旷感 */
+/* ---------- 总览板块（v0.16）：上下通栏排列，不再左右分栏 ----------
+   旧版把「红灯清单（宽）」与「近30天单头成本构成（窄）」并排，窄栏又把名称/条/金额挤成三列，
+   文字被省略号裁掉。现在两块都通栏：红灯卡片固定 2 列，行内信息两行排开不截断；成本构成用 4 张卡横排。 */
+.ck-pane[data-ck-pane="overview"]:not([hidden]) { display: block; }
+.ck-pane[data-ck-pane="overview"] > .panel { margin-bottom: 14px; }
+/* 宽屏：指标卡更大、表格字号稍大，减少空旷感 */
 @media (min-width: 1500px) {
   .stat-grid { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
   .stat { padding: 14px 16px; }
-  .alt-grid { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; }
-  .bar-row { grid-template-columns: 140px 1fr 96px; }
   .panel { padding: 16px 18px; }
   .ck-yv-chips { gap: 8px; }
 }
@@ -506,11 +509,7 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 
 /* 超宽（≥1900px）：总览 3 区块更饱满；出肉差异右表更宽 */
 @media (min-width: 1900px) {
-  .ck-pane[data-ck-pane="overview"]:not([hidden]) {
-    grid-template-columns: minmax(0, 2.35fr) minmax(380px, 1fr);
-  }
   .stat__num { font-size: 30px; }
-  .alt-grid { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); }
   .ck-yv-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.38fr); }
 }
 /* 窄屏保留原有行为：单列、较小卡片 */

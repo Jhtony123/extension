@@ -1646,11 +1646,13 @@ function alertRowHtml(a) {
     right = a.rate !== undefined && a.rate !== null ? `<span class="alt-delta">${pct(Math.abs(Number(a.rate)))}</span>` : "";
   }
   const pipeAttr = kind === "管线挂起" ? ` data-alt-pipe="${esc(a.pipe_key || "")}" style="cursor:pointer"` : "";
-  return `<div class="alt-row is-${lv}"${kind === "出肉异常" ? ` data-alt-batch="${doc}" style="cursor:pointer"` : ""}${pipeAttr} title="${esc(a.message || "")}${kind === "出肉异常" ? " · 点击查看该批分部位" : (kind === "管线挂起" ? " · 点击前往相关页面" : "")}">
+  const tip = esc(a.message || "") + (kind === "出肉异常" ? " · 点击查看该批分部位" : (kind === "管线挂起" ? " · 点击查看明细" : ""));
+  return `<div class="alt-row is-${lv}"${kind === "出肉异常" ? ` data-alt-batch="${doc}" style="cursor:pointer"` : ""}${pipeAttr} title="${tip}">
     <span class="alt-sev">${alertSevLabel(a)}</span>
-    <b class="alt-doc">${doc}</b>
-    <span class="alt-meta">${meta}</span>
-    <span class="alt-right">${right}</span>
+    <div class="alt-main">
+      <div class="alt-line1"><b class="alt-doc">${doc}</b><span class="alt-right">${right}</span></div>
+      <span class="alt-meta">${meta}</span>
+    </div>
   </div>`;
 }
 
@@ -1889,11 +1891,19 @@ async function loadCockpit() {
   const parts = [
     ["活牛款", mix.live], ["运输", mix.freight], ["加工费", mix.proc], ["其他", mix.other],
   ];
-  const maxMix = Math.max(1, ...parts.map((p) => Number(p[1]) || 0));
-  $("ck-mix").innerHTML = parts.map(([name, val]) => {
-    const w = ((Number(val) || 0) / maxMix * 100).toFixed(1);
-    return `<div class="bar-row"><span>${esc(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div><span class="bar-val">${money(val)}</span></div>`;
-  }).join("") + `<p class="muted" style="margin-top:8px">单头平均成本 <b>${money(mix.per_head_avg)}</b></p>`;
+  const mixSum = parts.reduce((a, p) => a + (Number(p[1]) || 0), 0);
+  $("ck-mix").innerHTML =
+    `<div class="mix-grid">` + parts.map(([name, val]) => {
+      const v = Number(val) || 0;
+      const share = mixSum ? (v / mixSum * 100).toFixed(1) : "0.0";
+      return `<div class="mix-card">
+        <div class="mix-card__l">${esc(name)}</div>
+        <div class="mix-card__v">${money(v)}</div>
+        <div class="mix-card__p">占 ${share}%</div>
+        <div class="mix-track"><div class="mix-fill" style="width:${share}%"></div></div>
+      </div>`;
+    }).join("") + `</div>` +
+    `<p class="muted mix-foot">近 30 天合计 <b>${money(mixSum)}</b> · 单头平均成本 <b>${money(mix.per_head_avg)}</b></p>`;
 
   if (!opReady && $("btn-op-open")) {
     $("btn-op-open").addEventListener("click", () => openOpeningDrawer());
