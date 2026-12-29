@@ -21,6 +21,12 @@
 - 主参考：`docs/采购闭环-实施方案-Cursor.md` §2（Sprint 1 施工图，逐条照做）
 - 背景参考：`docs/PRD-采购模块.md`
 
+## 系统边界（重要）
+
+本插件**只做数据承载、汇总、逻辑计算**：**不做审批流、不做权限/登录、不做状态审批**。
+- 单据没有「待审批 / 已审批 / 驳回」；录进来即生效（只做数据校验：类型不符、超头数、超余额、金额 ≤ 0 拒绝）
+- 付款单 `status` 只有 `已付 / 已冲销`；字段用 `operator`（登记人）留痕，无 `approved_by` / `oa_no`
+
 ## 非目标（不要做）
 
 - 不做 P2/P3（加工费结算单、入库单、库存流水、盘点、对账中心、ERP 接口）—— 只需在 schema 里**建空表**（`ext_qsfin_proc_fee` / `ext_qsfin_inventory_move` / `ext_qsfin_inventory_count` / `ext_qsfin_recon`）

@@ -60,8 +60,8 @@ CREATE TABLE IF NOT EXISTS ext_qsfin_po (
   deposit_ratio REAL NOT NULL DEFAULT 0.3,            -- 定金比例
   credit_days INTEGER NOT NULL DEFAULT 7,
   status TEXT NOT NULL DEFAULT 'ORDERED',             -- 推导值，见 2.3
-  owner TEXT NOT NULL DEFAULT '',
-  oa_no TEXT NOT NULL DEFAULT '',
+  operator TEXT NOT NULL DEFAULT '',
+  source_no TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_qsfin_po_date ON ext_qsfin_po(date);
@@ -105,10 +105,8 @@ CREATE TABLE IF NOT EXISTS ext_qsfin_payment (
   amount REAL NOT NULL DEFAULT 0,
   method TEXT NOT NULL DEFAULT '银行转账',
   bank_ref TEXT NOT NULL DEFAULT '',
-  oa_no TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT '已支付',               -- 待审批 | 已审批 | 已支付
-  approved_by TEXT NOT NULL DEFAULT '',
-  paid_at TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '已付',                 -- 已付 | 已冲销
+  operator TEXT NOT NULL DEFAULT '',                   -- 登记人
   note TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_qsfin_pay_doc ON ext_qsfin_payment(doc_no);
@@ -137,12 +135,12 @@ CREATE INDEX IF NOT EXISTS idx_qsfin_pay_date ON ext_qsfin_payment(date);
 | `procurement_cockpit` | 无 | `{kpis:{in_transit_heads, waiting_slaughter_heads, at_slaughter_heads, stock_kg, payable_total, overdue_count}, todos:[{type,label,doc_no,party,amount,due_date,action_hint}], alerts:[{level,kind,doc_no,message}], cost_mix:{live, freight, proc, other, per_head_avg}}` | 无 |
 | `po_list` | `date_from, date_to, status, q`（全可选） | `{pos:[{...po, received_heads, live_weight_kg, actual_amount, paid_amount, payable_balance, stage:{...}}]}` | — |
 | `po_get` | `po_no` | `{po, receives:[], slaughter_orders:[], payments:[], batches:[], payable:{due, paid, balance}}` | po_no 必填、存在 |
-| `po_upsert` | `po_no?, date, supplier_code, head_count, est_weight_kg, pricing_mode?, price, slaughter_house_code, agreed_proc_rate, freight_bearer?, deposit_ratio?, credit_days?, note?` | `{po_no, status}` + summary | 见下 |
+| `po_upsert` | `po_no?, date, supplier_code, head_count, est_weight_kg, pricing_mode?, price, slaughter_house_code, agreed_proc_rate, freight_bearer?, deposit_ratio?, credit_days?, operator?, source_no?, note?` | `{po_no, status}` + summary | 见下 |
 | `po_delete` | `po_no` | `{deleted:true}` | 已有验收/送宰/付款时拒绝 |
 | `receive_upsert` | `recv_no?, po_no, date, head_count, live_weight_kg, price?, quarantine_no?, note?` | `{recv_no, po_no, weight_diff_rate, amount}` | 见下 |
 | `slaughter_upsert` | `slaughter_no?, date, po_no, head_count, slaughter_house_code, carrier?, freight?, eta_time?, note?` | `{slaughter_no}` | 见下 |
 | `payment_list` | `date_from, date_to, payee_type, kind, status, doc_no`（全可选） | `{rows:[...], summary:{total, by_kind:{DEPOSIT,BALANCE,PROC,FREIGHT,OTHER}}}` | — |
-| `payment_upsert` | `pay_no?, date, payee_type, payee_code?, payee_name?, kind, doc_no, amount, method?, bank_ref?, oa_no?, status?, note?` | `{pay_no, doc_no, payable_balance}` | 见下 |
+| `payment_upsert` | `pay_no?, date, payee_type, payee_code?, payee_name?, kind, doc_no, amount, method?, bank_ref?, status?, operator?, note?` | `{pay_no, doc_no, payable_balance}` | 见下 |
 
 **`po_upsert` 校验**
 
@@ -176,7 +174,7 @@ CREATE INDEX IF NOT EXISTS idx_qsfin_pay_date ON ext_qsfin_payment(date);
 2. `doc_no` 必填且对应单据存在（`DEPOSIT / BALANCE` → PO；`PROC` → 加工费单或当批 `batch_no`（P1 可反查 `sc_purchases.batch_no`）；`FREIGHT` → 送宰单）
 3. 金额 > 0，且 ≤ 对应应付余额（`应付 − 已付`）；超额 `_err("付款金额超过应付余额（余额 ¥xxx）")`
 4. `pay_no` 留空生成 `FK-YYMMDD-NN`
-5. `status` 默认 `已支付`；为 `已支付` 时自动写 `paid_at = date`
+5. `status` 默认 `已付`（本系统不做审批：没有待审批 / 已审批状态）；`operator` 可选填登记人
 
 **应付余额口径（`_payable_of(conn, doc_no)`）**
 
@@ -288,7 +286,7 @@ cockpit → po → purchase-entry → payments → suppliers → supply
 
 - `.strip` 汇总：本期付款笔数 / 合计；按 kind 分：定金 / 尾款 / 加工费 / 运费 / 其他
 - 工具条：`[＋ 登记付款]` `[类型 ▾][状态 ▾][收款方 ▾]` `[搜索单号/收款方]`
-- 列表：`日期 | 收款方 | 类型 | 关联单号 | 金额 | 方式 | 流水号 | 状态 | 审批人`
+- 列表：`日期 | 收款方 | 类型 | 关联单号 | 金额 | 方式 | 流水号 | 状态 | 登记人`
 - 新增抽屉：收款方类型（供应商 / 屠宰场 / 物流）/ 关联单据（PO 下拉）/ 类型 / 金额 / 日期 / 方式 / 流水号 / 备注
 - 保存校验错误在抽屉底部 `#pay-status` 显示 `setStatus(..., "err")`
 
@@ -319,12 +317,12 @@ cockpit → po → purchase-entry → payments → suppliers → supply
 
 ---
 
-## 4. Sprint 3（P3）· 对账中心 + ERP/OA 适配
+## 4. Sprint 3（P3）· 对账中心 + ERP 数据同步
 
 | 工具 | 说明 |
 |---|---|
 | `recon_list(period, party_type)` / `recon_upsert(recon_no?, period, party_type, party_code, party_amount, diff_reason?)` | 我方金额自动汇总（供应商=验收金额−付款；屠宰场=加工费结算合计），`diff = our − party` |
-| `recon_close(recon_no)` | 差异 = 0 或已填原因 + `approved_by` → `已核销` |
+| `recon_close(recon_no)` | 差异 = 0 或已填原因即可 → `已核销`（不做审批） |
 | `payable_aging()` | 应付账龄桶 0–30 / 30–60 / 60+ |
 | `erp_export(dataset, date_from, date_to)` | 导出 ERP 模板 CSV（PO / 验收 / 加工费 / 付款 / 库存） |
 | `erp_sync_log()` | 同步日志（`ext_qsfin_import_log` 复用） |
@@ -375,12 +373,12 @@ def _payable_of(conn, doc_no: str) -> dict:
 {"name": "quanshi_finance__procurement_cockpit", "description": "采购驾驶舱：在途/待宰/在屠/在库/应付/超期 KPI + 今日待办 + 红灯清单 + 近30天单头成本构成。", "permission": "action", "action": "procurement_cockpit", "params": [], "max_rows": 1},
 {"name": "quanshi_finance__po_list", "description": "采购订单列表（买牛 PO）：含验收头数/实收活重/金额/已付/未付/阶段。", "permission": "action", "action": "po_list", "params": ["date_from", "date_to", "status", "q"], "max_rows": 200},
 {"name": "quanshi_finance__po_get", "description": "采购订单详情：PO + 验收单 + 送宰单 + 付款 + 关联屠宰批次 + 应付余额。", "permission": "action", "action": "po_get", "params": ["po_no"], "max_rows": 1},
-{"name": "quanshi_finance__po_upsert", "description": "新建/修改采购订单（买牛）。", "permission": "action", "action": "po_upsert", "params": ["po_no", "date", "supplier_code", "head_count", "est_weight_kg", "pricing_mode", "price", "slaughter_house_code", "agreed_proc_rate", "freight_bearer", "deposit_ratio", "credit_days", "note"], "max_rows": 1},
+{"name": "quanshi_finance__po_upsert", "description": "新建/修改采购订单（买牛）。", "permission": "action", "action": "po_upsert", "params": ["po_no", "date", "supplier_code", "head_count", "est_weight_kg", "pricing_mode", "price", "slaughter_house_code", "agreed_proc_rate", "freight_bearer", "deposit_ratio", "credit_days", "operator", "source_no", "note"], "max_rows": 1},
 {"name": "quanshi_finance__po_delete", "description": "删除采购订单（已有验收/送宰/付款时拒绝）。", "permission": "action", "action": "po_delete", "params": ["po_no"], "max_rows": 1},
 {"name": "quanshi_finance__receive_upsert", "description": "活牛验收（过磅/检疫）：回写 PO 金额与实收活重，算活重差异率。", "permission": "action", "action": "receive_upsert", "params": ["recv_no", "po_no", "date", "head_count", "live_weight_kg", "price", "quarantine_no", "note"], "max_rows": 1},
 {"name": "quanshi_finance__slaughter_upsert", "description": "送宰登记（委外加工单）。", "permission": "action", "action": "slaughter_upsert", "params": ["slaughter_no", "date", "po_no", "head_count", "slaughter_house_code", "carrier", "freight", "eta_time", "note"], "max_rows": 1},
 {"name": "quanshi_finance__payment_list", "description": "付款台账列表（定金/尾款/加工费/运费）与按类型汇总。", "permission": "action", "action": "payment_list", "params": ["date_from", "date_to", "payee_type", "kind", "status", "doc_no"], "max_rows": 500},
-{"name": "quanshi_finance__payment_upsert", "description": "登记付款（必须挂单据，金额不得超应付余额）。", "permission": "action", "action": "payment_upsert", "params": ["pay_no", "date", "payee_type", "payee_code", "payee_name", "kind", "doc_no", "amount", "method", "bank_ref", "oa_no", "status", "note"], "max_rows": 1}
+{"name": "quanshi_finance__payment_upsert", "description": "登记付款（必须挂单据，金额不得超应付余额；不做审批，录即生效）。", "permission": "action", "action": "payment_upsert", "params": ["pay_no", "date", "payee_type", "payee_code", "payee_name", "kind", "doc_no", "amount", "method", "bank_ref", "status", "operator", "note"], "max_rows": 1}
 ```
 
 ---
