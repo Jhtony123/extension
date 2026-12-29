@@ -2,7 +2,7 @@ const PLUGIN = "quanshi_finance";
 // 顶层四入口 + 口径说明；每个入口下有子页（subtabs，data-subpage）。
 const GROUPS = [
   { id: "overview", title: "总览", hash: "#/overview", default: true, subs: ["overview"] },
-  { id: "purchase", title: "采购", hash: "#/purchase", subs: ["cockpit", "po", "purchase-entry", "payments", "suppliers", "supply"] },
+  { id: "purchase", title: "采购驾驶舱", hash: "#/purchase", subs: ["cockpit", "po", "purchase-entry", "payments", "suppliers", "supply"] },
   { id: "store", title: "门店", hash: "#/store", subs: ["stores", "store-entry", "daily", "channels", "bep", "tier"] },
   { id: "base", title: "基础数据", hash: "#/base", subs: ["base-stores", "bom", "atlas", "wholecow", "params", "data"] },
   { id: "guide", title: "口径说明", hash: "#/guide", subs: ["guide"] },
@@ -63,8 +63,22 @@ function activateSub(groupId, sub) {
   groupSub[groupId] = use;
   currentSub = use;
   sec.querySelectorAll("[data-subpage-panel]").forEach((p) => { p.hidden = p.getAttribute("data-subpage-panel") !== use; });
-  sec.querySelectorAll(".subtab[data-subpage]").forEach((b) => b.classList.toggle("is-on", b.getAttribute("data-subpage") === use));
+  // 驾驶舱统一标签条：同一 subpage 下用 data-ck 区分 驾驶舱总览 / 出肉差异 / 应付与账龄
+  if (use === "cockpit") syncCkPane();
+  sec.querySelectorAll(".subtab[data-subpage]").forEach((b) => {
+    const same = b.getAttribute("data-subpage") === use;
+    const ck = b.getAttribute("data-ck");
+    b.classList.toggle("is-on", same && (!ck || ck === ckTab));
+  });
   void loadPage(use);
+}
+function syncCkPane() {
+  document.querySelectorAll("[data-ck-pane]").forEach((p) => { p.hidden = p.getAttribute("data-ck-pane") !== ckTab; });
+  document.querySelectorAll('.subtab[data-subpage="cockpit"]').forEach((b) => {
+    const on = b.getAttribute("data-ck") === ckTab;
+    b.classList.toggle("is-on", on);
+  });
+  document.querySelectorAll('.subtab[data-subpage]:not([data-ck])').forEach((b) => b.classList.remove("is-on"));
 }
 function applyHash() {
   const h = location.hash;
@@ -93,6 +107,7 @@ document.querySelectorAll(".subtab[data-subpage]").forEach((b) => {
     if (!sec) return;
     const gid = sec.getAttribute("data-group");
     const sub = b.getAttribute("data-subpage");
+    if (b.getAttribute("data-ck")) ckTab = b.getAttribute("data-ck");
     try { history.replaceState(null, "", `#/${sub}`); } catch { /* ignore */ }
     activateSub(gid, sub);
   });
@@ -1726,6 +1741,7 @@ function pipePoTable(items, emptyText) {
 function openPipeDrawer(key) {
   const n = (lastPipeNodes || []).find((x) => x.key === key);
   if (!n) return;
+  yvDrawerToken++;
   const stuck = n.items_stuck || [];
   const done = n.items_done || [];
   $("yv-drawer-title").textContent = `采购进度 · ${n.label}`;
@@ -1755,18 +1771,17 @@ let ckTabsReady = false;
 
 function switchCkTab(name) {
   ckTab = name || "overview";
-  document.querySelectorAll("#ck-tabs .ck-tab").forEach((b) => b.classList.toggle("is-on", b.getAttribute("data-ck-tab") === ckTab));
-  document.querySelectorAll("[data-ck-pane]").forEach((p) => { p.hidden = p.getAttribute("data-ck-pane") !== ckTab; });
+  if (currentSub !== "cockpit") {
+    try { history.replaceState(null, "", "#/cockpit"); } catch { /* ignore */ }
+    groupSub.purchase = "cockpit";
+    currentSub = "cockpit";
+    document.querySelectorAll('[data-group="purchase"] [data-subpage-panel]').forEach((p) => { p.hidden = p.getAttribute("data-subpage-panel") !== "cockpit"; });
+  }
+  syncCkPane();
 }
 
 function bindCkTabs() {
   if (ckTabsReady) return;
-  const tabs = $("ck-tabs");
-  if (tabs) {
-    tabs.querySelectorAll(".ck-tab").forEach((b) => {
-      b.addEventListener("click", () => switchCkTab(b.getAttribute("data-ck-tab")));
-    });
-  }
   const dims = $("ck-yield-dims");
   if (dims) {
     dims.querySelectorAll("[data-yv-dim]").forEach((b) => {
@@ -1915,12 +1930,6 @@ function agingText(ag) {
   return parts.length ? parts.join(" · ") : "—";
 }
 
-function closeYieldDrawer() {
-  if ($("yv-drawer")) $("yv-drawer").hidden = true;
-  if ($("yv-drawer-mask")) $("yv-drawer-mask").hidden = true;
-  setStatus("yv-status", "", "");
-}
-
 function renderYieldPanel(yv) {
   const s = yv.summary || {};
   const std = yv.std || {};
@@ -2062,9 +2071,20 @@ function yvPickOn(kind, key) {
   return yvFilter && yvFilter.kind === kind && yvFilter.key === key;
 }
 
+let yvDrawerToken = 0;
+
+function closeYieldDrawer() {
+  yvDrawerToken++;
+  if ($("yv-drawer")) $("yv-drawer").hidden = true;
+  if ($("yv-drawer-mask")) $("yv-drawer-mask").hidden = true;
+  setStatus("yv-status", "", "");
+}
+
 async function openYieldDetail(batchNo) {
+  const tok = ++yvDrawerToken;
   try {
     const d = await callTool("yield_variance_detail", { batch_no: batchNo });
+    if (tok !== yvDrawerToken) return;   // 请求返回前已被关闭/切换，丢弃这次结果
     const b = d.batch || {};
     $("yv-drawer-title").textContent = `出肉差异 · ${b.batch_no || batchNo}`;
     const attr = d.attribution || b;

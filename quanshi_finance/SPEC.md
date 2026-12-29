@@ -165,3 +165,5 @@ update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘
 - 不做远程库、不做公司 Open API 直连；真实数据通过 CSV 导入或手动录入。
 
 P14（v0.14.0）：`procurement_pipeline` / `procurement_cockpit.pipeline` 每节点追加 `items_done`、`items_stuck`（PO 摘要 po_no/date/supplier/heads/recv_heads/amount/status）与 `stuck_hint`；页面「采购进度」改为 7 张独立卡片，点击开抽屉看该节点明细（不跳子页）。
+
+P15（v0.15.0）：顶层导航「采购」改名「采购驾驶舱」；原两层 tab（subtabs + #ck-tabs）合并为一条统一标签栏（驾驶舱总览/出肉差异/应付与账龄 + 采购订单/采购日录入/付款台账/供应商管理/供应链总览，data-subpage="cockpit" + data-ck 区分驾驶舱内 3 个板块，当前项高亮，期间 chip 在标签栏右侧）；openYieldDetail 加请求令牌，抽屉关闭后迟到结果丢弃。

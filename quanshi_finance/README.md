@@ -5,7 +5,7 @@
 - id：`quanshi_finance`
 - 激活：会话输入 `/ext:quanshi_finance`
 - 独立页：`http://127.0.0.1:8765/extensions/quanshi_finance/ui/`
-- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.14.0）
+- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.15.0）
 - 数据：`data/extensions/quanshi_finance/plugin.db`（表前缀 `ext_qsfin_`，含采购闭环 P1/P2 表）
 
 ## 功能范围
@@ -70,6 +70,7 @@ sqlite3 <DesktopAgent>\data\extensions\quanshi_finance\plugin.db ".read quanshi_
 
 ## 变更记录
 
+- 2026-12-29 · v0.15.0 · P15 顶层「采购」改名「采购驾驶舱」；驾驶舱与业务页合并为一条统一标签栏（驾驶舱总览 / 出肉差异 / 应付与账龄 ｜ 采购订单 / 采购日录入 / 付款台账 / 供应商管理 / 供应链总览），当前标签始终高亮；抽屉异步竞态修复（关闭后迟到的结果不再把抽屉顶开）
 - 2026-12-29 · v0.14.0 · P14 采购进度改成 7 张独立卡片，点击开抽屉看该节点 PO 明细（卡住/已进入），Esc/关闭返回不跳页；procurement_pipeline 每节点增 items_done / items_stuck
 - 2026-12-29 · v0.13.0 · P13 移除「采购管线」tab（v0.12.1 为左右表头对齐）：7 节点进度条拆入总览页「采购进度」紧凑 7 格（可点跳转），卡住节点拆入红灯清单「管线挂起」类
 - 2026-12-29 · v0.12.0 · P11 部位成本系数分摊：新增集团参数 `cost_alloc_method`（1 系数法 exp_coef 默认 / 2 售价法 price_menu / 3 均摊法）；分部位表与明细抽屉增「系数 / 单位成本 / 理论成本 / 实际成本」列；阈值抽屉可选分摊方法
