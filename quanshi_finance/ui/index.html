@@ -108,24 +108,38 @@
 
           <div class="subpage" data-subpage-panel="purchase-entry" hidden>
             <div class="panel">
-              <h3>采购日录入（整牛批次 + 分割出成）</h3>
-              <p class="muted">按日录入：胴体重 × 单价 = 采购成本；各部位出成 kg 计入分割出成；「碎肉/边角料」计入边角料制丸。同一批次号重复保存即覆盖。</p>
-              <div class="toolbar">
-                <input id="pe-date" class="input" type="date" title="采购日期" />
-                <input id="pe-batch" class="input" placeholder="批次号（留空自动生成）" />
-                <select id="pe-supplier" class="input" title="供应商（来自供应商主数据）"></select>
-                <input id="pe-carcass" class="input input--num" type="number" step="0.1" placeholder="胴体 kg" />
-                <input id="pe-price" class="input input--num" type="number" step="0.1" placeholder="单价 元/kg" />
+              <h3>采购日录入 <span class="muted">· 整牛批次 + 分割出成完整录入</span></h3>
+              <p class="muted">统一在「屠宰分割」类供应商处整牛采购（供应商下拉只列屠宰分割类，口径统一）：一车一整牛批次完整记录——供应商 / 胴体重 / 单价 / 采购成本 / 各部位出成 / 边角料 / 备注。同一批次号重复保存即覆盖。</p>
+              <div class="form-grid">
+                <div class="form-section">
+                  <h4>批次信息</h4>
+                  <label class="form-row"><span>采购日期</span><input id="pe-date" class="input" type="date" /></label>
+                  <label class="form-row"><span>供应商</span><select id="pe-supplier" class="input" title="整牛采购供应商（屠宰分割类）"></select></label>
+                  <label class="form-row"><span>批次号</span><input id="pe-batch" class="input" placeholder="留空自动生成" /></label>
+                  <label class="form-row"><span>备注</span><input id="pe-note" class="input" placeholder="如：整牛采购到屠宰场，按胴体重结算" /></label>
+                </div>
+                <div class="form-section">
+                  <h4>采购计量</h4>
+                  <label class="form-row"><span>胴体重（kg）</span><input id="pe-carcass" class="input input--num" type="number" step="0.1" min="0" /></label>
+                  <label class="form-row"><span>采购单价（元/kg）</span><input id="pe-price" class="input input--num" type="number" step="0.1" min="0" /></label>
+                  <label class="form-row"><span>采购成本（元）</span><span id="pe-total" class="pe-total">—</span></label>
+                </div>
               </div>
+              <div class="strip" id="pe-calc"></div>
+            </div>
+            <div class="panel">
+              <h3>分割出成（kg）<span class="muted" id="pe-cuts-title"></span></h3>
+              <p class="muted">逐部位录入出成 kg；「碎肉/边角料」计入边角料并转制丸。各部位 + 边角料合计不能超过胴体重，差额为骨/修整等未计入出成。出成率 = 部位出成 ÷ 胴体（与供应链总览同口径）。</p>
               <div class="atlas-edit" id="pe-cuts"></div>
               <div class="toolbar">
                 <button type="button" id="btn-pe-save" class="btn btn--primary">保存采购日数据</button>
                 <button type="button" id="btn-pe-clear" class="btn btn--ghost">清空分割出成</button>
+                <span class="muted">出成合计（含边角料）<b id="pe-parts-sum">0</b> kg · 出成率 <b id="pe-yield">—</b></span>
               </div>
               <p id="pe-status" class="status"></p>
             </div>
             <div class="panel">
-              <h3>采购批次（最近 15 条）</h3>
+              <h3>采购批次台账 <span class="muted">· 点击「载入编辑」回填上方表单</span></h3>
               <div id="pe-list" class="table-wrap"></div>
             </div>
           </div>

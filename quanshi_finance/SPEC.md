@@ -67,7 +67,8 @@ update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘
 - 经营参数、整牛分割、部位图谱、数据对接/尽调
 
 ### 5.3 日维度录入（采购 / 门店）
-- 采购日录入：`upsert_purchase(batch_no?, date, supplier, carcass_kg, unit_price, outputs)`，outputs JSON（部位→kg，「碎肉/边角料」→边角料制丸）；同批次号覆盖
+- 采购日录入：`upsert_purchase(batch_no?, date, supplier, carcass_kg, unit_price, outputs, note?, supplier_code?)`，outputs JSON（部位→kg，「碎肉/边角料」→边角料制丸）；同批次号覆盖；**整牛采购仅限「屠宰分割」类供应商**（传其他类型 supplier_code/supplier 报错）
+- 采购日录入页（v0.9）：批次信息（日期/供应商/批次号/备注）+ 采购计量（胴体/单价/采购成本）表单 + 实时汇总条（采购成本/部位出成/边角料/出成合计/未计入出成）+ 分割出成逐部位录入 + 采购批次台账（含部位出成明细行、「载入编辑」回填表单覆盖保存）
 - 门店日录入：`upsert_store_daily(store_code, date, revenue, guests?)`，写 `ext_qsfin_store_daily`（date, store_code, revenue, guests, note）
 - CSV 对接：`import_csv` 支持 store_daily / purchases / cut_output（以及 params/channels/cuts/cash_daily/beef_daily/vouchers/dd）
 - mock 扩容：75 天（2026-10-01 ~ 2026-12-14），4 店 × 75 天门店日报 300 条、采购 172 批次、配送 9,900 条

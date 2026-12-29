@@ -1376,15 +1376,19 @@ def upsert_purchase(batch_no: str = "", date: str = "", supplier: str = "", carc
         offcut = out_map.pop("碎肉", None)
     with write_connection() as conn:
         _ensure_seed(conn)
-        # 供应商主数据联动：优先 supplier_code，其次按名称匹配；都没有则保留手填名称
+        # 供应商主数据联动：优先 supplier_code，其次按名称匹配；整牛采购只允许「屠宰分割」类供应商（口径统一）
         scode = (supplier_code or "").strip()
         if scode:
-            sr = conn.execute("SELECT code, name FROM ext_qsfin_suppliers WHERE code=?", (scode,)).fetchone()
+            sr = conn.execute("SELECT code, name, supplier_type FROM ext_qsfin_suppliers WHERE code=?", (scode,)).fetchone()
             if sr:
+                if sr["supplier_type"] != "屠宰分割":
+                    return _err(f"整牛采购仅限「屠宰分割」类供应商：{sr['name']} 属于「{sr['supplier_type']}」，不能用于整牛采购批次")
                 supplier = sr["name"]
         elif supplier:
-            sr = conn.execute("SELECT code, name FROM ext_qsfin_suppliers WHERE name=?", (supplier,)).fetchone()
+            sr = conn.execute("SELECT code, name, supplier_type FROM ext_qsfin_suppliers WHERE name=?", (supplier,)).fetchone()
             if sr:
+                if sr["supplier_type"] != "屠宰分割":
+                    return _err(f"整牛采购仅限「屠宰分割」类供应商：{sr['name']} 属于「{sr['supplier_type']}」，不能用于整牛采购批次")
                 scode = sr["code"]
         conn.execute("DELETE FROM ext_qsfin_sc_cut_output WHERE batch_no=?", (batch_no,))
         total = round(ck * up, 2)
