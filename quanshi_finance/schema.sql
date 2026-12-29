@@ -1,0 +1,291 @@
+-- 泉市财务管理插件 · 本地 SQLite 表结构（仅本插件库）
+CREATE TABLE IF NOT EXISTS ext_qsfin_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_params (
+  key TEXT PRIMARY KEY,
+  group_name TEXT NOT NULL,
+  label TEXT NOT NULL,
+  value REAL NOT NULL DEFAULT 0,
+  unit TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '【待实测校准】',
+  note TEXT NOT NULL DEFAULT '',
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_cuts (
+  name TEXT PRIMARY KEY,
+  price REAL NOT NULL DEFAULT 0,
+  net_rate REAL NOT NULL DEFAULT 1,
+  plate_g REAL NOT NULL DEFAULT 120,
+  tolerance_g REAL NOT NULL DEFAULT 4,
+  price_menu REAL NOT NULL DEFAULT 0,
+  exp_coef REAL NOT NULL DEFAULT 1,
+  cow_kg REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT '【调研推算·待实测】',
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_bom (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  cut TEXT NOT NULL,
+  plate_g REAL NOT NULL DEFAULT 120,
+  sell_price REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT '【待实测校准】',
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_recipe (
+  code TEXT NOT NULL,
+  ingredient TEXT NOT NULL,
+  name TEXT NOT NULL,
+  grams REAL NOT NULL DEFAULT 0,
+  price_per_kg REAL NOT NULL DEFAULT 0,
+  sort INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (code, ingredient)
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_offcuts (
+  item TEXT PRIMARY KEY,
+  kg REAL NOT NULL DEFAULT 0,
+  destination TEXT NOT NULL DEFAULT '',
+  price REAL NOT NULL DEFAULT 0,
+  doc TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_channels (
+  name TEXT PRIMARY KEY,
+  share REAL NOT NULL DEFAULT 0,
+  discount REAL NOT NULL DEFAULT 0,
+  commission REAL NOT NULL DEFAULT 0,
+  traffic REAL NOT NULL DEFAULT 0,
+  food_rate REAL NOT NULL DEFAULT 0.41,
+  packaging REAL NOT NULL DEFAULT 0,
+  tax REAL NOT NULL DEFAULT 0.01,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_cash_daily (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  shift TEXT NOT NULL DEFAULT '晚班',
+  channel TEXT NOT NULL,
+  receivable REAL NOT NULL DEFAULT 0,
+  received REAL NOT NULL DEFAULT 0,
+  diff REAL NOT NULL DEFAULT 0,
+  diff_rate REAL NOT NULL DEFAULT 0,
+  light TEXT NOT NULL DEFAULT '绿',
+  cashier TEXT NOT NULL DEFAULT '',
+  reviewer TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '已核对',
+  memo TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_cash_date ON ext_qsfin_cash_daily(date);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_beef_daily (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  cut TEXT NOT NULL,
+  open_kg REAL NOT NULL DEFAULT 0,
+  in_kg REAL NOT NULL DEFAULT 0,
+  doc_no TEXT NOT NULL DEFAULT '',
+  std_rate REAL NOT NULL DEFAULT 0,
+  std_net_kg REAL NOT NULL DEFAULT 0,
+  actual_kg REAL NOT NULL DEFAULT 0,
+  yield_rate REAL NOT NULL DEFAULT 0,
+  yield_dev REAL NOT NULL DEFAULT 0,
+  theory_kg REAL NOT NULL DEFAULT 0,
+  close_kg REAL NOT NULL DEFAULT 0,
+  loss_kg REAL NOT NULL DEFAULT 0,
+  loss_rate REAL NOT NULL DEFAULT 0,
+  light TEXT NOT NULL DEFAULT '绿',
+  note TEXT NOT NULL DEFAULT '',
+  reviewer TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_beef_date ON ext_qsfin_beef_daily(date);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_vouchers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  coupon TEXT NOT NULL,
+  face REAL NOT NULL DEFAULT 0,
+  paid REAL NOT NULL DEFAULT 0,
+  discount REAL NOT NULL DEFAULT 0,
+  qty INTEGER NOT NULL DEFAULT 0,
+  face_amount REAL NOT NULL DEFAULT 0,
+  paid_amount REAL NOT NULL DEFAULT 0,
+  service_rate REAL NOT NULL DEFAULT 0,
+  service_fee REAL NOT NULL DEFAULT 0,
+  talent_rate REAL NOT NULL DEFAULT 0,
+  talent_fee REAL NOT NULL DEFAULT 0,
+  net REAL NOT NULL DEFAULT 0,
+  bank_received REAL NOT NULL DEFAULT 0,
+  bank_diff REAL NOT NULL DEFAULT 0,
+  light TEXT NOT NULL DEFAULT '绿'
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_dd (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  seq INTEGER NOT NULL DEFAULT 0,
+  dimension TEXT NOT NULL DEFAULT '',
+  item TEXT NOT NULL DEFAULT '',
+  risk TEXT NOT NULL DEFAULT '',
+  docs TEXT NOT NULL DEFAULT '',
+  period TEXT NOT NULL DEFAULT '',
+  interviewee TEXT NOT NULL DEFAULT '',
+  priority TEXT NOT NULL DEFAULT 'P1',
+  status TEXT NOT NULL DEFAULT '待填',
+  source TEXT NOT NULL DEFAULT '核心17项',
+  finding TEXT NOT NULL DEFAULT '',
+  risk_level TEXT NOT NULL DEFAULT '待评',
+  action TEXT NOT NULL DEFAULT '',
+  owner TEXT NOT NULL DEFAULT '',
+  due_date TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_sources (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'csv',
+  target TEXT NOT NULL DEFAULT '',
+  dataset TEXT NOT NULL DEFAULT '',
+  last_import TEXT NOT NULL DEFAULT '',
+  rows INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT '示例/待接入',
+  note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_import_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL,
+  dataset TEXT NOT NULL,
+  rows INTEGER NOT NULL DEFAULT 0,
+  mode TEXT NOT NULL DEFAULT 'replace',
+  note TEXT NOT NULL DEFAULT ''
+);
+
+-- ================= 供应链 + 多门店（v0.2 业务模式） =================
+CREATE TABLE IF NOT EXISTS ext_qsfin_stores (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  area TEXT NOT NULL DEFAULT '',
+  seats INTEGER NOT NULL DEFAULT 80,
+  open_date TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '营业中',
+  manager TEXT NOT NULL DEFAULT '',
+  rent REAL NOT NULL DEFAULT 0,
+  labor REAL NOT NULL DEFAULT 0,
+  other_fixed REAL NOT NULL DEFAULT 0,
+  area_m2 REAL NOT NULL DEFAULT 0,
+  address TEXT NOT NULL DEFAULT '',
+  decoration REAL NOT NULL DEFAULT 0,
+  deposit REAL NOT NULL DEFAULT 0,
+  tables INTEGER NOT NULL DEFAULT 0,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
+-- 门店日报（日维度录入：营业额 / 客流）
+CREATE TABLE IF NOT EXISTS ext_qsfin_store_daily (
+  date TEXT NOT NULL,
+  store_code TEXT NOT NULL,
+  revenue REAL NOT NULL DEFAULT 0,
+  guests INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (date, store_code)
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_sd_date ON ext_qsfin_store_daily(date);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_sc_purchases (
+  batch_no TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  supplier TEXT NOT NULL DEFAULT '',
+  carcass_kg REAL NOT NULL DEFAULT 0,
+  unit_price REAL NOT NULL DEFAULT 0,
+  total_cost REAL NOT NULL DEFAULT 0,
+  offcut_kg REAL NOT NULL DEFAULT 0,
+  meatball_kg REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_sc_date ON ext_qsfin_sc_purchases(date);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_sc_cut_output (
+  batch_no TEXT NOT NULL,
+  cut TEXT NOT NULL,
+  kg REAL NOT NULL DEFAULT 0,
+  PRIMARY KEY (batch_no, cut)
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_transfer (
+  cut TEXT PRIMARY KEY,
+  price REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  slot TEXT NOT NULL,
+  store_code TEXT NOT NULL,
+  cut TEXT NOT NULL,
+  kg REAL NOT NULL DEFAULT 0,
+  price REAL NOT NULL DEFAULT 0,
+  amount REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT '已签收'
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_deliv_date ON ext_qsfin_deliveries(date, store_code);
+
+
+-- 非销售耗用（福利/招待/报损）调拨登记：从异常损耗中剥离，避免把管理性耗用算成「黑洞」
+CREATE TABLE IF NOT EXISTS ext_qsfin_non_sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  cut TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT '报损',
+  kg REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_ns_date ON ext_qsfin_non_sales(date);
+
+
+-- 供应商主数据（屠宰场 / 牛肉批发 / 蔬菜 / 冻品 / 酒水 / 包材 / 设备 / 物业 等全部类型）
+CREATE TABLE IF NOT EXISTS ext_qsfin_suppliers (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  supplier_type TEXT NOT NULL DEFAULT '其他',
+  main_items TEXT NOT NULL DEFAULT '',
+  contact TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  settlement TEXT NOT NULL DEFAULT '月结',
+  credit_days INTEGER NOT NULL DEFAULT 0,
+  invoice_type TEXT NOT NULL DEFAULT '',
+  tax_rate REAL NOT NULL DEFAULT 0,
+  tax_no TEXT NOT NULL DEFAULT '',
+  bank_account TEXT NOT NULL DEFAULT '',
+  contract_no TEXT NOT NULL DEFAULT '',
+  contract_start TEXT NOT NULL DEFAULT '',
+  contract_end TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '合作中',
+  rating TEXT NOT NULL DEFAULT 'B',
+  owner TEXT NOT NULL DEFAULT '',
+  first_deal_date TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
+
+-- 门店级经营参数覆盖（每个门店成本/客单/翻台不同）：存在则覆盖集团统一参数，删除即继承
+CREATE TABLE IF NOT EXISTS ext_qsfin_store_params (
+  store_code TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (store_code, key)
+);

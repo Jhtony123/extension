@@ -1,0 +1,59 @@
+---
+name: finance_copilot
+description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/渠道穿透，改参数重算模型，导入门店真实数据，更新尽调记录。
+---
+
+# 泉市财务管理 · 使用说明（给 AI 与财务 1 号位）
+
+插件是鲜切牛肉火锅**单店财务经营驾驶舱**，数据全部落本地 SQLite（`data/extensions/quanshi_finance/plugin.db`）。
+
+## 什么时候用
+- 问「这个月能不能保本 / BEP 多少 / 利润多少 / 渠道折扣影响多大」
+- 看资金日清与牛肉食材日清灯号、红灯事项
+- 调客单价、翻台率、房租、牛肉成本率、渠道占比后重算
+- 把门店真实 CSV（POS / 银行流水 / 屠宰过磅 / 平台账单）导入替换演示数据
+- 填入职尽调清单
+
+## 信息架构（v0.3）
+- 顶层四入口：**总览**（年/月/日）· **采购**（供应链总览 / 采购日录入 / 供应商管理）· **门店**（多门店 / 门店日录入 / 日清对账 / 渠道穿透 / BEP 模型）· **基础数据**（门店信息 / 菜单与 BOM / 部位图谱 / 整牛分割 / 经营参数 / 数据对接·尽调）+ 口径说明
+- 基础数据是底层：门店信息（面积、地址、名称、租金、装修…）、菜单 BOM、部位参数、经营参数
+- 期间查询：`period_list` → `period_overview(period)`，period = `2026` | `2026-12` | `2026-12-05`
+- **全局日期（顶栏筛选条）**：页面头部下方一条「全局日期」筛选条（年/月/日下拉 + 当前期间 + 回到最新月），切换后总览 / 采购 / 门店（含日清对账）全部按同一期间刷新；日清子页不再有单独的日期下拉。不受影响的只有静态参数类页面：基础数据、渠道穿透、BEP 模型
+- 日维度录入：`upsert_purchase`（采购批次+分割出成）、`upsert_store_daily`（门店营业额/客流）；基础数据修改 `update_store` / `update_cut` / `update_channel` / `set_param`
+- **梯队与穿透（门店 · #/tier，v0.4）**：`tier_matrix`（A-D 部位毛利贡献梯队）、`bom_bridge`（双层 BOM 差异穿透：供应链价差/分割量差 + 门店切配量差/损耗量差 + 待归因）、`add_non_sales` / `delete_non_sales`（非销售耗用：员工福利/招待/报损）
+- **灯号看板**：`light_board(date_from,date_to)` 按日 × 资金/食材/券红黄绿灯矩阵 + 红灯明细（挂在日清页顶部）
+- **单店 BEP 三视图**：`get_bep` 的 `stores` 字段（会计/现金流/渠道 BEP + 堂食/团购/外卖渠道净贡献）
+- **对照案例**：`get_wholecow` 的 `case` 字段（1 头活牛 24,000 元 / 240 斤净肉 → 200 元/kg，逐部位对比基线）
+- **账务铁律**：总账不设「材料成本差异」科目；价差/量差只在管理报表层拆解，不回写总账
+- **供应商主数据（采购 · #/suppliers，v0.5）**：`list_suppliers`（全部类型：屠宰分割/牛肉批发/蔬菜/酒水/包材/冷链/设备/物业/系统服务…，含采购台账统计）、`upsert_supplier`（code 留空自动 S0xx）、`delete_supplier`（被采购引用时拒绝）；采购日录入的「供应商」下拉来自这里，`upsert_purchase` 可传 `supplier_code`
+
+## 常用查询
+- 总览：`quanshi_finance__overview`（月营收/边际贡献率/三种 BEP/安全边际/日清灯号/红灯）
+- 参数（两层独立）：**集团参数** = supply / wholecow / threshold（14 项）→ `get_params()` 查看、`set_param(key,value)` 修改；**门店参数** = 每店一套 base/fixed/variable/cashflow（21 项）→ `get_params(store_code=…)` 查看、`set_store_param(store_code,key,value)` 修改。两层互不覆盖；rent/labor/other_fixed 与门店信息表同步。集团模型 = 各门店模型加总（营收/固定费用相加、边际贡献率按营收加权）
+- BEP 与敏感性矩阵：`quanshi_finance__get_bep`
+- 日清：`quanshi_finance__get_cash_daily` / `quanshi_finance__get_beef_daily`（date_from/date_to/channel|cut/light）
+- 渠道穿透：`quanshi_finance__get_channels`；改渠道：`quanshi_finance__update_channel`
+- 标准成本：`quanshi_finance__get_bom` / `get_recipes`；改部位：`quanshi_finance__update_cut`
+- 整牛分割：`quanshi_finance__get_wholecow`
+- 部位图谱：`quanshi_finance__cut_atlas`（可按 cut 过滤单部位）；管理页 `#/atlas` 可点击牛体分区查看/修改部位参数
+- 补录图谱参考部位（脖仁/三花趾/牛尾/牛骨/牛油，资料包未收录）：`quanshi_finance__add_cut`
+- 券台账：`quanshi_finance__get_vouchers`（platform/date_from/date_to）
+- 供应链视角：`quanshi_finance__sc_overview`（采购/出成/三配/内部结算损益，支持 date_from/date_to）、`sc_batches`（date_from/date_to/limit）、`sc_deliveries`（date_from/date_to/store_code/slot/cut）
+- 多门店视角：`quanshi_finance__list_stores`（各店接货/BEP/牛肉成本率，支持 date_from/date_to）、`store_detail`（store_code 必填，支持 date_from/date_to）
+- 期间过滤约定：以上工具统一以 `date_from` / `date_to`（`YYYY-MM-DD`，闭区间，空串不限）过滤；按「年」时传 `YYYY-01-01`~`YYYY-12-31`，按「月」传 `YYYY-MM-01`~`YYYY-MM-31`，按「日」传同日
+- 尽调：`quanshi_finance__get_dd` / `update_dd`
+- 数据源：`quanshi_finance__get_sources`；导入：`quanshi_finance__import_csv`
+
+## 口径红线
+1. 带【待实测校准】/【调研推算】的参数只能做结构演示，**不得对外报数**。
+2. 变动成本率与渠道穿透加权边际贡献率差异应 ≤ 2pt，否则先查重复/漏计。
+3. 渠道实收占比合计须 = 100%。
+4. 损耗量 = 期初 + 标准净料 − 期末盘点 − 理论销量；理论销量永远用标准净料反推。
+5. 私户/个人收款码收款一律红灯，单独登记。
+6. 现金流 BEP 剔除折旧摊销、计入本息/分期/补缴/资本支出；利息已费用化时本息只计本金。
+
+## 改数后
+每次改参数/渠道/部位，工具会返回重算后的 model；回报用户时给出变化前后对比（月营收、边际贡献率、BEP、利润）。
+
+## 管理页
+`/ext:quanshi_finance` 或直接打开独立页 `http://127.0.0.1:8765/extensions/quanshi_finance/ui/`。10 页：经营总览 / 经营参数 / 标准成本 / 整牛分割 / 部位图谱 / 日清对账 / 渠道穿透 / BEP 模型 / 尽调对接 / 口径说明。

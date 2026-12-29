@@ -1,0 +1,76 @@
+# 泉市财务管理（quanshi_finance）
+
+鲜切牛肉火锅「供应链 + 多门店」财务经营驾驶舱。本地 SQLite 落库，人与 AI 共用同一套数据；管理页为 5 入口 + 子页（`ui.mode=custom`，纯静态 HTML/JS，无需构建）。
+
+- id：`quanshi_finance`
+- 激活：会话输入 `/ext:quanshi_finance`
+- 独立页：`http://127.0.0.1:8765/extensions/quanshi_finance/ui/`
+- 工具：40 个 MCP 工具（`config.json` → `mcp_tools`）
+- 数据：`data/extensions/quanshi_finance/plugin.db`（表前缀 `ext_qsfin_`，22 张表）
+
+## 功能范围
+
+| 入口 | 子页 | 内容 |
+|------|------|------|
+| 总览 | `#/overview` | 年 / 月 / 日营业额、客流、客单价、整牛采购与出成、供应链毛利、多门店对比 |
+| 采购 | `#/purchase` | 供应链总览（整牛采购 / 分割出成 / 边角料制丸 / 每日三配 / 内部结算损益）· 采购日录入（整牛批次 + 分割出成，供应商下拉取自供应商主数据）· 供应商管理（`#/suppliers`，14 家全类型主数据） |
+| 门店 | `#/store` | 多门店列表 · 门店日录入 · 日清对账（资金日清 / 牛肉食材日清 / 券核销台账 + 红黄绿灯看板）· 渠道穿透（堂食 / 团购 / 外卖折扣·佣金·投流）· BEP 模型（会计 / 现金流 / 渠道穿透三种 BEP + 敏感性矩阵）· 梯队与穿透（A-D 部位毛利梯队、双层 BOM 差异穿透） |
+| 基础数据 | `#/base` | 门店信息 · 菜单与 BOM · 部位参数图谱（`#/atlas`）· 整牛分割分摊 · 经营参数 · 数据对接与尽调（20 项入职清单） |
+| 口径说明 | `#/guide` | 口径红线、公式与参数来源 |
+
+全局日期：顶栏 `#period-bar` 统一选年 / 月 / 日，总览 / 采购 / 门店（含日清）共享同一期间。
+
+## 经营参数两层（v0.6/v0.7）
+
+- **集团参数**：`ext_qsfin_params` 的 `supply` / `wholecow` / `threshold`（14 项），改 `set_param`。
+- **门店参数**：`ext_qsfin_store_params` 每店一套 21 项（`base` / `fixed` / `variable` / `cashflow`），改 `set_store_param(store_code, key, value)`。
+- 两层互不覆盖：门店就门店的参数，集团就集团的参数；`rent/labor/other_fixed` 与门店信息表双向同步。
+- 集团模型 = 各门店模型加总（营收 / 固定费用相加，边际贡献率按营收加权）。
+
+## 目录
+
+```
+quanshi_finance/
+├─ config.json          # 插件配置（40 个 mcp_tools、5 个页面入口、UI 路由）
+├─ run.py               # 作业入口：seed_mock 初始化演示数据（幂等，reset=true 才重建）
+├─ actions.py           # 40 个 action 实现（查询 / 改参数 / 日维录入 / CSV 导入）
+├─ compute.py           # BEP / 渠道穿透 / 整牛分摊 / 双层 BOM 桥 / 集团模型加总
+├─ storage.py           # SQLite 连接与表白名单
+├─ schema.sql           # 22 张 ext_qsfin_* 表
+├─ seed_mock.py         # 主演示数据生成（75 天：日清 / 券核销 / 门店日报 / 尽调…）
+├─ supply_seed.py       # 供应链演示数据（整牛批次 / 分割出成 / 三配 / 14 家供应商 / 门店差异参数）
+├─ mock/
+│  └─ quanshi_mock.sql  # 演示库 SQL 快照（14,055 行，可直接恢复到 plugin.db）
+├─ skills/finance_copilot/SKILL.md   # 给 AI 的说明书（工具用法 + 口径红线）
+├─ SPEC.md              # 数据模型、计算口径、页面信息架构
+└─ ui/                  # index.html + app.js + styles.css + atlas-svg.js（牛体部位矢量图）
+```
+
+## 演示数据（mock）
+
+`seed_mock.py` + `supply_seed.py` 生成 75 天（默认 2026-10-01 起）的四店演示数据：
+
+- 4 家门店：LA01 / YQ01 / XS01 / BJ01（各有独立门店参数）
+- 14 家供应商：屠宰分割、牛肉批发、蔬菜、酒水、包材、冷链、设备、物业、系统服务等全类型
+- 整牛采购 172 批、分割出成 1,720 行、每日三配 9,900 行、门店日报 300 行
+- 资金日清 676 行、鲜切牛肉日清 825 行、券核销 225 行、入职尽调 20 项
+
+三种用法：
+
+1. 首次 `/ext:quanshi_finance` 运行 `run.py` 自动播种（幂等，不覆盖已有修改）。
+2. 工具 `quanshi_finance__reset_mock(days=75)` 重置为干净演示数据。
+3. 直接恢复 SQL 快照：
+
+```powershell
+sqlite3 <DesktopAgent>\data\extensions\quanshi_finance\plugin.db ".read quanshi_finance/mock/quanshi_mock.sql"
+```
+
+> 演示数据全部为模拟值，带【待实测校准】/【调研推算】标记的参数只用于结构演示，不得对外报数。逐项换成真实参数用管理页或 `set_param` / `set_store_param` / `update_cut` / `update_channel` / `import_csv`。
+
+## 关键口径
+
+- 总账不设「材料成本差异」科目；价差（采购 / 供应链）与量差（门店切配 / 盘点 / 漏单）只在管理报表层拆解（`bom_bridge`）。
+- 损耗量 = 期初 + 标准净料 − 期末盘点 − 理论销量；理论销量由标准净料反推。
+- 现金流水收 = 实收 − 系统应收；私户 / 个人收款码一律红灯。
+- 现金流 BEP 剔除折旧摊销，计入本息 / 分期 / 补缴 / 资本支出。
+- 变动成本率与渠道穿透加权边际贡献率差异应 ≤ 2pt。

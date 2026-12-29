@@ -1,0 +1,139 @@
+# 泉市财务管理插件（quanshi_finance）· SPEC
+
+## 1. 范围三句
+- 把《泉市鲜活牛肉店 · 财务 1 号位资料包 v0.2》的 DOC-01～DOC-07 口径落成一个本地财务驾驶舱插件。
+- 模块：经营总览、经营参数、标准成本 BOM、整牛分割分摊、日清对账（资金/食材/券）、渠道穿透、三种 BEP + 敏感性矩阵、入职尽调与 CSV 数据对接。
+- 内置接近真实的 mock 数据（2026-12-01 起 14 天，11 部位 × 14 天 × 9 通道），每项参数带数据状态标签，可逐项换成门店真实数据。
+
+## 2. 数据模型（SQLite · `ext_qsfin_*`）
+| 表 | 说明 | 来源口径 |
+|---|---|---|
+| `ext_qsfin_meta` | 门店名 / 期间 / 版本 | — |
+| `ext_qsfin_params` | 参数唯一入口：base / fixed / variable / cashflow / wholecow / threshold | 06 参数输入 |
+| `ext_qsfin_cuts` | 部位：进价、净料率、摆盘标准、公差、售价、经验系数、每头出成 | 02 参数_净料率 |
+| `ext_qsfin_bom` | 鲜切菜品 BOM（堂食/外卖双口径由计算生成） | 02 BOM标准成本卡 |
+| `ext_qsfin_recipe` | 多料配方（锅底/小料/丸滑/配菜/豆制品） | 02 配方BOM_多料 |
+| `ext_qsfin_offcuts` | 边角料/副产品冲减 | 02 边角料冲减 |
+| `ext_qsfin_channels` | 5 渠道：占比、折扣、佣金、投流、食材率、包材、税 | 06 渠道结构 / DOC-05 |
+| `ext_qsfin_cash_daily` | 资金日清（T+0/T+1、灯号、差异原因） | 03 资金日清 |
+| `ext_qsfin_beef_daily` | 牛肉食材日清（期初→期末闭环） | 03 牛肉食材日清 |
+| `ext_qsfin_vouchers` | 代金券/套餐核销台账（含净到账、到账差异） | 03 代金券核销台账 |
+| `ext_qsfin_dd` | 入职尽调 20 项（17 核心 + 3 补充） | inputs/due_diligence_fill.csv |
+| `ext_qsfin_sources` / `ext_qsfin_import_log` | 数据源清单与导入记录 | — |
+| `ext_qsfin_non_sales` | 非销售耗用登记（员工福利/招待/报损，按日期+部位+kg） | v0.4 新增 |
+| `ext_qsfin_transfer` / `ext_qsfin_deliveries` | 内部调拨价 / 每日三配明细 | v0.2 |
+| `ext_qsfin_suppliers` | 供应商主数据（全部类型：屠宰分割/牛肉批发/蔬菜配送/酒水饮料/包材耗材/冷链物流/设备维修/布草洗涤/物业租金/系统服务…），字段含联系人/电话/地址/主营品项/结算方式/账期天数/发票类型/税率/纳税人识别号/开户行账号/合同号/合同起止/状态/评级/对接人/首次合作日 | v0.5 新增 |
+| `ext_qsfin_sc_purchases.supplier_code` | 采购批次→供应商主数据的外键（`_migrate` 自动加列并按名称回填） | v0.5 新增 |
+| `ext_qsfin_store_params` | 门店独立参数（store_code + key + value + note）：每店一套完整 base/fixed/variable/cashflow；rent/labor/other_fixed 与 stores 表双向同步 | v0.6 新增 / v0.7 改为独立一套 |
+
+## 3. 关键计算（compute.py）
+- 会计 BEP = 固定费用 ÷ (1 − 变动成本率合计)
+- 现金流 BEP = (固定费用 − 折旧 + 现金流调整合计) ÷ 边际贡献率
+- 渠道：折算食材率 = 标价食材率 ÷ (1 − 折扣率)；变动成本率 = 折算食材率 + 佣金 + 投流 + 包材 + 税；加权边际贡献 → 渠道穿透 BEP
+- 敏感性：翻台率(1.5–4.5) × 牛肉率(28%–42%) 的月度利润 / 现金流盈余；客单价(70–120) × 牛肉率 的 BEP 所需翻台率
+- BOM：毛料 g = 摆盘 g ÷ 净料率；单份成本 = 毛料 g ÷ 1000 × 进价；外卖口径 1.15 标价、12% 佣金、1.5 元包材
+- 整牛：待分摊净成本 = 采购总成本 − 边角料冲减；相对售价法 ∥ 经验系数法
+
+## 4. 工具（action）
+overview / get_params / set_param / reset_mock / get_bom / update_cut / get_recipes / get_wholecow /
+add_cut / cut_atlas / get_cash_daily / get_beef_daily / get_vouchers / get_channels / update_channel / get_bep /
+sc_overview / sc_batches / sc_deliveries / list_stores / store_detail /
+period_list / period_overview / update_store / get_store_daily / upsert_store_daily / upsert_purchase /
+get_dd / update_dd / get_sources / import_csv
+tier_matrix / bom_bridge / add_non_sales / delete_non_sales / light_board（v0.4 新增：梯队矩阵、双层 BOM 穿透、非销售耗用、灯号看板）
+list_suppliers / upsert_supplier / delete_supplier（v0.5 新增：供应商主数据，含采购台账统计）
+get_params(store_code) / set_store_param（v0.6 新增；v0.7 改为门店独立一套参数，集团参数 = 各店加总）
+
+add_cut：补录图谱参考部位（脖仁/三花趾/牛尾/牛骨/牛油）到 ext_qsfin_cuts，status=【图谱补录·待实测】。
+
+update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘克重与售价，保证单份成本与毛利率口径一致。
+
+## 5. 管理页（ui.mode=custom · 五入口 + 子页 subtabs，v0.3 信息架构）
+顶层入口（ui.pages）：`#/overview` 总览 · `#/purchase` 采购 · `#/store` 门店 · `#/base` 基础数据 · `#/guide` 口径说明
+子页（hash 可直达）：overview | supply, purchase-entry, suppliers | stores, store-entry, daily, channels, bep, tier | base-stores, bom, atlas, wholecow, params, data | guide
+
+### 5.1 全局年 / 月 / 日 维度（顶栏筛选条）
+- `period_list`：有数据的年/月/日（来自门店日报）；驱动顶栏全局筛选条
+- **顶栏全局筛选条**（#period-bar，位于页面头部与导航之间）：年 select(`#g-year`) → 月 select(`#g-month`，含「全年」) → 日 select(`#g-day`，含「全月/全年」) + 「当前期间」chip(`#g-label`) + 「回到最新月」按钮(`#g-reset`)。状态保存在前端 `gPeriod`，辅助函数 `gPeriodStr()`（`YYYY` / `YYYY-MM` / `YYYY-MM-DD`）、`gRange()`（→`date_from`/`date_to`）、`gDefaultDate()`（录入表单预填日期）
+- 切换任一下拉即重新加载当前子页。作用范围：总览(`period_overview`) · 供应链(`sc_overview`/`sc_batches`/`sc_deliveries`) · 采购录入列表(`sc_batches` 期间) · 采购录入表单日期预填 · 门店对比(`list_stores`/`store_detail`) · 门店录入列表(`get_store_daily`) · 门店录入表单日期预填 · 日清对账(`get_cash_daily`/`get_beef_daily`/`get_vouchers`，含通道/部位汇总与灯号分布)
+- 不受日期影响：基础数据（门店信息/BOM/参数/部位图谱）、渠道穿透、BEP 模型（静态参数模型）
+- 后端支持 `date_from`/`date_to` 的工具：`get_cash_daily`、`get_beef_daily`、`get_vouchers`、`get_store_daily`、`sc_overview`、`sc_batches`、`sc_deliveries`、`list_stores`、`store_detail`；半开区间语义为 `date >= date_from AND date <= date_to`，空串=不限
+- `period_overview(period)`：period = `2026` / `2026-12` / `2026-12-05`；返回集团营业额/客流/客单价、整牛采购/分割出成/制丸、内部结算额、供应链毛利、营业趋势（年→按月、月→按日）、各门店对比（营收、接客、内部结算、牛肉成本率、固定费用、BEP、安全边际）
+- 各子页自身保留的局部筛选只剩「通道/部位/灯号/门店/时段/平台」等非日期维度；日期一律以顶栏全局为准
+
+### 5.2 基础数据层
+- 门店信息 `ext_qsfin_stores`：code/name/区域/地址/area_m2(面积㎡)/seats/tables/rent/labor/other_fixed/decoration(装修)/deposit(押金)/status/manager/open_date；`update_store` 可逐字段改
+- 菜单与 BOM：`ext_qsfin_bom` + `ext_qsfin_recipe` + `ext_qsfin_cuts`（部位参数）
+- 经营参数、整牛分割、部位图谱、数据对接/尽调
+
+### 5.3 日维度录入（采购 / 门店）
+- 采购日录入：`upsert_purchase(batch_no?, date, supplier, carcass_kg, unit_price, outputs)`，outputs JSON（部位→kg，「碎肉/边角料」→边角料制丸）；同批次号覆盖
+- 门店日录入：`upsert_store_daily(store_code, date, revenue, guests?)`，写 `ext_qsfin_store_daily`（date, store_code, revenue, guests, note）
+- CSV 对接：`import_csv` 支持 store_daily / purchases / cut_output（以及 params/channels/cuts/cash_daily/beef_daily/vouchers/dd）
+- mock 扩容：75 天（2026-10-01 ~ 2026-12-14），4 店 × 75 天门店日报 300 条、采购 172 批次、配送 9,900 条
+
+### 5.33 经营参数分两层（经营参数页，v0.7 重构）
+- **两层独立，不互相覆盖**：
+  - **集团参数**（`ext_qsfin_params` 中 `supply` / `wholecow` / `threshold` 三组，共 14 项）：供应链（屠宰加工费、冷链单趟、内部结算加价率、标准胴体价）、整牛分割（采购总成本、胴体总重）、日清阈值与渠道基数。所有门店共用。
+  - **门店参数**（`ext_qsfin_store_params`，每个门店一套完整的 `base` / `fixed` / `variable` / `cashflow` 四组，共 21 项）：月营业天数、餐位、翻台率、客单价、房租、物业能耗、人工、营销、折旧、其他固定、各项变动成本率、现金流调整项。门店之间互不影响。
+  - 门店参数中的 `rent / labor / other_fixed` 与门店信息表双向同步（`update_store` 或 `set_store_param` 任一入口都会同步另一处）。
+- **集团模型 = 各门店模型加总**：营收、固定费用、现金流相加；边际贡献率按营收加权（`compute.group_model_from_stores`）；总览、BEP、渠道穿透里的集团口径都用加总模型。敏感性矩阵用「按营收加权的集团等效参数」（`compute.group_params_from_stores`）。
+- `get_params(group?, store_code?)`：不传 store_code = 集团参数 + 集团汇总模型 + `stores_summary`（各店模型一览）；传 store_code = 该门店的 21 项门店参数（value 为该店自己的值，`from_store_table` 标记 3 项同步字段）+ 门店模型
+- `set_param(key, value)`：仅接受集团参数（supply / wholecow / threshold），传门店参数报错并提示用 `set_store_param`
+- `set_store_param(store_code, key, value, note?)`：只改该门店自己的参数；集团参数报错提示用 `set_param`；rent/labor/other_fixed 同步写回门店信息表；无「继承 / 清除覆盖」概念
+- 逐店模型：`get_bep.stores`、`list_stores`、`period_overview` 门店对比、`store_detail` 全部使用该店自己的参数集
+- 演示数据（`supply_seed.seed_store_params`）：4 店各一套完整参数，差异见 `STORE_DIFF`（折旧按各自装修额 60 个月摊销、物业能耗、翻台率、客单价、牛肉食材率、设备分期、总部管理费、贷款本息）
+- 旧库兼容：`_migrate` 检查 `store_params` 行数 < 门店数 × 门店参数项数 → 重建整套（旧版「覆盖」行会被替换成完整一套）
+- 页面：经营参数顶部「参数视角」下拉 = 集团参数 / 4 家门店；集团视角显示 14 项集团参数 + 「各门店独立参数模型」汇总表；门店视角显示该店 21 项参数与门店模型条
+
+### 5.34 供应商管理（采购 · #/suppliers，v0.5 新增）
+- 主数据表 `ext_qsfin_suppliers`：屠宰场（临安屠宰场、衢州飞云屠宰场）、牛肉批发、蔬菜配送、丸滑豆制品、调味干货、酒水饮料、包材耗材、冷链物流、设备维修、布草洗涤、物业/租金、系统服务、服务耗材 共 14 家演示供应商
+- `list_suppliers(supplier_type?, status?, q?)`：清单 + 按类型/状态分布 + 采购台账统计（`sc_purchases.supplier_code` 汇总批次/胴体kg/金额）+ 选项字典（类型/状态/结算方式）
+- `upsert_supplier(code?, ...20 个字段)`：code 留空自动生成 S0xx（按已有最大号 +1）；code 存在则局部更新；同一次调用可同时指定 code + 字段
+- `delete_supplier(code)`：被采购批次引用时拒绝（提示改 status），否则删除
+- 采购日录入联动：`#pe-supplier` 由文本输入改为 `<select>`（数据来自 list_suppliers，屠宰分割类排前），`upsert_purchase` 新增 `supplier_code` 参数，写入批次时回填 `supplier` 名称；CSV 导入 purchases 也支持 supplier_code 列
+- 页面：筛选（类型/状态/关键字）+「显示完整字段」开关（默认只显示 编码/名称/类型/主营品项/联系人/电话/结算/账期/状态/评级/对接人/采购批次/金额；勾选后展开地址/发票类型/税率/纳税人识别号/开户行账号/合同号/合同起/合同止/首次合作/备注）+ 逐格编辑即时保存 + 底部「新增供应商」表单 + 行尾删除
+- 旧库兼容：`seed_mock._migrate` 自动 ADD COLUMN `supplier_code` 并回填「%屠宰%」批次为 S001；`ext_qsfin_suppliers` 为空时自动灌入演示清单
+
+### 5.35 梯队与穿透（#/tier，v0.4 新增；跟随全局日期）
+- `tier_matrix`：每头牛可出品份数（出成 × 净料率 ÷ 摆盘克重）× 单份毛利 = 每头毛利贡献 → 累计占比分档：A ≤70%、B 70–90%、C 90–100%、D = 单份毛利 ≤0 或毛利率 <20%
+- `bom_bridge(date_from, date_to, cut?)`：双层 BOM 差异穿透（正=有利，负=泄漏）
+  - 供应链层 `supply`：价差 =（实际胴体均价 − `cow_std_unit_price`）× 胴体kg；分割量差 =（实际出成 − 标准出成 × 头数）× 部位单位成本（边角料以采购批次 `offcut_kg` 为实际）；副产品冲减
+  - 门店层 `store`：出成量差 =（实际出成 − 标准净料）× 内部结算价；损耗量差只计超出 `beef_loss_green` 的部分（阈值按「日×部位」逐行判定后汇总）；异常损耗与 `ext_qsfin_non_sales` 对冲，剩余为「待归因」
+  - 两端口径交叉提示已写在返回 `notes`
+- `add_non_sales(date, cut, kind, kg, note)` / `delete_non_sales(id)`：非销售耗用登记（员工福利/招待/报损/其他）
+- `light_board(date_from, date_to)`：按日 × 三维度（资金/食材/券核销）红黄绿灯矩阵 + 汇总 + 红灯明细；挂在「门店 · 日清对账」页顶部
+- 页面结构：① 供应链层 ② 门店层 ③ 非销售耗用登记 ④ A-D 梯队矩阵
+
+### 5.36 单店 BEP 三视图与对照案例（v0.4 新增）
+- `get_bep` 新增 `stores`：每店 会计 BEP / 现金流 BEP / 渠道穿透 BEP、安全边际（会计/现金流）、渠道净贡献（堂食 / 团购 / 外卖）、月现金流盈余；固定费用取门店基础数据 + 折旧/现金流调整参数
+- `get_wholecow` 新增 `case`：对照案例「1 头活牛 24,000 元 / 可售净肉 240 斤（120 kg）」，按相对售价法分摊 → 平均 200 元/kg，逐部位对比基线单位成本与菜品毛利率（案例口径，非实测）
+- 新增参数 `cow_std_unit_price`（标准胴体采购单价，默认 72 元/kg，【待实测校准】）——旧库通过 `seed_mock._migrate` 的 `INSERT OR IGNORE` 自动补齐，不覆盖已有值
+- 账务铁律（口径说明页）：总账/外账不设「材料成本差异」科目，实际成本入账；价差/量差只在管理报表层（梯队与穿透页）拆解
+
+### 5.4 旧页面归位
+- 原 dashboard（单店 BEP 总览）保留 `overview` 工具与 loadDashboard 代码未挂载；BEP 模型在「门店 · BEP 模型」
+- supply → 采购 · 供应链总览；stores → 门店 · 多门店；daily/channels/bep → 门店；bom/atlas/wholecow/params/data → 基础数据
+
+## 5.2 供应链 + 多门店（业务模式：统一采购整牛→屠宰分割→边角料制丸→每日三配→内部结算）
+表：ext_qsfin_stores / ext_qsfin_sc_purchases / ext_qsfin_sc_cut_output / ext_qsfin_transfer / ext_qsfin_deliveries。
+参数组 supply：sc_processing_rate（屠宰分割加工费 元/kg 胴体）、sc_logistics_trip（冷链单趟 元/趟）、sc_markup（内部结算加价率）。
+- 供应链视角 #/supply：KPI（采购头数/胴体/出成率/制丸/内部结算收入/毛利）、内部结算损益、时段分布（早午晚）、分割出成条形图、采购批次表、配送明细（按门店/时段筛选）
+- 多门店 #/stores：门店列表（接货kg、月内部结算额、估算月营收、固定费用、BEP、安全边际、牛肉成本率）；点行切换门店详情（部位/时段/日趋势）
+- 内部结算价 = 整牛分摊单位成本（相对售价法）×(1+加价率)；牛肉丸按「碎肉/边角料」单位成本
+- 供应链毛利 = 结算收入 + 副产品收入（非碎肉的边角料） − 采购成本 − 加工费 − 冷链
+- mock：4 店（临安/余杭/萧山/滨江）、每日 2 头牛（周末 3 头）、3 时段 × 4 店配送，14 天约 1848 条配送明细
+
+## 5.1 部位图谱页（#/atlas，v2 矢量分割图）
+- SVG 标记由 `scripts/gen_atlas_svg.py` 生成到 `ui/atlas-svg.js`（window.ATLAS_SVG），页面 fetch 不需要，script 直接加载。
+- 侧视牛体（牛头在左，含角/耳/眼/鼻/口/蹄/尾）：躯干连续分区 匙仁·匙柄（肩）→ 吊龙（背脊）→ 嫩肉（臀/后腿）→ 胸口油（前胸）→ 肥胸（胸腹侧）→ 牛腩（腹肋）→ 五花趾（后腿下段）；前腿下段 三花趾；头部 牛舌；尾部 牛尾。
+- 参考分区（资料包 v0.2 未收录，虚线描边，灰字）：脖仁（颈背）、三花趾、牛尾、牛骨、牛油；点击显示参考参数 + 「补录到经营参数」按钮（add_cut）。补录前不进标准成本与整牛分摊。
+- 底部虚线区：牛百叶、毛肚、碎肉/边角料（收录）+ 牛骨、牛油（参考）。
+- 分区填充按部位进价做亮/暗色阶；选中高亮酸黄；无标签重叠（已程序化校验 bbox）。
+- 点击（或键盘 Enter/Space）任一部位 → 右侧详情；改 7 个字段自动保存并重算；改摆盘/售价时同步写回该部位 BOM 菜品。
+- 几何为解剖位置近似示意，仅用于财务口径对照，不作分割工艺依据。
+
+## 6. 待办/边界
+- 时间序列券台账按渠道结构折扣率 mock，正式用门店平台账单替换。
+- 03 旧模板净料率（0.75/150g）与 02 v0.2（0.88/120g）冲突：插件统一采用 02 v0.2 口径，DOC-03 日清参数以 02 为准。
+- 不做远程库、不做公司 Open API 直连；真实数据通过 CSV 导入或手动录入。

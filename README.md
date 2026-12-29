@@ -8,6 +8,7 @@
 |------|------|------|
 | [visual_library](visual_library/) | 视觉素材图鉴 | AI-native 视频创作视觉素材库：三库（风格库·图片画风 / 动效库·HTML 动效 / 白模库·动作骨架）+ 视频类型配方卡 + 带货视频成片/对标卡维度；分页浏览、混搭裂变、卡片内嵌播放、关联文件入库（单文件/多选/文件夹，复制进插件存储）、reveal_file（资源管理器定位）。人与 AI 共用同一 SQLite 库，全部增删改查均有对应 MCP 工具。 |
 | [fashion_studio](fashion_studio/) | 印象画布 | 本地素材库 + 无限画布（v0.4.49）：素材入库/分组/打标、画布节点（图片 / 视频 / 音频 / RunningHub 标准模型 / ComfyUI / 自定义节点）、提示词模板、历史记录；86 个 MCP 工具 + 11 篇 Agent 技能（handbook 主说明书 + references 分册）。前端为打包好的 React 产物（`ui/assets`）。 |
+| [quanshi_finance](quanshi_finance/) | 泉市财务管理 | 鲜切牛肉火锅「供应链 + 多门店」财务经营驾驶舱：总览（年/月/日）· 采购（供应链总览 / 采购日录入 / 14 家供应商主数据）· 门店（多门店 / 门店日录入 / 日清对账 / 渠道穿透 / 三种 BEP）· 基础数据（门店信息 / 菜单 BOM / 部位图谱 / 整牛分割 / 经营参数 / 尽调对接）；集团参数与门店参数两层独立、集团模型=各店加总。纯静态管理页 + 40 个 MCP 工具，内置 75 天 mock 演示数据（`mock/quanshi_mock.sql` 可一键恢复）。 |
 | [talk_studio](talk_studio/) | 口播工作台 | 口播数字人一站式工作台：多项目 → 文案改写 → 克隆音色配音 → 数字人口播视频（RunningHub 云 / 本地 ComfyUI 双引擎）→ 配图 → 内置时间轴自动剪辑（字幕/BGM/空镜）→ 质检报告 → 剪映导出；全部能力均有 MCP 工具，AI 与人共用同一 SQLite 库。v0.22.0 起技能分两套：`skills/`（Agent 操作：workbench_ops / page_assist）+ `llm_skills/`（插件内 LLM 提示词：rewrite / humanize / titles / video_prompt / illustrate）。 |
 
 ## 使用方式
@@ -28,6 +29,7 @@ git clone https://github.com/Jhtony123/extension.git $env:TEMP\ext-sync
 Copy-Item $env:TEMP\ext-sync\fashion_studio  <DesktopAgent目录>\extensions\user\fashion_studio  -Recurse -Force
 Copy-Item $env:TEMP\ext-sync\talk_studio     <DesktopAgent目录>\extensions\user\talk_studio     -Recurse -Force
 Copy-Item $env:TEMP\ext-sync\visual_library  <DesktopAgent目录>\extensions\user\visual_library  -Recurse -Force
+Copy-Item $env:TEMP\ext-sync\quanshi_finance <DesktopAgent目录>\extensions\user\quanshi_finance -Recurse -Force
 
 # 3) 日常更新
 cd $env:TEMP\ext-sync; git pull

@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:" />
+    <title>泉市财务管理</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="head">
+        <div class="head__brand">
+          <p class="eyebrow">鲜切牛肉火锅 · 供应链 + 多门店财务经营驾驶舱</p>
+          <h1>泉市财务管理</h1>
+          <p class="sub">基础数据（门店 / 菜单 BOM / 参数）为底 · 总览（年 / 月 / 日）· 采购与门店日维度录入</p>
+        </div>
+        <div class="head__actions">
+          <span class="pill pill--warn" id="mock-flag">演示数据</span>
+          <button type="button" id="btn-refresh" class="btn btn--primary">刷新当前页</button>
+        </div>
+      </header>
+
+      <div class="period-bar" id="period-bar" role="group" aria-label="全局日期筛选">
+        <span class="period-bar__label">全局日期</span>
+        <select id="g-year" class="input" title="年份"></select>
+        <select id="g-month" class="input" title="月份"></select>
+        <select id="g-day" class="input" title="日期"></select>
+        <span class="chip">当前期间<b id="g-label">—</b></span>
+        <button type="button" id="g-reset" class="btn btn--sm btn--ghost">回到最新月</button>
+        <span class="period-bar__hint muted">作用于 总览 · 采购 · 门店（日清 / 配送 / 对比）；基础数据与 BEP 模型为静态参数，不受日期影响</span>
+      </div>
+
+      <nav class="ext-nav" aria-label="插件页面">
+        <a class="ext-nav__link" href="#/overview" data-nav-page="overview">总览</a>
+        <a class="ext-nav__link" href="#/purchase" data-nav-page="purchase">采购</a>
+        <a class="ext-nav__link" href="#/store" data-nav-page="store">门店</a>
+        <a class="ext-nav__link" href="#/base" data-nav-page="base">基础数据</a>
+        <a class="ext-nav__link" href="#/guide" data-nav-page="guide">口径说明</a>
+      </nav>
+
+      <main>
+        <!-- ==================== 总览 ==================== -->
+        <section data-group="overview">
+          <div class="page-head">
+            <h2>总览</h2>
+            <p class="muted">按年 / 月 / 日切换：集团营业额与客流、供应链采购与内部结算、各门店经营对比。数据来自底层：门店日报、整牛采购批次、配送明细、门店基础信息。</p>
+          </div>
+          <div class="toolbar">
+            <span class="chip">当前期间（全局）<b id="ov-label">—</b></span>
+            <span class="chip">数据区间<b id="ov-range">—</b></span>
+          </div>
+          <div class="stat-grid" id="ov-kpis"></div>
+          <div class="grid-2">
+            <div class="panel">
+              <h3>营业趋势（营业额）</h3>
+              <div id="ov-trend"></div>
+            </div>
+            <div class="panel">
+              <h3>供应链 · 本期</h3>
+              <div id="ov-supply"></div>
+            </div>
+          </div>
+          <div class="panel">
+            <h3>门店对比</h3>
+            <div id="ov-stores" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- ==================== 采购 ==================== -->
+        <section data-group="purchase" hidden>
+          <div class="page-head">
+            <h2>采购</h2>
+            <p class="muted">统一采购整牛 → 屠宰场分割出肉 / 边角料制丸 → 每日早/午/晚三配 → 门店内部结算。供应链总览看结构与损益；采购日录入是日维度数据入口。</p>
+          </div>
+          <div class="subtabs">
+            <button type="button" class="subtab is-on" data-subpage="supply">供应链总览</button>
+            <button type="button" class="subtab" data-subpage="purchase-entry">采购日录入</button>
+            <button type="button" class="subtab" data-subpage="suppliers">供应商管理</button>
+          </div>
+
+          <div class="subpage" data-subpage-panel="supply">
+            <div class="stat-grid" id="sc-kpis"></div>
+            <div class="grid-2">
+              <div class="panel">
+                <h3>内部结算损益（本期）</h3>
+                <div id="sc-pnl"></div>
+              </div>
+              <div class="panel">
+                <h3>每日三配 · 时段分布</h3>
+                <div id="sc-slots"></div>
+              </div>
+            </div>
+            <div class="panel">
+              <h3>分割出成（部位 kg 与出成率）</h3>
+              <div id="sc-outputs"></div>
+            </div>
+            <div class="panel">
+              <h3>整牛采购批次</h3>
+              <div id="sc-batches" class="table-wrap"></div>
+            </div>
+            <div class="panel">
+              <h3>配送明细（早/午/晚 × 门店）</h3>
+              <div class="toolbar" id="sc-filters"></div>
+              <div id="sc-deliveries" class="table-wrap"></div>
+            </div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="purchase-entry" hidden>
+            <div class="panel">
+              <h3>采购日录入（整牛批次 + 分割出成）</h3>
+              <p class="muted">按日录入：胴体重 × 单价 = 采购成本；各部位出成 kg 计入分割出成；「碎肉/边角料」计入边角料制丸。同一批次号重复保存即覆盖。</p>
+              <div class="toolbar">
+                <input id="pe-date" class="input" type="date" title="采购日期" />
+                <input id="pe-batch" class="input" placeholder="批次号（留空自动生成）" />
+                <select id="pe-supplier" class="input" title="供应商（来自供应商主数据）"></select>
+                <input id="pe-carcass" class="input input--num" type="number" step="0.1" placeholder="胴体 kg" />
+                <input id="pe-price" class="input input--num" type="number" step="0.1" placeholder="单价 元/kg" />
+              </div>
+              <div class="atlas-edit" id="pe-cuts"></div>
+              <div class="toolbar">
+                <button type="button" id="btn-pe-save" class="btn btn--primary">保存采购日数据</button>
+                <button type="button" id="btn-pe-clear" class="btn btn--ghost">清空分割出成</button>
+              </div>
+              <p id="pe-status" class="status"></p>
+            </div>
+            <div class="panel">
+              <h3>采购批次（最近 15 条）</h3>
+              <div id="pe-list" class="table-wrap"></div>
+            </div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="suppliers" hidden>
+            <p class="muted">供应商主数据（全部类型：屠宰分割 / 牛肉批发 / 蔬菜配送 / 调味干货 / 酒水饮料 / 包材耗材 / 冷链物流 / 设备维修 / 布草洗涤 / 物业服务 / 系统服务 …）。采购日录入的「供应商」下拉即来自这里；后续接入 POS / 采购台账 / 对账单时，以供应商编码作为主数据键。</p>
+            <div class="strip" id="sup-strip"></div>
+            <div class="panel">
+              <h3>供应商清单（改字段自动保存）</h3>
+              <div class="toolbar">
+                <select id="sup-filter-type" class="input"><option value="">全部类型</option></select>
+                <select id="sup-filter-status" class="input"><option value="">全部状态</option></select>
+                <input id="sup-filter-q" class="input" placeholder="搜索名称 / 编码 / 主营 / 联系人" />
+                <label class="muted" style="display:flex;align-items:center;gap:4px;font-size:12px"><input id="sup-detail-toggle" type="checkbox" /> 显示发票 / 账户 / 合同等完整字段</label>
+              </div>
+              <div id="sup-table" class="table-wrap"></div>
+              <p id="sup-status" class="status"></p>
+            </div>
+            <div class="panel">
+              <h3>新增供应商</h3>
+              <div class="toolbar">
+                <input id="sup-new-name" class="input" placeholder="供应商名称 *" />
+                <select id="sup-new-type" class="input"></select>
+                <input id="sup-new-contact" class="input" placeholder="联系人" />
+                <input id="sup-new-phone" class="input" placeholder="电话" />
+                <select id="sup-new-settle" class="input"></select>
+                <input id="sup-new-days" class="input input--num" type="number" step="1" placeholder="账期天数" />
+                <input id="sup-new-items" class="input" placeholder="主营品项" />
+                <button type="button" id="btn-sup-add" class="btn btn--primary">新增</button>
+              </div>
+              <p id="sup-new-status" class="status"></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 门店 ==================== -->
+        <section data-group="store" hidden>
+          <div class="page-head">
+            <h2>门店</h2>
+            <p class="muted">多门店经营视角：门店日录入（营业额/客流）、各店接货与 BEP、日清对账、渠道穿透与 BEP 模型。</p>
+          </div>
+          <div class="subtabs">
+            <button type="button" class="subtab is-on" data-subpage="stores">多门店</button>
+            <button type="button" class="subtab" data-subpage="store-entry">门店日录入</button>
+            <button type="button" class="subtab" data-subpage="daily">日清对账</button>
+            <button type="button" class="subtab" data-subpage="channels">渠道穿透</button>
+            <button type="button" class="subtab" data-subpage="bep">BEP 模型</button>
+            <button type="button" class="subtab" data-subpage="tier">梯队与穿透</button>
+          </div>
+
+          <div class="subpage" data-subpage-panel="stores">
+            <div class="panel">
+              <h3>门店列表</h3>
+              <div id="stores-table" class="table-wrap"></div>
+            </div>
+            <div id="store-detail"></div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="store-entry" hidden>
+            <div class="panel">
+              <h3>门店日录入（营业额 / 客流）</h3>
+              <p class="muted">按「日期 + 门店」写入或覆盖门店日报；客流留空时按客单价 105 元自动折算。</p>
+              <div class="toolbar">
+                <select id="se-store" class="input"></select>
+                <input id="se-date" class="input" type="date" />
+                <input id="se-revenue" class="input input--num" type="number" step="10" placeholder="营业额(元)" />
+                <input id="se-guests" class="input input--num" type="number" step="1" placeholder="客流(人次，可空)" />
+                <input id="se-note" class="input" placeholder="备注" />
+                <button type="button" id="btn-se-save" class="btn btn--primary">保存门店日报</button>
+              </div>
+              <p id="se-status" class="status"></p>
+            </div>
+            <div class="panel">
+              <h3>门店日报（最近 40 条）</h3>
+              <div id="se-list" class="table-wrap"></div>
+            </div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="daily" hidden>
+            <div class="panel">
+              <h3>红黄绿灯看板（按日 × 资金 / 食材 / 券核销，跟随全局日期）</h3>
+              <div id="light-board"></div>
+            </div>
+            <div class="subtabs" id="daily-tabs">
+              <button type="button" class="subtab is-on" data-sub="cash">资金日清</button>
+              <button type="button" class="subtab" data-sub="beef">牛肉食材日清</button>
+              <button type="button" class="subtab" data-sub="voucher">代金券核销台账</button>
+            </div>
+            <div class="toolbar" id="daily-filters"></div>
+            <div id="daily-body"></div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="channels" hidden>
+            <p class="muted">实收口径下：折算食材率 = 标价食材率 ÷ (1 − 活动折扣率)；折扣越深，边际贡献越低。占比合计须 = 100%。</p>
+            <div id="ch-checks" class="strip"></div>
+            <div class="panel">
+              <h3>渠道结构（可直接改数）</h3>
+              <div id="ch-table" class="table-wrap"></div>
+            </div>
+            <div class="panel">
+              <h3>券种与边际贡献对照</h3>
+              <div id="ch-notes" class="muted"></div>
+            </div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="bep" hidden>
+            <p class="muted">会计 BEP（含折旧摊销）· 现金流 BEP（剔除折旧，计入本息/分期/补缴/资本支出）· 渠道穿透 BEP（渠道加权边际贡献）。</p>
+            <div class="stat-grid" id="bep-cards"></div>
+            <div class="grid-2">
+              <div class="panel"><h3>会计口径 BEP</h3><div id="bep-acct"></div></div>
+              <div class="panel"><h3>现金流口径 BEP</h3><div id="bep-cash"></div></div>
+            </div>
+            <div class="panel">
+              <h3>单店 BEP 三视图（会计 / 现金流 / 渠道穿透）与渠道净贡献</h3>
+              <p class="muted">固定费用取各门店基础数据（房租 + 人工 + 其他固定 + 折旧摊销）；月营收 = 门店日报日均 × 30。渠道净贡献 = 月营收 × 渠道加权边际贡献（堂食 / 团购 / 外卖分列）。</p>
+              <div id="bep-stores" class="table-wrap"></div>
+            </div>
+            <div class="panel"><h3>三张敏感性矩阵</h3><div id="bep-sens"></div></div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="tier" hidden>
+            <p class="muted">双层 BOM 闭环：<b>供应链层</b>（整牛采购价差 + 分割出成量差）→ <b>门店层</b>（切配出成量差 + 盘点损耗量差 + 非销售耗用剥离）。金额正数 = 有利，负数 = 成本泄漏。日期跟随顶栏全局筛选。</p>
+            <div class="strip" id="tier-bridge-strip"></div>
+            <div class="panel">
+              <h3>① 供应链层 · 价差与量差（采购 → 分割）</h3>
+              <div class="strip" id="br-supply-strip"></div>
+              <div id="br-supply" class="table-wrap"></div>
+            </div>
+            <div class="panel">
+              <h3>② 门店层 · 切配量差与损耗量差（分割 → 出菜）</h3>
+              <div class="strip" id="br-store-strip"></div>
+              <div id="br-store" class="table-wrap"></div>
+              <p class="muted" id="br-notes"></p>
+            </div>
+            <div class="panel">
+              <h3>③ 非销售耗用剥离（员工福利 / 招待 / 报损）</h3>
+              <p class="muted">登记后自动从「异常损耗」中扣除，剩余部分列为「待归因」，用于区分管理性耗用与真实漏损。</p>
+              <div class="toolbar">
+                <input id="ns-date" class="input" type="date" />
+                <select id="ns-cut" class="input"></select>
+                <select id="ns-kind" class="input"><option>员工福利</option><option>招待</option><option>报损</option><option>其他</option></select>
+                <input id="ns-kg" class="input input--num" type="number" step="0.1" placeholder="kg" />
+                <input id="ns-note" class="input" placeholder="备注（如：员工餐 / 团餐招待）" />
+                <button type="button" id="btn-ns-add" class="btn btn--primary">登记</button>
+              </div>
+              <p id="ns-status" class="status"></p>
+              <div id="ns-list" class="table-wrap"></div>
+            </div>
+            <div class="panel">
+              <h3>④ A-D 部位毛利贡献梯队矩阵</h3>
+              <p class="muted" id="tier-basis"></p>
+              <div class="stat-grid" id="tier-cards"></div>
+              <div id="tier-table" class="table-wrap"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 基础数据 ==================== -->
+        <section data-group="base" hidden>
+          <div class="page-head">
+            <h2>基础数据</h2>
+            <p class="muted">底层字典：门店信息（面积 / 地址 / 租金 / 装修 …）、菜单与 BOM、部位参数与图谱、整牛分割、经营参数、数据对接与尽调。上层总览 / 采购 / 门店都从这里取数。</p>
+          </div>
+          <div class="subtabs">
+            <button type="button" class="subtab is-on" data-subpage="base-stores">门店信息</button>
+            <button type="button" class="subtab" data-subpage="bom">菜单与 BOM</button>
+            <button type="button" class="subtab" data-subpage="atlas">部位图谱</button>
+            <button type="button" class="subtab" data-subpage="wholecow">整牛分割</button>
+            <button type="button" class="subtab" data-subpage="params">经营参数</button>
+            <button type="button" class="subtab" data-subpage="data">数据对接 / 尽调</button>
+          </div>
+
+          <div class="subpage" data-subpage-panel="base-stores">
+            <div class="panel">
+              <h3>门店基础信息（改完自动保存）</h3>
+              <p class="muted">面积（㎡）、地址、名称、租金、人工、其他固定、装修投入、押金、餐位、桌数、状态、店长、开业日。这些字段是门店 BEP、总览门店对比、门店列表的底层。</p>
+              <div id="bs-table" class="table-wrap"></div>
+              <p id="bs-status" class="status"></p>
+            </div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="bom" hidden>
+            <div class="panel">
+              <h3>鲜切牛肉 BOM 标准成本卡</h3>
+              <div id="bom-cards" class="table-wrap"></div>
+            </div>
+            <div class="panel">
+              <h3>部位参数（进价 / 净料率 / 摆盘标准 / 售价）</h3>
+              <div id="bom-cuts" class="table-wrap"></div>
+            </div>
+            <div class="panel">
+              <h3>多料配方（锅底 / 小料 / 丸滑 / 配菜 / 豆制品）</h3>
+              <div id="bom-recipes"></div>
+            </div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="atlas" hidden>
+            <p class="muted">点击牛体上的部位（或下方内脏 / 副产品标签），查看该部位的进价、净料率、摆盘标准、单份成本与毛利；可直接改数联动重算。示意图按解剖位置近似绘制，用于财务口径对照，不作分割工艺依据。</p>
+            <div class="atlas-grid">
+              <div class="panel atlas-panel">
+                <h3>整牛部位分布（可点击）</h3>
+                <div id="atlas-svg"></div>
+                <p id="atlas-hint" class="muted">牛头在左。颈背（脖仁）→ 肩（匙仁/匙柄）→ 背脊（吊龙）→ 胸腹（胸口油 / 肥胸 / 牛腩）→ 臀后腿（嫩肉）→ 后腿下段（五花趾）、前腿下段（三花趾）；头部为牛舌；虚线描边分区（脖仁、三花趾、牛尾、牛骨、牛油）为资料包未收录的参考部位。每次点击部位，右侧详情与数值实时联动。</p>
+              </div>
+              <div class="panel atlas-detail-panel">
+                <div id="atlas-detail"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="wholecow" hidden>
+            <p class="muted">待分摊净成本 = 整牛采购总成本 − 边角料冲减；相对售价法 ∥ 经验系数法两套口径并行，用于校准入账成本。</p>
+            <div class="strip" id="wc-summary"></div>
+            <div class="panel">
+              <h3>部位分摊结果</h3>
+              <div id="wc-table" class="table-wrap"></div>
+            </div>
+            <div class="panel">
+              <h3>边角料 / 副产品冲减</h3>
+              <div id="wc-offcuts" class="table-wrap"></div>
+            </div>
+            <div class="panel">
+              <h3>对照案例：1 头活牛 24,000 元 / 出可售净肉 240 斤（120 kg）</h3>
+              <div id="wc-case"></div>
+            </div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="params" hidden>
+            <p class="muted">全部假设与实测参数的唯一入口：改一个数，BEP 与渠道穿透自动重算。带【待实测校准】的数值未替换前只能做结构演示，不能对外报数。</p>
+            <div class="toolbar">
+              <span class="muted">参数视角</span>
+              <select id="params-store" class="input"><option value="">集团统一（默认）</option></select>
+              <span class="muted">两层分开管理：选「集团参数」只编辑集团统一的供应链 / 整牛 / 阈值参数；选某家门店则编辑该门店自己的一整套经营参数（收入 / 固定 / 变动 / 现金流），门店之间互不影响。</span>
+            </div>
+            <div class="strip" id="params-store-strip"></div>
+            <div class="strip" id="params-model"></div>
+            <div id="params-root"></div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="data" hidden>
+            <div class="panel">
+              <h3>CSV 导入（替换演示数据）</h3>
+              <div class="toolbar">
+                <select id="imp-dataset" class="input">
+                  <option value="store_daily">门店日报 store_daily（date,store_code,revenue[,guests,note]）</option>
+                  <option value="purchases">采购批次 purchases（batch_no,date,supplier,carcass_kg,unit_price[,offcut_kg]）</option>
+                  <option value="cut_output">分割出成 cut_output（batch_no,cut,kg）</option>
+                  <option value="params">经营参数 params（key,value）</option>
+                  <option value="channels">渠道结构 channels（name,share,discount,commission,traffic,food_rate,packaging,tax）</option>
+                  <option value="cuts">部位参数 cuts（name,price,net_rate,plate_g,tolerance_g,price_menu,exp_coef,cow_kg）</option>
+                  <option value="cash_daily">资金日清 cash_daily（date,channel,receivable,received[,shift,cashier,reviewer,reason,status,memo]）</option>
+                  <option value="beef_daily">牛肉日清 beef_daily（date,cut,in_kg,actual_kg,theory_kg,close_kg[,open_kg,doc_no,std_rate,reviewer]）</option>
+                  <option value="vouchers">代金券核销 vouchers（date,platform,coupon,face,paid,qty[,service_rate,talent_rate,bank_received]）</option>
+                  <option value="dd">尽调 dd（seq,status,finding,risk_level,action,owner,due_date）</option>
+                </select>
+                <select id="imp-mode" class="input">
+                  <option value="replace">覆盖（清空后导入）</option>
+                  <option value="append">追加 / 覆盖同键</option>
+                </select>
+                <button type="button" id="btn-import" class="btn btn--primary">导入 CSV</button>
+                <button type="button" id="btn-reset" class="btn btn--ghost">重置演示数据</button>
+              </div>
+              <textarea id="imp-text" class="textarea" rows="6" placeholder="粘贴 CSV（第一行为表头）。例如门店日报：&#10;date,store_code,revenue,guests&#10;2026-12-15,LA01,22400,214&#10;2026-12-15,YQ01,20100,192"></textarea>
+              <p id="imp-status" class="status"></p>
+            </div>
+            <div class="panel">
+              <h3>数据源清单</h3>
+              <div id="src-table" class="table-wrap"></div>
+            </div>
+            <div class="panel">
+              <h3>入职尽调清单（20 项）</h3>
+              <div id="dd-stats" class="strip"></div>
+              <div id="dd-table" class="table-wrap"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 口径说明 ==================== -->
+        <section data-group="guide" hidden>
+          <div class="page-head">
+            <h2>口径说明</h2>
+            <p class="muted">来自《泉市鲜活牛肉店 · 财务 1 号位资料包 v0.2（调研校准版）》与供应链 / 多门店业务模式。</p>
+          </div>
+          <div class="panel">
+            <h3>信息架构</h3>
+            <ul class="doc-list">
+              <li><b>基础数据</b>（底层）：门店信息（面积 / 地址 / 名称 / 租金 / 装修 …）、菜单与 BOM、部位参数与图谱、整牛分割、经营参数</li>
+              <li><b>总览</b>：年 / 月 / 日维度汇总集团营业、供应链、门店对比</li>
+              <li><b>采购</b>：供应链总览 + 采购日录入（整牛批次 / 分割出成）；配送按日 × 时段 × 门店</li>
+              <li><b>门店</b>：多门店对比 + 门店日录入（营业额 / 客流）+ 日清对账 + 渠道穿透 + BEP 模型</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>账务铁律：总账不设「材料成本差异」科目</h3>
+            <ul class="doc-list">
+              <li>总账 / 外账按<b>实际成本</b>入库与结转：采购按屠宰单 / 采购票据实际价入账，门店按实际盘点结转，不设「材料成本差异」科目，不做计划价核算。</li>
+              <li><b>价差</b>（采购 / 供应链：实际胴体均价 vs 标准价）与<b>量差</b>（门店切配出成、盘点损耗、漏单）只在<b>管理报表层</b>拆解 → 本插件「门店 · 梯队与穿透」页，不回写总账。</li>
+              <li>边角料转肉丸 / 汤底走内部调拨单冲减成本；非销售耗用（员工福利 / 招待 / 报损）单独登记，不计入销售成本。</li>
+              <li>双层 BOM 闭环：分割层（整牛采购 + 屠宰 + 检疫 + 运费 → 相对售价法 / 系数法分摊到各部位，对比标准出成率与调拨价）→ 门店层（POS 销量 × 菜品 BOM 理论耗用 vs 实际盘点耗用）。</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>三种 BEP</h3>
+            <ul class="doc-list">
+              <li><b>会计 BEP</b> = 月固定费用 ÷ 边际贡献率（含折旧摊销）→ 账面盈亏、内部核算</li>
+              <li><b>现金流 BEP</b> =（固定费用 − 折旧摊销 + 到期本息 / 分期 / 补缴 / 资本支出）÷ 边际贡献率 → 真实现金压力</li>
+              <li><b>渠道穿透 BEP</b> = 月固定费用 ÷ 渠道加权边际贡献率（每渠道含折扣、佣金、投流、包材、税）→ 定价、团购与外卖策略、税基对账</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>关键公式</h3>
+            <ul class="doc-list">
+              <li>净料率 = 修割后净料重 ÷ 毛料重；毛料克重 = 摆盘克重 ÷ 净料率；标准成本 = 毛料克重 ÷ 1000 × 部位进价</li>
+              <li>损耗量 = 期初 + 标准净料 − 期末盘点 − 理论销量；理论销量 = Σ(POS 销量 × 摆盘克重 ÷ 1000)，永远用「标准净料」反推</li>
+              <li>折算实收后食材率 = 标价食材成本率 ÷ (1 − 活动折扣率)</li>
+              <li>差异 = 实收 − 系统应收；私户 / 个人收款码一律红灯，单独登记</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>红黄绿灯</h3>
+            <ul class="doc-list">
+              <li>资金：|差异| ≤ 绿灯上限（0 元）→ 绿；≤ 黄灯金额（50 元）或差异率 ≤ 0.3% → 黄；其余 → 红</li>
+              <li>食材：损耗率 ≤ 1.5% 且出成偏差 ≤ 2pt → 绿；损耗率 1.5%–3.0% 或出成偏差 2–5pt → 黄；损耗率 &gt; 3.0% 或出成偏差 &gt; 5pt → 红</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>供应链与多门店口径</h3>
+            <ul class="doc-list">
+              <li><b>模式</b>：统一采购整牛 → 送屠宰场分割出肉 → 按部位、边角料打成牛肉丸 → 每日早 / 午 / 晚三次配送到门店 → 门店与我司供应链内部结算</li>
+              <li><b>内部结算价</b> = 部位整牛分摊单位成本（相对售价法） × (1 + 内部结算加价率)；牛肉丸按「碎肉/边角料」的分摊单位成本计</li>
+              <li><b>供应链毛利</b> = 内部结算收入 + 副产品收入（牛骨/牛油/筋腱） − 整牛采购成本 − 屠宰分割加工费（元/kg 胴体） − 冷链配送（元/趟，每条日期×时段线路计 1 趟）</li>
+              <li><b>门店视角</b>：门店日报（日维度：营业额 / 客流）为营业数据源；月内部结算额 = 日均接货额 × 30；门店 BEP = 本店固定费用（房租+人工+其他+折旧）÷ 边际贡献率；牛肉成本率 = 内部结算额 ÷ 营业额</li>
+              <li><b>期间汇总</b>：年月日选择器对门店日报、采购批次、配送明细统一按日期区间过滤；年 → 按年汇总；月 → 按月汇总；日 → 单日</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>数据状态标签</h3>
+            <ul class="doc-list">
+              <li><span class="tag tag--warn">【待实测校准】</span> 行业假设或调研推算值，须用本店账套 / 过磅 / POS 替换，未替换前不得对外报数</li>
+              <li><span class="tag tag--ok">【实测】</span> 来自本店原始单据或系统导出并已复核</li>
+              <li>当前库内为演示数据（mock）：2026-10-01 至 2026-12-14 共 75 天，可通过「基础数据 · 数据对接」的录入表单或 CSV 导入替换</li>
+            </ul>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script src="atlas-svg.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

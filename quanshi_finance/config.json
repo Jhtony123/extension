@@ -1,0 +1,570 @@
+{
+  "name": "quanshi_finance",
+  "version": "0.1.0",
+  "display_name": "泉市财务管理",
+  "description": "鲜切牛肉火锅供应链 + 多门店财务经营驾驶舱：基础数据（门店信息/菜单BOM/部位参数/整牛分割/经营参数）为底，总览按年/月/日汇总营业额、采购与内部结算，采购与门店各有日维度录入（整牛采购批次/分割出成、门店营业额/客流），并含日清对账、渠道穿透、三种 BEP 与敏感性矩阵、入职尽调与 CSV 对接。内置 75 天 mock 演示数据。",
+  "entry_script": "run.py",
+  "allowed_domains": [
+    "example.com"
+  ],
+  "table_prefix": "ext_qsfin_",
+  "job_lock_name": "quanshi_finance.job",
+  "ui_entry": "ui/index.html",
+  "ui": {
+    "mode": "custom",
+    "pages": [
+      {
+        "id": "overview",
+        "title": "总览",
+        "hash": "#/overview",
+        "default": true
+      },
+      {
+        "id": "purchase",
+        "title": "采购",
+        "hash": "#/purchase"
+      },
+      {
+        "id": "store",
+        "title": "门店",
+        "hash": "#/store"
+      },
+      {
+        "id": "base",
+        "title": "基础数据",
+        "hash": "#/base"
+      },
+      {
+        "id": "guide",
+        "title": "口径说明",
+        "hash": "#/guide"
+      }
+    ]
+  },
+  "activate_group": "ext_quanshi_finance",
+  "skills": [
+    "finance_copilot"
+  ],
+  "data_dir_policy": "both",
+  "auth": {
+    "mode": "none",
+    "profile": "",
+    "login_url": "",
+    "domains": []
+  },
+  "sources": [
+    {
+      "id": "upload",
+      "type": "local_upload",
+      "label": "CSV 明细上传",
+      "config": {}
+    }
+  ],
+  "task_links": {
+    "task_id": "",
+    "script_name": "",
+    "on_job": "none"
+  },
+  "async_hooks": {
+    "on_start": "notify_ui",
+    "on_progress": "none",
+    "on_finish": "notify_ui"
+  },
+  "mcp_tools": [
+    {
+      "name": "quanshi_finance__overview",
+      "description": "经营总览：月营收、边际贡献率、固定费用、会计/现金流/渠道 BEP、预估利润、安全边际、渠道结构、日清灯号统计、红灯事项、待校准参数数、尽调进度。",
+      "permission": "action",
+      "action": "overview",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__get_params",
+      "description": "读取经营参数（两层独立）：不传 store_code = 集团参数（supply 供应链 / wholecow 整牛 / threshold 日清阈值与渠道基数）+ 集团汇总模型（=各门店模型加总）；传 store_code = 该门店自己的一套门店参数（base/fixed/variable/cashflow）+ 门店模型。",
+      "permission": "action",
+      "action": "get_params",
+      "params": [
+        "group",
+        "store_code"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__set_param",
+      "description": "修改集团参数（仅 supply / wholecow / threshold 三组，所有门店共用）；门店参数用 set_store_param。",
+      "permission": "action",
+      "action": "set_param",
+      "params": [
+        "key",
+        "value"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__reset_mock",
+      "description": "重置为演示数据（mock）：清空业务表后重灌参数、部位、BOM、日清、券核销、尽调、门店、采购批次、配送、门店日报（默认 75 天：2026-10-01 起）。谨慎使用。",
+      "permission": "action",
+      "action": "reset_mock",
+      "params": [
+        "days"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__get_bom",
+      "description": "读取部位净料率参数、鲜切菜品 BOM 标准成本卡（堂食/外卖双口径、摆盘公差上限成本）与平均食材成本率。",
+      "permission": "action",
+      "action": "get_bom",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__update_cut",
+      "description": "更新部位参数：进价 price、净料率 net_rate(0-1)、摆盘克重 plate_g、公差 tolerance_g、售价 price_menu、经验分摊系数 exp_coef、每头出成 cow_kg。",
+      "permission": "action",
+      "action": "update_cut",
+      "params": [
+        "name",
+        "price",
+        "net_rate",
+        "plate_g",
+        "tolerance_g",
+        "price_menu",
+        "exp_coef",
+        "cow_kg"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__get_recipes",
+      "description": "读取多料配方 BOM（锅底/小料/丸滑/配菜）、单份成本与毛利率，以及边角料冲减台账。",
+      "permission": "action",
+      "action": "get_recipes",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__get_wholecow",
+      "description": "整牛分割分摊：采购总成本、胴体重、边角料冲减、待分摊净成本，相对售价法 vs 系数法两套部位成本。",
+      "permission": "action",
+      "action": "get_wholecow",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__add_cut",
+      "description": "补录一个图谱参考部位（如脖仁/三花趾/牛尾/牛骨/牛油）到经营参数：name 必填，price/net_rate/plate_g/price_menu/cow_kg 可选。补录后进入整牛分摊与部位图谱。",
+      "permission": "action",
+      "action": "add_cut",
+      "params": [
+        "name",
+        "price",
+        "net_rate",
+        "plate_g",
+        "price_menu",
+        "cow_kg"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__cut_atlas",
+      "description": "牛体部位图谱数据：每个部位合并参数（进价/净料率/摆盘/售价/每头出成）、对应 BOM 菜品成本毛利、整牛分摊单位成本；可按 cut 名称过滤单部位。",
+      "permission": "action",
+      "action": "cut_atlas",
+      "params": [
+        "cut"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__get_cash_daily",
+      "description": "资金日清明细与通道汇总（日期/通道/灯号筛选）。差异=实收-系统应收；私户收款一律红灯。",
+      "permission": "action",
+      "action": "get_cash_daily",
+      "params": [
+        "date_from",
+        "date_to",
+        "channel",
+        "light",
+        "limit"
+      ],
+      "max_rows": 2000
+    },
+    {
+      "name": "quanshi_finance__get_beef_daily",
+      "description": "鲜切牛肉与核心食材日清（日期/部位/灯号筛选）：期初、入库、标准净料、实际出成、出成偏差、理论销量、期末、损耗量/率、灯号。",
+      "permission": "action",
+      "action": "get_beef_daily",
+      "params": [
+        "date_from",
+        "date_to",
+        "cut",
+        "light",
+        "limit"
+      ],
+      "max_rows": 3000
+    },
+    {
+      "name": "quanshi_finance__get_vouchers",
+      "description": "团购代金券/套餐核销台账：券面额、售价、折扣率、核销张数、服务费、达人佣金、净到账、到账差异、灯号与按券种汇总。",
+      "permission": "action",
+      "action": "get_vouchers",
+      "params": [
+        "platform",
+        "date_from",
+        "date_to",
+        "limit"
+      ],
+      "max_rows": 500
+    },
+    {
+      "name": "quanshi_finance__get_channels",
+      "description": "渠道穿透结构：实收占比、活动折扣率、佣金、投流、折算食材率、变动成本率、边际贡献率、加权贡献与交叉校验。",
+      "permission": "action",
+      "action": "get_channels",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__update_channel",
+      "description": "更新渠道参数（share/discount/commission/traffic/food_rate/packaging/tax，均取 0-1 小数），返回重算后的渠道穿透结果。",
+      "permission": "action",
+      "action": "update_channel",
+      "params": [
+        "name",
+        "share",
+        "discount",
+        "commission",
+        "traffic",
+        "food_rate",
+        "packaging",
+        "tax"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__get_bep",
+      "description": "三种 BEP（会计/现金流/渠道穿透）明细 + 三张敏感性矩阵 + 单店 BEP 三视图（会计/现金流/渠道 BEP、安全边际、渠道净贡献：堂食/团购/外卖）。",
+      "permission": "action",
+      "action": "get_bep",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__period_list",
+      "description": "可选期间：有数据的年份 / 月份 / 日期列表（来自门店日报）。",
+      "permission": "action",
+      "action": "period_list",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__period_overview",
+      "description": "总览（年/月/日维度）：period 传 2026 / 2026-12 / 2026-12-05；返回集团营业额、客流、客单价、整牛采购/分割出成/制丸、内部结算额、供应链毛利、营业趋势、各门店对比（营收、接货、内部结算、牛肉成本率、BEP、安全边际）。",
+      "permission": "action",
+      "action": "period_overview",
+      "params": [
+        "period"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__update_store",
+      "description": "修改门店基础信息：code 必填 + name/region/address/area_m2/seats/tables/rent/labor/other_fixed/decoration/deposit/status/manager/open_date。",
+      "permission": "action",
+      "action": "update_store",
+      "params": [
+        "code",
+        "name",
+        "region",
+        "address",
+        "area_m2",
+        "seats",
+        "tables",
+        "rent",
+        "labor",
+        "other_fixed",
+        "decoration",
+        "deposit",
+        "status",
+        "manager",
+        "open_date"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__get_store_daily",
+      "description": "门店日报（日维度）：date_from/date_to/store_code 过滤，返回日期、门店、营业额、客流。",
+      "permission": "action",
+      "action": "get_store_daily",
+      "params": [
+        "date_from",
+        "date_to",
+        "store_code",
+        "limit"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__upsert_store_daily",
+      "description": "门店日录入：按 (date, store_code) 写入或覆盖营业额 revenue 与客流 guests（客流可空，按 105 元客单折算）。",
+      "permission": "action",
+      "action": "upsert_store_daily",
+      "params": [
+        "store_code",
+        "date",
+        "revenue",
+        "guests",
+        "note"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__upsert_purchase",
+      "description": "采购日录入：整牛采购批次（date, supplier_code/supplier, carcass_kg, unit_price）+ 分割出成 outputs（JSON：{\"吊龙\":5.5,...,\"碎肉/边角料\":4.2}）；supplier_code 来自供应商主数据（list_suppliers），batch_no 留空自动生成，同批次号覆盖。",
+      "permission": "action",
+      "action": "upsert_purchase",
+      "params": [
+        "batch_no",
+        "date",
+        "supplier_code",
+        "supplier",
+        "carcass_kg",
+        "unit_price",
+        "outputs",
+        "note"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__sc_overview",
+      "description": "供应链视角总览：整牛采购（头数/胴体kg/采购额/单价）、分割出成（部位kg、出成率）、边角料制丸（kg/收入）、每日三配（趟数/门店/时段kg）、内部结算损益（结算收入+副产品−采购−加工−物流）。",
+      "permission": "action",
+      "action": "sc_overview",
+      "params": [
+        "date_from",
+        "date_to"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__sc_batches",
+      "description": "整牛采购批次与分割出成明细：批次号、日期、供应商、胴体kg、单价、采购成本、边角料/制丸kg、各部位出成kg与出成率。",
+      "permission": "action",
+      "action": "sc_batches",
+      "params": [
+        "date_from",
+        "date_to",
+        "limit"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__sc_deliveries",
+      "description": "每日三配（早/午/晚）配送明细与按门店/时段/部位汇总：日期、时段、门店、部位、kg、内部结算单价、金额。",
+      "permission": "action",
+      "action": "sc_deliveries",
+      "params": [
+        "date_from",
+        "date_to",
+        "store_code",
+        "slot",
+        "cut",
+        "limit"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__list_stores",
+      "description": "多门店列表：每店接货kg/金额、日均、月内部结算额、估算月营收、固定费用、门店 BEP、安全边际、牛肉食材成本率。",
+      "permission": "action",
+      "action": "list_stores",
+      "params": [
+        "date_from",
+        "date_to"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__store_detail",
+      "description": "单店经营视角：store_code 必填；返回接货结构（按部位/按时段/日趋势）与门店 BEP 摘要。",
+      "permission": "action",
+      "action": "store_detail",
+      "params": [
+        "store_code",
+        "date_from",
+        "date_to"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__get_dd",
+      "description": "入职尽调清单（20 项：17 核心 + 3 补充），按状态/优先级/维度筛选，附状态与风险等级统计。",
+      "permission": "action",
+      "action": "get_dd",
+      "params": [
+        "status",
+        "priority",
+        "dimension"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__update_dd",
+      "description": "更新尽调事项：item_id（序号 id）+ status/finding/risk_level/action/owner/due_date。",
+      "permission": "action",
+      "action": "update_dd",
+      "params": [
+        "item_id",
+        "status",
+        "finding",
+        "risk_level",
+        "action",
+        "owner",
+        "due_date"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__get_sources",
+      "description": "数据源清单与导入记录：每个数据集的对接方式、最近导入时间与行数。",
+      "permission": "action",
+      "action": "get_sources",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__import_csv",
+      "description": "CSV 导入替换真实数据。dataset 可选 store_daily / purchases / cut_output / params / channels / cuts / cash_daily / beef_daily / vouchers / dd；mode=replace（清空后导入）或 append（同键覆盖）。CSV 第一行为表头。",
+      "permission": "action",
+      "action": "import_csv",
+      "params": [
+        "dataset",
+        "csv_text",
+        "mode"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__tier_matrix",
+      "description": "A-D 部位毛利贡献梯队矩阵：每头牛可出品份数 × 单份毛利 = 每头毛利贡献，累计占比分档（D=毛利≤0 或毛利率<20%）。",
+      "permission": "action",
+      "action": "tier_matrix",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__bom_bridge",
+      "description": "双层 BOM 差异穿透：供应链层（采购价差 + 分割出成量差）× 门店层（切配出成量差 + 损耗量差 + 非销售耗用剥离），可按 date_from/date_to/cut 过滤；正数=有利，负数=不利。",
+      "permission": "action",
+      "action": "bom_bridge",
+      "params": [
+        "date_from",
+        "date_to",
+        "cut"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__add_non_sales",
+      "description": "登记非销售耗用（员工福利/招待/报损），从异常损耗中剥离。",
+      "permission": "action",
+      "action": "add_non_sales",
+      "params": [
+        "date",
+        "cut",
+        "kind",
+        "kg",
+        "note"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__delete_non_sales",
+      "description": "删除一条非销售耗用登记（按 id）。",
+      "permission": "action",
+      "action": "delete_non_sales",
+      "params": [
+        "id"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__light_board",
+      "description": "日清红黄绿灯看板：按日 × 三维度（资金/食材/券核销）灯号矩阵、汇总与红灯明细，支持 date_from/date_to。",
+      "permission": "action",
+      "action": "light_board",
+      "params": [
+        "date_from",
+        "date_to"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__list_suppliers",
+      "description": "供应商主数据清单（全部类型：屠宰分割/牛肉批发/蔬菜/酒水/包材/设备/物业/系统服务…），附采购台账统计（批次/胴体/金额）与类型、状态分布；可按 supplier_type/status/q 过滤。",
+      "permission": "action",
+      "action": "list_suppliers",
+      "params": [
+        "supplier_type",
+        "status",
+        "q"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__upsert_supplier",
+      "description": "新增或修改供应商（code 留空则自动生成 S0xx）。字段：name/supplier_type/main_items/contact/phone/address/settlement/credit_days/invoice_type/tax_rate/tax_no/bank_account/contract_no/contract_start/contract_end/status/rating/owner/first_deal_date/note。",
+      "permission": "action",
+      "action": "upsert_supplier",
+      "params": [
+        "code",
+        "name",
+        "supplier_type",
+        "main_items",
+        "contact",
+        "phone",
+        "address",
+        "settlement",
+        "credit_days",
+        "invoice_type",
+        "tax_rate",
+        "tax_no",
+        "bank_account",
+        "contract_no",
+        "contract_start",
+        "contract_end",
+        "status",
+        "rating",
+        "owner",
+        "first_deal_date",
+        "note"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__delete_supplier",
+      "description": "删除供应商（被采购批次引用时会拒绝，请改 status）。",
+      "permission": "action",
+      "action": "delete_supplier",
+      "params": [
+        "code"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__set_store_param",
+      "description": "修改某门店自己的参数（base/fixed/variable/cashflow 四组，每家门店独立一套，互不影响）。rent/labor/other_fixed 会同步写回门店信息表；集团参数请用 set_param。",
+      "permission": "action",
+      "action": "set_store_param",
+      "params": [
+        "store_code",
+        "key",
+        "value",
+        "note"
+      ],
+      "max_rows": 1
+    }
+  ]
+}
