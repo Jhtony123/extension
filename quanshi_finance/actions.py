@@ -3050,6 +3050,8 @@ def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: di
         "amount_impact": round(amount, 2),
         "actual_rate": round(actual_rate, 4),
         "offcut_kg": float(batch.get("offcut_kg") or 0),
+        # 非绿灯部位名（用于「部位汇总行 → 批次明细」联动筛选）
+        "cuts_bad": [cr["cut"] for cr in cut_rows if cr["level"] != "green"],
     }
     cut_rows.sort(key=lambda x: x["var_kg"])
     return row, cut_rows

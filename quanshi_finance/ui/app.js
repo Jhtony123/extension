@@ -1630,7 +1630,7 @@ function alertRowHtml(a) {
     meta = esc(a.party || a.message || "");
     right = a.rate !== undefined && a.rate !== null ? `<span class="alt-delta">${pct(Math.abs(Number(a.rate)))}</span>` : "";
   }
-  return `<div class="alt-row is-${lv}" title="${esc(a.message || "")}">
+  return `<div class="alt-row is-${lv}"${kind === "出肉异常" ? ` data-alt-batch="${doc}" style="cursor:pointer"` : ""} title="${esc(a.message || "")}${kind === "出肉异常" ? " · 点击查看该批分部位" : ""}">
     <span class="alt-sev">${alertSevLabel(a)}</span>
     <b class="alt-doc">${doc}</b>
     <span class="alt-meta">${meta}</span>
@@ -1701,8 +1701,13 @@ function renderAlerts() {
   el.querySelectorAll("[data-alt-go]").forEach((b) => b.addEventListener("click", () => {
     switchCkTab(b.getAttribute("data-alt-go"));
   }));
+  el.querySelectorAll("[data-alt-batch]").forEach((row) => row.addEventListener("click", () => {
+    switchCkTab("yield");
+    openYieldDetail(row.getAttribute("data-alt-batch"));
+  }));
 }
 let yvDim = "cut";
+let yvFilter = null;   // {kind:'level'|'cut'|'source'|'channel'|'slaughter', key, label}
 let lastYield = null;
 let ckTabsReady = false;
 
@@ -1777,6 +1782,7 @@ async function loadCockpit() {
   }
 
   lastYield = d.yield || {};
+  yvFilter = null;   // 期间/数据刷新后清空联动筛选，避免筛选条件与统计口径不一致
   renderYieldPanel(lastYield);
 
   const pay = d.payable || {};
@@ -1867,17 +1873,26 @@ function renderYieldPanel(yv) {
     `<span class="chip">差异<b class="${(s.var_kg || 0) < 0 ? "yv-neg" : ""}">${num(s.var_kg, 1)} kg（${pct(s.var_rate)}）</b></span>` +
     `<span class="chip">金额影响<b>${money(s.amount_impact)}</b></span>`;
   $("ck-yield-counts").innerHTML =
-    `<span class="chip">正常<b>${counts.green || 0}</b></span>` +
-    `<span class="chip chip--warn">关注<b>${counts.yellow || 0}</b></span>` +
-    `<span class="chip chip--warn">预警<b>${counts.orange || 0}</b></span>` +
-    `<span class="chip chip--danger">异常<b>${counts.red || 0}</b></span>`;
+    yvLevelChip("green", "正常", counts.green, "chip") +
+    yvLevelChip("yellow", "关注", counts.yellow, "chip chip--warn") +
+    yvLevelChip("orange", "预警", counts.orange, "chip chip--warn") +
+    yvLevelChip("red", "异常", counts.red, "chip chip--danger");
+  $("ck-yield-counts").querySelectorAll("[data-yv-level]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const lv = el.getAttribute("data-yv-level");
+      if (yvFilter && yvFilter.kind === "level" && yvFilter.key === lv) yvFilter = null;
+      else yvFilter = { kind: "level", key: lv, label: "等级 " + (el.getAttribute("data-yv-level-label") || lv) };
+      renderYieldPanel(lastYield || {});
+    });
+  });
   const dims = $("ck-yield-dims");
   if (dims) dims.querySelectorAll("[data-yv-dim]").forEach((x) => x.classList.toggle("is-on", x.getAttribute("data-yv-dim") === yvDim));
+  if (yvFilter && yvFilter.kind !== "level" && yvFilter.kind !== yvDim) yvFilter = null;
   if (yvDim === "source") {
     const segs = yv.by_source || [];
     $("ck-yield-cuts").innerHTML = segs.length ? `<table class="pe-table"><thead><tr>
         <th class="text">牛源供应商</th><th class="text">渠道</th><th>批次</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
-      </tr></thead><tbody>${segs.map((c) => `<tr>
+      </tr></thead><tbody>${segs.map((c) => `<tr class="pe-row yv-pick ${yvPickOn("source", c.key ?? c.name) ? "is-on" : ""}" data-yv-pick="source" data-yv-key="${esc(c.key ?? c.name)}" data-yv-label="${esc(c.name)}" title="点击筛选下方该牛源的批次">
         <td class="text">${esc(c.name)}</td><td class="text">${esc(c.channel || "—")}</td><td>${num(c.batches, 0)}</td>
         <td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
         <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
@@ -1887,7 +1902,7 @@ function renderYieldPanel(yv) {
     const segs = yv.by_channel || [];
     $("ck-yield-cuts").innerHTML = segs.length ? `<table class="pe-table"><thead><tr>
         <th class="text">渠道类型</th><th>批次</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
-      </tr></thead><tbody>${segs.map((c) => `<tr>
+      </tr></thead><tbody>${segs.map((c) => `<tr class="pe-row yv-pick ${yvPickOn("channel", c.key ?? c.name) ? "is-on" : ""}" data-yv-pick="channel" data-yv-key="${esc(c.key ?? c.name)}" data-yv-label="${esc(c.name)}" title="点击筛选下方该渠道的批次">
         <td class="text">${esc(c.name)}</td><td>${num(c.batches, 0)}</td>
         <td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
         <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
@@ -1897,7 +1912,7 @@ function renderYieldPanel(yv) {
     const segs = yv.by_slaughter || [];
     $("ck-yield-cuts").innerHTML = segs.length ? `<table class="pe-table"><thead><tr>
         <th class="text">屠宰场</th><th>批次</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
-      </tr></thead><tbody>${segs.map((c) => `<tr>
+      </tr></thead><tbody>${segs.map((c) => `<tr class="pe-row yv-pick ${yvPickOn("slaughter", c.key ?? c.name) ? "is-on" : ""}" data-yv-pick="slaughter" data-yv-key="${esc(c.key ?? c.name)}" data-yv-label="${esc(c.name)}" title="点击筛选下方该屠宰场的批次">
         <td class="text">${esc(c.name)}</td><td>${num(c.batches, 0)}</td>
         <td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
         <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
@@ -1907,26 +1922,58 @@ function renderYieldPanel(yv) {
     const cuts = (yv.cut_summary || []).slice(0, 6);
     $("ck-yield-cuts").innerHTML = cuts.length ? `<table class="pe-table"><thead><tr>
         <th class="text">部位</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
-      </tr></thead><tbody>${cuts.map((c) => `<tr>
+      </tr></thead><tbody>${cuts.map((c) => `<tr class="pe-row yv-pick ${yvPickOn("cut", c.cut) ? "is-on" : ""}" data-yv-pick="cut" data-yv-key="${esc(c.cut)}" data-yv-label="${esc(c.cut)}" title="点击筛选下方该部位非正常的批次">
         <td class="text">${esc(c.cut)}</td><td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
         <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
         <td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td>
       </tr>`).join("")}</tbody></table>` : '<p class="muted">暂无该维度数据</p>';
   }
-  const rows = (yv.rows || []).slice(0, 15);
-  $("ck-yield-rows").innerHTML = rows.length ? `<table class="pe-table"><thead><tr>
+  $("ck-yield-cuts").querySelectorAll("[data-yv-pick]").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      const kind = tr.getAttribute("data-yv-pick");
+      const key = tr.getAttribute("data-yv-key");
+      if (yvFilter && yvFilter.kind === kind && yvFilter.key === key) yvFilter = null;
+      else yvFilter = { kind, key, label: tr.getAttribute("data-yv-label") || key };
+      renderYieldPanel(lastYield || {});
+    });
+  });
+  const allRows = yv.rows || [];
+  let rows = allRows;
+  if (yvFilter) {
+    if (yvFilter.kind === "level") rows = allRows.filter((r) => r.level === yvFilter.key);
+    else if (yvFilter.kind === "cut") rows = allRows.filter((r) => (r.cuts_bad || []).includes(yvFilter.key));
+    else if (yvFilter.kind === "source") rows = allRows.filter((r) => (r.source_code || r.source_name) === yvFilter.key || (r.source_name || "") === yvFilter.key);
+    else if (yvFilter.kind === "channel") rows = allRows.filter((r) => (r.channel || "") === yvFilter.key);
+    else if (yvFilter.kind === "slaughter") rows = allRows.filter((r) => (r.slaughter_house_code || r.slaughter_house_name) === yvFilter.key || (r.slaughter_house_name || "") === yvFilter.key);
+  }
+  const bar = yvFilter
+    ? `<div class="yv-filter"><span>已筛选：<b>${esc(yvFilter.label)}</b></span><span class="muted">${rows.length} / ${allRows.length} 批</span><button type="button" class="btn btn--sm btn--ghost" data-yv-clear>清除筛选</button></div>`
+    : `<div class="yv-filter yv-filter--idle"><span class="muted">点上方等级或汇总行，可筛选下方批次（${allRows.length} 批）</span></div>`;
+  const shown = rows.slice(0, 15);
+  $("ck-yield-rows").innerHTML = bar + (shown.length ? `<table class="pe-table"><thead><tr>
       <th class="text">批次</th><th class="text">日期</th><th class="text">牛源</th><th class="text">屠宰场</th><th>胴体kg</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
-    </tr></thead><tbody>${rows.map((r) => `<tr class="pe-row" data-yv-batch="${esc(r.batch_no)}" title="点击查看分部位">
+    </tr></thead><tbody>${shown.map((r) => `<tr class="pe-row" data-yv-batch="${esc(r.batch_no)}" title="点击查看分部位">
       <td class="text">${esc(r.batch_no)}</td><td class="text">${esc(r.date)}</td>
       <td class="text">${esc(r.source_name || "—")}</td><td class="text">${esc(r.slaughter_house_name || "—")}</td>
       <td>${num(r.carcass_kg, 1)}</td>
       <td>${num(r.theory_kg, 1)}</td><td>${num(r.actual_kg, 1)}</td>
       <td class="${r.var_kg < 0 ? "yv-neg" : ""}">${num(r.var_kg, 1)}</td><td>${pct(r.var_rate)}</td>
       <td class="text">${yvTag(r.level, r.level_label)}</td><td>${money(r.amount_impact)}</td>
-    </tr>`).join("")}</tbody></table>` : "";
+    </tr>`).join("")}</tbody></table>` : '<p class="muted" style="margin:8px 0">该筛选条件下没有批次</p>');
+  const clr = $("ck-yield-rows").querySelector("[data-yv-clear]");
+  if (clr) clr.addEventListener("click", () => { yvFilter = null; renderYieldPanel(lastYield || {}); });
   $("ck-yield-rows").querySelectorAll("[data-yv-batch]").forEach((tr) => {
     tr.addEventListener("click", () => openYieldDetail(tr.getAttribute("data-yv-batch")));
   });
+}
+
+function yvLevelChip(level, label, n, cls) {
+  const on = yvFilter && yvFilter.kind === "level" && yvFilter.key === level;
+  return `<button type="button" class="${cls} chip--btn ${on ? "is-on" : ""}" data-yv-level="${level}" data-yv-level-label="${label}" title="点击只看「${label}」批次">${label}<b>${n || 0}</b></button>`;
+}
+
+function yvPickOn(kind, key) {
+  return yvFilter && yvFilter.kind === kind && yvFilter.key === key;
 }
 
 async function openYieldDetail(batchNo) {

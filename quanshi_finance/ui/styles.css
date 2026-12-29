@@ -400,6 +400,18 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .ck-yv-col { min-width: 0; }
 .yv-cap { font-size: 12px; color: var(--fg-muted); margin: 6px 0 4px; letter-spacing: .02em; }
 .yv-chips-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 10px; }
+/* P8 出肉差异点击联动：等级 chip / 汇总行 / 筛选条 */
+.chip--btn { cursor: pointer; font: inherit; font-size: 12px; color: var(--fg-muted); }
+.chip--btn:hover { border-color: var(--acid); color: var(--fg); }
+.chip--btn.is-on { border-color: var(--acid); color: var(--acid); box-shadow: 0 0 0 1px var(--acid) inset; }
+.yv-pick { cursor: pointer; }
+.yv-pick:hover td { background: rgba(232, 255, 74, .06); }
+.yv-pick.is-on td { background: rgba(232, 255, 74, .1); }
+.yv-pick.is-on td:first-child { box-shadow: 2px 0 0 var(--acid) inset; }
+.yv-filter { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; font-size: 12.5px; }
+.yv-filter b { color: var(--acid); }
+.yv-filter .btn { margin-left: auto; }
+.yv-filter--idle { color: var(--fg-muted); }
 .yv-chips-row .strip { margin-bottom: 0; }
 
 /* ---------- P7 全屏信息密度优化（≥1500px） ---------- */
