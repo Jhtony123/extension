@@ -332,7 +332,7 @@ def seed_all(conn: sqlite3.Connection, reset: bool = False, days: int = 75, star
                   "ext_qsfin_store_params", "ext_qsfin_suppliers",
                   "ext_qsfin_po", "ext_qsfin_po_receive", "ext_qsfin_slaughter_order", "ext_qsfin_payment",
                   "ext_qsfin_proc_fee", "ext_qsfin_inventory_move", "ext_qsfin_inventory_count", "ext_qsfin_recon",
-                  "ext_qsfin_payable_opening"):
+                  "ext_qsfin_payable_opening", "ext_qsfin_po_item", "ext_qsfin_animal"):
             cur.execute(f"DELETE FROM {t}")
 
     existing = cur.execute("SELECT COUNT(*) FROM ext_qsfin_params").fetchone()[0]

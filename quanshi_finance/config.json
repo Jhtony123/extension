@@ -1,6 +1,6 @@
 {
   "name": "quanshi_finance",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "display_name": "泉市财务管理",
   "description": "鲜切牛肉火锅供应链 + 多门店财务经营驾驶舱：基础数据（门店信息/菜单BOM/部位参数/整牛分割/经营参数）为底，总览按年/月/日汇总营业额、采购与内部结算，采购与门店各有日维度录入（整牛采购批次/分割出成、门店营业额/客流），并含日清对账、渠道穿透、三种 BEP 与敏感性矩阵、入职尽调与 CSV 对接。内置 75 天 mock 演示数据。",
   "entry_script": "run.py",
@@ -322,7 +322,7 @@
     },
     {
       "name": "quanshi_finance__upsert_purchase",
-      "description": "采购日录入：整牛采购批次（date, supplier_code/supplier, carcass_kg, unit_price）+ 分割出成 outputs（JSON：{\"吊龙\":5.5,...,\"碎肉/边角料\":4.2}）；supplier_code 来自供应商主数据（list_suppliers），batch_no 留空自动生成，同批次号覆盖。source_code=牛源供应商 code、slaughter_house_code=屠宰场 code（留空按 PO / 屠宰分割类供应商推导）。",
+      "description": "采购日录入：整牛批次 + 分割出成（outputs），可传 po_no / slaughter_no / animal_weights 逐头胴体重（不传平均分）。",
       "permission": "action",
       "action": "upsert_purchase",
       "params": [
@@ -338,7 +338,8 @@
         "po_no",
         "slaughter_no",
         "source_code",
-        "slaughter_house_code"
+        "slaughter_house_code",
+        "animal_weights"
       ],
       "max_rows": 1
     },
@@ -584,7 +585,12 @@
       "description": "采购订单列表（买牛 PO）：含验收头数/实收活重/金额/已付/未付/阶段。",
       "permission": "action",
       "action": "po_list",
-      "params": ["date_from", "date_to", "status", "q"],
+      "params": [
+        "date_from",
+        "date_to",
+        "status",
+        "q"
+      ],
       "max_rows": 200
     },
     {
@@ -592,7 +598,9 @@
       "description": "采购订单详情：PO + 验收单 + 送宰单 + 付款 + 关联屠宰批次 + 应付余额。",
       "permission": "action",
       "action": "po_get",
-      "params": ["po_no"],
+      "params": [
+        "po_no"
+      ],
       "max_rows": 1
     },
     {
@@ -600,7 +608,23 @@
       "description": "新建/修改采购订单（买牛）。",
       "permission": "action",
       "action": "po_upsert",
-      "params": ["po_no", "date", "supplier_code", "head_count", "est_weight_kg", "pricing_mode", "price", "slaughter_house_code", "agreed_proc_rate", "freight_bearer", "deposit_ratio", "credit_days", "operator", "source_no", "note"],
+      "params": [
+        "po_no",
+        "date",
+        "supplier_code",
+        "head_count",
+        "est_weight_kg",
+        "pricing_mode",
+        "price",
+        "slaughter_house_code",
+        "agreed_proc_rate",
+        "freight_bearer",
+        "deposit_ratio",
+        "credit_days",
+        "operator",
+        "source_no",
+        "note"
+      ],
       "max_rows": 1
     },
     {
@@ -608,23 +632,46 @@
       "description": "删除采购订单（已有验收/送宰/付款时拒绝）。",
       "permission": "action",
       "action": "po_delete",
-      "params": ["po_no"],
+      "params": [
+        "po_no"
+      ],
       "max_rows": 1
     },
     {
       "name": "quanshi_finance__receive_upsert",
-      "description": "活牛验收（过磅/检疫）：回写 PO 金额与实收活重，算活重差异率。",
+      "description": "活牛验收（过磅/检疫）：回写 PO 金额与实收活重，算活重差异率；animals 可选逐头登记（耳标号 + 逐头活重），不传按头数自动挂占位牛只并平均分活重。",
       "permission": "action",
       "action": "receive_upsert",
-      "params": ["recv_no", "po_no", "date", "head_count", "live_weight_kg", "price", "quarantine_no", "note"],
+      "params": [
+        "recv_no",
+        "po_no",
+        "date",
+        "head_count",
+        "live_weight_kg",
+        "price",
+        "quarantine_no",
+        "note",
+        "animals"
+      ],
       "max_rows": 1
     },
     {
       "name": "quanshi_finance__slaughter_upsert",
-      "description": "送宰登记（委外加工单）。",
+      "description": "送宰登记（委外加工单）；animals 可指定送哪几头（animal_no 或耳标号），不传按验收顺序取头数。",
       "permission": "action",
       "action": "slaughter_upsert",
-      "params": ["slaughter_no", "date", "po_no", "head_count", "slaughter_house_code", "carrier", "freight", "eta_time", "note"],
+      "params": [
+        "slaughter_no",
+        "date",
+        "po_no",
+        "head_count",
+        "slaughter_house_code",
+        "carrier",
+        "freight",
+        "eta_time",
+        "note",
+        "animals"
+      ],
       "max_rows": 1
     },
     {
@@ -632,7 +679,14 @@
       "description": "付款台账列表（定金/尾款/加工费/运费）与按类型汇总。",
       "permission": "action",
       "action": "payment_list",
-      "params": ["date_from", "date_to", "payee_type", "kind", "status", "doc_no"],
+      "params": [
+        "date_from",
+        "date_to",
+        "payee_type",
+        "kind",
+        "status",
+        "doc_no"
+      ],
       "max_rows": 500
     },
     {
@@ -640,7 +694,21 @@
       "description": "登记付款（必须挂单据，金额不得超应付余额；不做审批，录即生效）。",
       "permission": "action",
       "action": "payment_upsert",
-      "params": ["pay_no", "date", "payee_type", "payee_code", "payee_name", "kind", "doc_no", "amount", "method", "bank_ref", "status", "operator", "note"],
+      "params": [
+        "pay_no",
+        "date",
+        "payee_type",
+        "payee_code",
+        "payee_name",
+        "kind",
+        "doc_no",
+        "amount",
+        "method",
+        "bank_ref",
+        "status",
+        "operator",
+        "note"
+      ],
       "max_rows": 1
     },
     {
@@ -648,7 +716,10 @@
       "description": "采购管线：买牛→验收→送宰→分割→加工费→入库→结算 7 节点的完成/卡住批次与头数。",
       "permission": "action",
       "action": "procurement_pipeline",
-      "params": ["date_from", "date_to"],
+      "params": [
+        "date_from",
+        "date_to"
+      ],
       "max_rows": 1
     },
     {
@@ -656,7 +727,9 @@
       "description": "按供应商汇总应付：期初 + 本期应付 − 已付，含超期金额与最早期。",
       "permission": "action",
       "action": "payable_by_supplier",
-      "params": ["as_of"],
+      "params": [
+        "as_of"
+      ],
       "max_rows": 1
     },
     {
@@ -672,7 +745,12 @@
       "description": "维护供应商应付期初金额与日期；金额 0 表示清零。",
       "permission": "action",
       "action": "opening_upsert",
-      "params": ["supplier_code", "opening_amount", "opening_date", "note"],
+      "params": [
+        "supplier_code",
+        "opening_amount",
+        "opening_date",
+        "note"
+      ],
       "max_rows": 1
     },
     {
@@ -680,7 +758,11 @@
       "description": "总仓部位结存（派生）：分割出成 − 三配出库，附单位成本与估值。",
       "permission": "action",
       "action": "inventory_balance",
-      "params": ["warehouse", "store_code", "item"],
+      "params": [
+        "warehouse",
+        "store_code",
+        "item"
+      ],
       "max_rows": 1
     },
     {
@@ -688,7 +770,12 @@
       "description": "胴体出肉量差异：理论 vs 实际、差异 kg/率、金额影响与四级灯（正常/关注/预警/异常），并按牛源供应商（by_source）/ 渠道类型（by_channel）/ 屠宰场（by_slaughter）分段汇总。",
       "permission": "action",
       "action": "yield_variance",
-      "params": ["date_from", "date_to", "level", "batch_no"],
+      "params": [
+        "date_from",
+        "date_to",
+        "level",
+        "batch_no"
+      ],
       "max_rows": 300
     },
     {
@@ -696,7 +783,35 @@
       "description": "单批出肉量差异明细：分部位理论/实际/差异/等级，以及边角料参考行。",
       "permission": "action",
       "action": "yield_variance_detail",
-      "params": ["batch_no"],
+      "params": [
+        "batch_no"
+      ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__animal_list",
+      "description": "牛只台账（逐头）：耳标号/自动编号、来源 PO、验收单、活重、送宰单、屠宰场、分割批次、胴体重、状态（在途/待宰/在屠/已分割/已入库）、单头成本估算；可按 po_no / status / q 过滤，附各状态头数。",
+      "permission": "action",
+      "action": "animal_list",
+      "params": [
+        "po_no",
+        "status",
+        "q"
+      ],
+      "max_rows": 500
+    },
+    {
+      "name": "quanshi_finance__animal_update",
+      "description": "修改单头牛信息：耳标号 / 逐头活重 / 逐头胴体重 / 备注（只改传入字段；耳标号重复会拒绝）。",
+      "permission": "action",
+      "action": "animal_update",
+      "params": [
+        "animal_no",
+        "ear_tag",
+        "live_weight_kg",
+        "carcass_kg",
+        "note"
+      ],
       "max_rows": 1
     }
   ]

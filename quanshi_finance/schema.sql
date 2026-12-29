@@ -335,6 +335,22 @@ CREATE TABLE IF NOT EXISTS ext_qsfin_po_item (
 );
 CREATE INDEX IF NOT EXISTS idx_qsfin_po_date ON ext_qsfin_po(date);
 
+-- 牛只台账（逐头）：活牛阶段唯一身份（耳标号，未填则自动占位号 PO-261214-01-01）→ 送宰 → 分割批次
+CREATE TABLE IF NOT EXISTS ext_qsfin_animal (
+  animal_no TEXT PRIMARY KEY,                 -- 唯一编号：自动占位号（PO 号-序号），耳标另记 ear_tag
+  po_no TEXT NOT NULL DEFAULT '',
+  seq INTEGER NOT NULL DEFAULT 0,             -- 该 PO 内第几头
+  ear_tag TEXT NOT NULL DEFAULT '',           -- 耳标号（国家耳标 / 牧场耳号）
+  recv_no TEXT NOT NULL DEFAULT '',           -- 验收单（空=在途）
+  live_weight_kg REAL NOT NULL DEFAULT 0,     -- 逐头活重
+  slaughter_no TEXT NOT NULL DEFAULT '',      -- 送宰单（空=待宰）
+  batch_no TEXT NOT NULL DEFAULT '',          -- 分割批次（空=在屠）
+  carcass_kg REAL NOT NULL DEFAULT 0,         -- 逐头胴体重
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_animal_po ON ext_qsfin_animal(po_no);
+CREATE INDEX IF NOT EXISTS idx_qsfin_animal_batch ON ext_qsfin_animal(batch_no);
+
 CREATE TABLE IF NOT EXISTS ext_qsfin_po_receive (
   recv_no TEXT PRIMARY KEY,
   po_no TEXT NOT NULL,

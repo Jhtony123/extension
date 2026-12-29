@@ -539,3 +539,15 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 @media (max-width: 1100px) {
   .alt-grid { grid-template-columns: 1fr; }
 }
+
+/* ---- P18 牛只台账（逐头） ---- */
+.stat--go { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.stat--go:hover, .stat--go:focus-visible { border-color: var(--acid); box-shadow: 0 0 0 1px var(--acid) inset; outline: none; }
+.an-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.link-btn { background: none; border: none; padding: 0; color: var(--acid); cursor: pointer; font: inherit; text-decoration: underline dotted; }
+.an-st { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--s2); color: var(--fg-muted); white-space: nowrap; }
+.an-st--TRANSIT { color: var(--warn); border-color: var(--warn); }
+.an-st--WAITING { color: #6aa9ff; border-color: #6aa9ff; }
+.an-st--SLAUGHTER { color: #c98bff; border-color: #c98bff; }
+.an-st--CUT { color: var(--acid); border-color: var(--acid); }
+.an-st--STOCK { color: var(--ok); border-color: var(--ok); }

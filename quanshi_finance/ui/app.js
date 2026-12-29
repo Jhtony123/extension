@@ -1817,9 +1817,14 @@ async function loadCockpit() {
     { l: "本期采购", v: money(k.purchase_amount), h: `${num(k.heads, 0)} 头 · 单头均采购额 ${money(k.per_head)}` },
     { l: "应付余额", v: money(k.payable_balance), h: `期初 ${money(k.payable_opening)} + 本期 ${money(k.payable_current_due)} − 已付 ${money(k.payable_paid)}`, cls: (k.payable_balance || 0) > 0 ? "stat--warn" : "stat--ok" },
     { l: "超期", v: `${num(k.overdue_count, 0)} 笔 / ${money(k.overdue_amount)}`, h: "过账期仍有余额", cls: (k.overdue_count || 0) > 0 ? "stat--danger" : "stat--ok" },
-    { l: "牛只位置", v: `在途 ${num(k.in_transit_heads, 0)} 头`, h: `待宰 ${num(k.waiting_slaughter_heads, 0)} 头 · 在屠 ${num(k.at_slaughter_heads, 0)} 头 · 在库 ${num(k.stock_kg, 1)} kg` },
+    { l: "牛只位置", v: `在途 ${num(k.in_transit_heads, 0)} 头`, h: `待宰 ${num(k.waiting_slaughter_heads, 0)} 头 · 在屠 ${num(k.at_slaughter_heads, 0)} 头 · 在库 ${num(k.stock_kg, 1)} kg · 点开看牛只台账 ›`, go: "animals" },
   ];
-  $("ck-kpis").innerHTML = cards.map((c) => `<div class="stat ${c.cls || ""}"><div class="stat__label">${esc(c.l)}</div><div class="stat__num">${c.v}</div><div class="stat__hint">${esc(c.h)}</div></div>`).join("");
+  $("ck-kpis").innerHTML = cards.map((c) => `<div class="stat ${c.cls || ""}${c.go ? " stat--go" : ""}" ${c.go ? `data-ck-go="${c.go}" role="button" tabindex="0"` : ""}><div class="stat__label">${esc(c.l)}</div><div class="stat__num">${c.v}</div><div class="stat__hint">${esc(c.h)}</div></div>`).join("");
+  const anCard = $("ck-kpis").querySelector('[data-ck-go="animals"]');
+  if (anCard) {
+    anCard.addEventListener("click", () => openAnimalDrawer(""));
+    anCard.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openAnimalDrawer(""); } });
+  }
 
   const pipe = d.pipeline || {};
   const nodes = pipe.nodes || [];
@@ -2140,6 +2145,45 @@ async function openYieldDetail(batchNo) {
     $("yv-drawer-mask").hidden = false;
     $("yv-drawer").hidden = false;
   } catch (err) { setStatus("yv-status", String(err.message || err), "err"); }
+}
+
+async function openAnimalDrawer(status) {
+  const tok = ++yvDrawerToken;
+  const d = await callTool("animal_list", { status: status || "" });
+  if (tok !== yvDrawerToken) return;
+  const rs = d.rows || [];
+  const sts = d.statuses || [];
+  const c = d.counts || {};
+  $("yv-drawer-title").textContent = `牛只台账（逐头）· ${d.total} 头`;
+  $("yv-drawer-sub").textContent = `在途 ${c.TRANSIT || 0} · 待宰 ${c.WAITING || 0} · 在屠 ${c.SLAUGHTER || 0} · 已分割 ${c.CUT || 0} · 已入库 ${c.STOCK || 0}（占位编号 PO 号-序号，耳标另记）`;
+  const chips = [`<button type="button" class="chip chip--btn ${!status ? "is-on" : ""}" data-an-st="">全部 ${num(sts.reduce((a, x) => a + (x.count || 0), 0), 0)}</button>`]
+    .concat(sts.map((s) => `<button type="button" class="chip chip--btn ${status === s.key ? "is-on" : ""}" data-an-st="${esc(s.key)}">${esc(s.label)} ${num(s.count, 0)}</button>`)).join("");
+  $("yv-drawer-body").innerHTML =
+    `<div class="an-chips">${chips}</div>` +
+    (rs.length ? `<table class="pe-table"><thead><tr>
+      <th class="text">编号 / 耳标</th><th class="text">来源 PO</th><th class="text">状态</th><th>活重 kg</th><th class="text">送宰单</th><th class="text">分割批次</th><th>胴体 kg</th><th>单头成本</th>
+    </tr></thead><tbody>${rs.map((r) => `<tr>
+      <td class="text"><b>${esc(r.ear_tag || r.animal_no)}</b>${r.ear_tag ? `<div class="muted">${esc(r.animal_no)}</div>` : ""}</td>
+      <td class="text"><button type="button" class="link-btn" data-an-po="${esc(r.po_no)}">${esc(r.po_no)}</button><div class="muted">${esc(r.supplier || "")}</div></td>
+      <td class="text"><span class="an-st an-st--${esc(r.status)}">${esc(r.status_label || r.status)}</span></td>
+      <td>${num(r.live_weight_kg, 1)}</td>
+      <td class="text">${esc(r.slaughter_no || "—")}</td>
+      <td class="text">${esc(r.batch_no || "—")}</td>
+      <td>${num(r.carcass_kg, 1)}</td>
+      <td>${money(r.cost_est)}</td>
+    </tr>`).join("")}</tbody></table>`
+    : '<p class="muted">该状态下暂无牛只</p>') +
+    '<p class="muted" style="margin-top:8px">口径：PO 下头数自动生成占位编号（PO-261214-01-01…）；验收可逐头登记耳标+活重（不填的平均分）；分割按批挂牛只（默认一批一头），出肉差异的「牛只数」由逐头台账驱动。单头成本 = 活重×单价（或按头单价）+ 胴体重×约定加工费率。</p>';
+  $("yv-drawer-foot").innerHTML = `<button type="button" class="btn btn--ghost" id="btn-yv-cancel">关闭</button>`;
+  $("btn-yv-cancel").addEventListener("click", closeYieldDrawer);
+  $("yv-drawer-body").querySelectorAll("[data-an-st]").forEach((el) => {
+    el.addEventListener("click", () => openAnimalDrawer(el.getAttribute("data-an-st")));
+  });
+  $("yv-drawer-body").querySelectorAll("[data-an-po]").forEach((el) => {
+    el.addEventListener("click", () => { const p = el.getAttribute("data-an-po"); closeYieldDrawer(); openPoDrawer(p); });
+  });
+  $("yv-drawer-mask").hidden = false;
+  $("yv-drawer").hidden = false;
 }
 
 async function openYieldThresholdDrawer() {
@@ -2467,6 +2511,16 @@ async function openPoDrawer(poNo) {
     <div class="po-stages">${pStages.map((s) => `<span class="po-stage ${s.done ? "is-done" : s.partial ? "is-partial" : s.started ? "is-started" : ""}" title="${esc(s.label)}">${esc(s.label)}<b>${num(s.heads, 0)}${s.ordered ? "/" + num(s.ordered, 0) : ""}</b></span>`).join("<span class='po-stage__arrow'>→</span>")}</div>
     ${houses.length > 1 ? `<p class="muted" style="margin:2px 0 8px">分送屠宰场：${houses.map((h) => `${esc(h.name)} ${h.heads} 头（${h.orders} 单）`).join("；")}</p>` : ""}
     ${poFormHtml(po, "LIVE")}
+    ${(() => {
+      const ans = d.animals || [];
+      if (!ans.length) return "";
+      return `<div class="po-mini"><h4>牛只台账（${ans.length} 头，逐头）</h4>
+        <table class="pe-table"><thead><tr><th class="text">编号 / 耳标</th><th class="text">状态</th><th>活重 kg</th><th class="text">验收单</th><th class="text">送宰单</th><th class="text">批次</th><th>胴体 kg</th></tr></thead><tbody>
+        ${ans.map((a) => `<tr><td class="text"><b>${esc(a.ear_tag || a.animal_no)}</b>${a.ear_tag ? `<div class="muted">${esc(a.animal_no)}</div>` : ""}</td><td class="text"><span class="an-st an-st--${esc(a.status)}">${esc(a.status_label || a.status)}</span></td><td>${num(a.live_weight_kg, 1)}</td><td class="text">${esc(a.recv_no || "—")}</td><td class="text">${esc(a.slaughter_no || "—")}</td><td class="text">${esc(a.batch_no || "—")}</td><td>${num(a.carcass_kg, 1)}</td></tr>`).join("")}
+        </tbody></table>
+        <p class="muted">耳标可在验收时逐头登记；不填则用占位编号（PO 号-序号），活重按头数平均分。分割录入时按批挂牛只（默认一批 1 头），出肉差异的「牛只数」由这里驱动。</p>
+      </div>`;
+    })()}
     <div class="po-mini" id="po-recv-box">
       <h4>验收记录</h4>
       ${recs.length ? recs.map((r) => `<p class="muted">${esc(r.recv_no)} · ${esc(r.date)} · ${r.head_count} 头 · ${num(r.live_weight_kg, 1)} kg · ${money(r.amount)} · 差异 ${pct(r.weight_diff_rate)}</p>`).join("") : '<p class="muted">尚无验收单</p>'}
@@ -2478,6 +2532,8 @@ async function openPoDrawer(poNo) {
           <label class="pe-f"><span>活重 kg</span><input id="recv-kg" class="input input--num" type="number" min="0" step="0.1" /></label>
           <label class="pe-f"><span>检疫证号</span><input id="recv-jy" class="input" /></label>
         </div>
+        <label class="pe-f" style="display:block;margin:6px 0 2px"><span>逐头登记（可选）— 每行「耳标号 活重kg」；不填则自动占位编号 + 活重平均分</span>
+          <textarea id="recv-animals" class="input" rows="3" placeholder="浙A001 505&#10;浙A002 506"></textarea></label>
         <button type="button" class="btn btn--primary btn--sm" id="btn-recv-save">保存验收</button>
       </div>
     </div>
@@ -2568,13 +2624,16 @@ async function deleteCurrentPo() {
 async function savePoReceive() {
   if (!poCurrent || !poCurrent.po) return;
   try {
-    await callTool("receive_upsert", {
+    const payload = {
       po_no: poCurrent.po.po_no,
       date: $("recv-date").value,
       head_count: $("recv-heads").value,
       live_weight_kg: $("recv-kg").value,
       quarantine_no: $("recv-jy").value.trim(),
-    });
+    };
+    const anTxt = ($("recv-animals") && $("recv-animals").value || "").trim();
+    if (anTxt) payload.animals = anTxt;
+    await callTool("receive_upsert", payload);
     await loadPoList();
     await openPoDrawer(poCurrent.po.po_no);
     setStatus("po-status", "已录入验收", "ok");

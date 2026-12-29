@@ -38,6 +38,10 @@ def _ensure_seed(conn: sqlite3.Connection) -> None:
         seed_mock.seed_all(conn, reset=False)
     else:
         seed_mock._migrate(conn)  # 增量补齐新版本新增的参数键（不覆盖已有值）
+    try:
+        _animals_backfill(conn)   # 牛只台账：首次为空时按 PO/验收/送宰/批次补齐（幂等）
+    except sqlite3.OperationalError:
+        pass
 
 
 def _load_core(conn: sqlite3.Connection) -> tuple[dict, dict, list[dict], list[dict]]:
@@ -1413,9 +1417,11 @@ def _link_purchase_docs(conn: sqlite3.Connection, batch_no: str, date: str, scod
 def upsert_purchase(batch_no: str = "", date: str = "", supplier: str = "", carcass_kg: Any = None,
                     unit_price: Any = None, outputs: Any = None, note: str = "", supplier_code: str = "",
                     processing_rate: Any = None, po_no: str = "", slaughter_no: str = "",
-                    source_code: str = "", slaughter_house_code: str = "") -> dict:
+                    source_code: str = "", slaughter_house_code: str = "",
+                    animal_weights: Any = "") -> dict:
     """采购日录入：整牛采购批次 + 分割出成（outputs 为 [{cut, kg}] 或 {'吊龙': 5.5, ...}）。
-    processing_rate = 屠宰分割加工费（元/kg 胴体），留空取集团参数 sc_processing_rate；加工费另计为批次附加成本（total_cost 仍为胴体采购价）。"""
+    processing_rate = 屠宰分割加工费（元/kg 胴体），留空取集团参数 sc_processing_rate；加工费另计为批次附加成本（total_cost 仍为胴体采购价）。
+    animal_weights（可选）= 逐头胴体重：[{"carcass_kg":33},…] 或 "33,34"；不传则批次胴体重在该批牛只间平均分配。"""
     date = (date or "").strip()
     if not date:
         return _err("请提供 date（YYYY-MM-DD）")
@@ -1490,6 +1496,14 @@ def upsert_purchase(batch_no: str = "", date: str = "", supplier: str = "", carc
         src = (source_code or "").strip()
         shc = (slaughter_house_code or "").strip()
         link_po = (linked or {}).get("po_no") or (po_no or "").strip()
+        # 牛只台账：把该送宰单的几头挂到本批次（逐头胴体重给了就按给的，否则平均分）
+        an_linked = 0
+        an_err = ""
+        if link_po:
+            _animals_sync(conn, link_po)
+            an_linked, an_err = _animals_assign_batch(
+                conn, link_po, (linked or {}).get("slaughter_no") or (slaughter_no or "").strip(),
+                batch_no, ck, animal_weights)
         if not src and link_po:
             po_src = conn.execute("SELECT supplier_code, supplier FROM ext_qsfin_po WHERE po_no=?", (link_po,)).fetchone()
             if po_src:
@@ -1513,10 +1527,12 @@ def upsert_purchase(batch_no: str = "", date: str = "", supplier: str = "", carc
     if linked and linked.get("po_no"):
         link_txt = f"，关联 {linked['po_no']}" + ("（自动）" if linked.get("auto") else "")
     return _ok(
-        f"已保存采购批次 {batch_no}：胴体 {ck:g}kg × ¥{up:g} = 采购价 {total:,.2f} 元，加工费 ¥{prate:g}/kg（{pfee:,.2f} 元），出肉 {parts:g}kg，边角料 {float(offcut or 0):g}kg{link_txt}",
+        f"已保存采购批次 {batch_no}：胴体 {ck:g}kg × ¥{up:g} = 采购价 {total:,.2f} 元，加工费 ¥{prate:g}/kg（{pfee:,.2f} 元），出肉 {parts:g}kg，边角料 {float(offcut or 0):g}kg{link_txt}"
+        + (f" · 挂牛只 {an_linked} 头" if an_linked else "")
+        + (f" ⚠ {an_err}" if an_err else ""),
         {"batch_no": batch_no, "total_cost": total, "processing_rate": prate, "processing_fee": pfee,
          "batch_total": round(total + pfee, 2), "linked": linked,
-         "source_code": src, "slaughter_house_code": shc},
+         "source_code": src, "slaughter_house_code": shc, "animals": an_linked, "animal_error": an_err},
     )
 
 
@@ -1960,15 +1976,24 @@ def _has_row(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> bool:
 
 def _batch_heads_map(conn: sqlite3.Connection, po_no: str) -> dict[str, int]:
     """某张 PO 下「批次 → 头数」。
-    优先按送宰单分摊：一张送宰单 N 头 → 它名下的批次数间整除分摊（余数给前几批）；
-    未挂送宰单的批次无法归属，按 1 头/批兜底。这样 3 头分 2 批送、或分送两个屠宰场，
-    每批只拿到自己那张送宰单的头数，不会再被整单头数均摊。"""
+    优先用牛只台账逐头数（P18：每头牛挂到批次上，有几头就是几头）；
+    没有台账的批次退回按送宰单头数在批次间分摊；再没有就 1 头/批兜底。"""
     out: dict[str, int] = {}
+    batches = rows(conn, "SELECT batch_no, slaughter_no FROM ext_qsfin_sc_purchases WHERE po_no=? ORDER BY batch_no", (po_no,))
+    try:
+        booked = {r["batch_no"]: int(r["n"] or 0) for r in rows(
+            conn, "SELECT batch_no, COUNT(*) n FROM ext_qsfin_animal WHERE batch_no<>'' AND batch_no IN "
+                  "(SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=?) GROUP BY batch_no", (po_no,))}
+    except sqlite3.OperationalError:
+        booked = {}
+    if booked:
+        # 有逐头台账就以台账为准：挂了几头就是几头，未挂的批次按 1 头兜底（不重复摊整单头数）
+        return {b["batch_no"]: (booked.get(b["batch_no"]) or 1) for b in batches}
     orders = {r["slaughter_no"]: int(r["head_count"] or 0)
               for r in rows(conn, "SELECT slaughter_no, head_count FROM ext_qsfin_slaughter_order WHERE po_no=?", (po_no,))}
-    batches = rows(conn, "SELECT batch_no, slaughter_no FROM ext_qsfin_sc_purchases WHERE po_no=? ORDER BY batch_no", (po_no,))
+    rest = [b for b in batches if not booked.get(b["batch_no"])]
     by_sl: dict[str, list[str]] = {}
-    for b in batches:
+    for b in rest:
         by_sl.setdefault(b["slaughter_no"] or "", []).append(b["batch_no"])
     for sl, blist in by_sl.items():
         hc = orders.get(sl, 0) if sl else 0
@@ -1979,6 +2004,9 @@ def _batch_heads_map(conn: sqlite3.Connection, po_no: str) -> dict[str, int]:
         base, rem = divmod(hc, len(blist))
         for i, bn in enumerate(blist):
             out[bn] = base + (1 if i < rem else 0)
+    for bn, n in booked.items():
+        if n > 0:
+            out[bn] = n
     return out
 
 
@@ -2099,6 +2127,291 @@ def _po_stage(status: str) -> dict:
 def _supplier_row(conn: sqlite3.Connection, code: str) -> dict | None:
     row = conn.execute("SELECT * FROM ext_qsfin_suppliers WHERE code=?", (code,)).fetchone()
     return dict(row) if row else None
+
+
+# ------------------------------------------------------------------ 牛只台账（逐头，P18）
+ANIMAL_STATUS = ["TRANSIT", "WAITING", "SLAUGHTER", "CUT", "STOCK"]
+ANIMAL_STATUS_LABEL = {"TRANSIT": "在途", "WAITING": "待宰", "SLAUGHTER": "在屠", "CUT": "已分割", "STOCK": "已入库"}
+_ANIMAL_SQL = (
+    "SELECT a.*, p.supplier AS supplier, p.date AS po_date, p.price AS po_price,"
+    "       p.pricing_mode AS pricing_mode, p.agreed_proc_rate AS agreed_proc_rate,"
+    "       COALESCE(sl.slaughter_house_code, '') AS slaughter_house_code,"
+    "       CASE WHEN a.batch_no <> '' AND EXISTS (SELECT 1 FROM ext_qsfin_sc_cut_output c WHERE c.batch_no = a.batch_no) THEN 'STOCK'"
+    "            WHEN a.batch_no <> '' THEN 'CUT'"
+    "            WHEN a.slaughter_no <> '' THEN 'SLAUGHTER'"
+    "            WHEN a.recv_no <> '' THEN 'WAITING'"
+    "            ELSE 'TRANSIT' END AS status"
+    "  FROM ext_qsfin_animal a"
+    "  LEFT JOIN ext_qsfin_po p ON p.po_no = a.po_no"
+    "  LEFT JOIN ext_qsfin_slaughter_order sl ON sl.slaughter_no = a.slaughter_no"
+)
+
+
+def _animal_parse(arg: Any, expected: int, what: str, num_key: str = "") -> tuple[list[dict] | None, str]:
+    """解析逐头参数：JSON 数组，元素可以是字符串（耳标号/编号）或对象 {ear_tag, animal_no, live_weight_kg, carcass_kg}。
+    num_key 非空时（如 carcass_kg），纯数字元素按该字段解析（animal_weights=["290", 270] → 逐头胴体重）。"""
+    if arg in (None, ""):
+        return [], ""
+    data = arg
+    if isinstance(arg, str):
+        s = arg.strip()
+        if not s:
+            return [], ""
+        try:
+            data = json.loads(s)
+        except Exception:
+            data = None
+            if num_key:
+                # 纯数字文本：animal_weights="290,270" → 逐头胴体重
+                try:
+                    data = [float(x) for x in s.replace("，", ",").replace("\n", ",").replace(" ", ",").split(",") if x.strip()]
+                except Exception:
+                    data = None
+            if data is None:
+                # 容忍「每行一条」的文本：耳标号[ 活重]
+                data = []
+                for line in s.replace("，", ",").splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    parts = [x for x in line.replace("\t", ",").replace(" ", ",").split(",") if x.strip()]
+                    row: dict[str, Any] = {"ear_tag": parts[0].strip()}
+                    if len(parts) > 1:
+                        try:
+                            row["live_weight_kg"] = float(parts[1])
+                        except Exception:
+                            pass
+                    data.append(row)
+    if isinstance(data, (int, float)):
+        data = [data]
+    if not isinstance(data, list):
+        return None, f"{what} 须为数组"
+    out = []
+    for i, it in enumerate(data):
+        if isinstance(it, str):
+            if num_key:
+                try:
+                    it = {num_key: float(it)}
+                except Exception:
+                    it = {"ear_tag": it}
+            else:
+                it = {"ear_tag": it}
+        elif isinstance(it, (int, float)):
+            it = {num_key or "live_weight_kg": float(it)}
+        if not isinstance(it, dict):
+            return None, f"{what} 第 {i + 1} 条格式不对"
+        out.append(it)
+    if expected and len(out) != expected:
+        return None, f"{what} 条数 {len(out)} 与头数 {expected} 不一致"
+    return out, ""
+
+
+def _animals_sync(conn: sqlite3.Connection, po_no: str) -> int:
+    """按 PO 头数补齐占位牛只（PO-261214-01-01 …），多次调用幂等。返回该 PO 的牛只数。"""
+    po = conn.execute("SELECT * FROM ext_qsfin_po WHERE po_no=?", (po_no,)).fetchone()
+    if not po or _po_is_material(po):
+        return 0
+    heads = int(po["head_count"] or 0)
+    exist = {r["seq"]: r for r in rows(conn, "SELECT seq, animal_no, recv_no, slaughter_no, batch_no FROM ext_qsfin_animal WHERE po_no=?", (po_no,))}
+    for i in range(1, heads + 1):
+        if i not in exist:
+            conn.execute(
+                "INSERT OR IGNORE INTO ext_qsfin_animal(animal_no,po_no,seq) VALUES(?,?,?)",
+                (f"{po_no}-{i:02d}", po_no, i),
+            )
+    for seq, r in exist.items():
+        if seq > heads and not (r["recv_no"] or r["slaughter_no"] or r["batch_no"]):
+            conn.execute("DELETE FROM ext_qsfin_animal WHERE animal_no=?", (r["animal_no"],))
+    return int(conn.execute("SELECT COUNT(*) FROM ext_qsfin_animal WHERE po_no=?", (po_no,)).fetchone()[0] or 0)
+
+
+def _animals_pick(conn: sqlite3.Connection, po_no: str, arg: list[dict], where: str, args: tuple, limit: int) -> list[dict]:
+    """从候选牛只里选出本单的几头：给了 animal_no/ear_tag 就按指定挑，否则按 seq 顺序取前 limit 头。"""
+    cand = rows(conn, f"SELECT * FROM ext_qsfin_animal WHERE po_no=? AND {where} ORDER BY seq", (po_no, *args))
+    if not arg:
+        return cand[:limit]
+    keys = {str(x.get("animal_no") or x.get("ear_tag") or "").strip() for x in arg}
+    keys -= {""}
+    picked = [c for c in cand if c["animal_no"] in keys or (c["ear_tag"] and c["ear_tag"] in keys)]
+    if len(picked) < len(arg):
+        rest = [c for c in cand if c not in picked]
+        picked += rest[: len(arg) - len(picked)]
+    return picked[:limit]
+
+
+def _animals_assign_recv(conn: sqlite3.Connection, po_no: str, recv_no: str, arg: Any) -> tuple[int, str]:
+    """验收：把本张验收单的几头登记为「已验收」（逐头活重 / 耳标可选）。"""
+    recv = conn.execute("SELECT * FROM ext_qsfin_po_receive WHERE recv_no=?", (recv_no,)).fetchone()
+    if not recv:
+        return 0, ""
+    heads = int(recv["head_count"] or 0)
+    per, msg = _animal_parse(arg, 0, "animals")
+    if per is None:
+        return 0, msg
+    if per and len(per) != heads:
+        return 0, f"逐头登记条数 {len(per)} 与验收头数 {heads} 不一致"
+    # 先撤掉本验收单之前挂的牛只（改单重排），再重新分配
+    conn.execute("UPDATE ext_qsfin_animal SET recv_no='', live_weight_kg=0 WHERE recv_no=? AND (slaughter_no='' AND batch_no='')", (recv_no,))
+    cand = rows(conn, "SELECT * FROM ext_qsfin_animal WHERE po_no=? AND recv_no='' AND batch_no='' ORDER BY seq", (po_no,))
+    picks = cand[:heads]
+    live = float(recv["live_weight_kg"] or 0)
+    each = round(live / heads, 2) if heads else 0.0
+    for i, a in enumerate(picks):
+        it = per[i] if per else {}
+        ear = str(it.get("ear_tag") or "").strip()
+        lw = _f(it.get("live_weight_kg"), 0) if it.get("live_weight_kg") not in (None, "") else each
+        if ear:
+            dup = conn.execute("SELECT animal_no FROM ext_qsfin_animal WHERE ear_tag=? AND animal_no<>?", (ear, a["animal_no"])).fetchone()
+            if dup:
+                return 0, f"耳标号 {ear} 已登记在 {dup['animal_no']} 上，不能重复"
+        conn.execute(
+            "UPDATE ext_qsfin_animal SET recv_no=?, live_weight_kg=?, ear_tag=CASE WHEN ?<>'' THEN ? ELSE ear_tag END WHERE animal_no=?",
+            (recv_no, round(lw, 2), ear, ear, a["animal_no"]),
+        )
+    return len(picks), ""
+
+
+def _animals_assign_slaughter(conn: sqlite3.Connection, po_no: str, slaughter_no: str, arg: Any) -> int:
+    sl = conn.execute("SELECT * FROM ext_qsfin_slaughter_order WHERE slaughter_no=?", (slaughter_no,)).fetchone()
+    if not sl:
+        return 0
+    heads = int(sl["head_count"] or 0)
+    per, _msg = _animal_parse(arg, 0, "animals")
+    conn.execute("UPDATE ext_qsfin_animal SET slaughter_no='' WHERE slaughter_no=? AND batch_no=''", (slaughter_no,))
+    picks = _animals_pick(conn, po_no, per or [], "recv_no<>'' AND slaughter_no=''", (), heads)
+    for a in picks:
+        conn.execute("UPDATE ext_qsfin_animal SET slaughter_no=? WHERE animal_no=?", (slaughter_no, a["animal_no"]))
+    return len(picks)
+
+
+def _animals_assign_batch(conn: sqlite3.Connection, po_no: str, slaughter_no: str, batch_no: str,
+                          carcass_kg: float, weights_arg: Any = "") -> tuple[int, str]:
+    """分割：把该送宰单的牛只挂到批次上，胴体重按逐头（给了就按给的）或平均分配。
+    默认一批 = 1 头（现场一批就是一头胴体）；一批多头的场景传 animal_weights，条数 = 该批头数。"""
+    cut = rows(conn, "SELECT * FROM ext_qsfin_animal WHERE batch_no=?", (batch_no,))
+    heads = len(cut)
+    per, msg = _animal_parse(weights_arg, 0, "animal_weights", "carcass_kg")
+    if per is None:
+        return 0, msg
+    if not heads:
+        if not po_no:
+            return 0, ""
+        cand = rows(conn, "SELECT * FROM ext_qsfin_animal WHERE po_no=? AND slaughter_no=? AND batch_no='' ORDER BY seq", (po_no, slaughter_no or "")) \
+            if slaughter_no else rows(conn, "SELECT * FROM ext_qsfin_animal WHERE po_no=? AND slaughter_no<>'' AND batch_no='' ORDER BY seq", (po_no,))
+        if not cand:
+            return 0, ""
+        heads = len(per) if per else 1
+        cand = cand[:heads]
+        heads = len(cand)
+        each = round(carcass_kg / heads, 2) if heads else 0.0
+        for i, a in enumerate(cand):
+            cw = _f(per[i].get("carcass_kg"), 0) if per and per[i].get("carcass_kg") not in (None, "") else each
+            conn.execute("UPDATE ext_qsfin_animal SET batch_no=?, carcass_kg=? WHERE animal_no=?", (batch_no, round(cw, 2), a["animal_no"]))
+        return heads, ""
+    if per and len(per) != heads:
+        return 0, f"逐头胴体重条数 {len(per)} 与该批次牛只数 {heads} 不一致"
+    each = round(carcass_kg / heads, 2) if heads else 0.0
+    for i, a in enumerate(sorted(cut, key=lambda x: x["seq"])):
+        cw = _f(per[i].get("carcass_kg"), 0) if per and per[i].get("carcass_kg") not in (None, "") else each
+        conn.execute("UPDATE ext_qsfin_animal SET carcass_kg=? WHERE animal_no=?", (round(cw, 2), a["animal_no"]))
+    return heads, ""
+
+
+def _animals_backfill(conn: sqlite3.Connection) -> int:
+    """旧库 / 演示库首次补台账：按 PO 生成占位牛只，再按 验收→送宰→批次(日期顺序) 逐张单子分配。"""
+    n = int(conn.execute("SELECT COUNT(*) FROM ext_qsfin_animal").fetchone()[0] or 0)
+    if n:
+        return n
+    pos = rows(conn, "SELECT po_no FROM ext_qsfin_po WHERE COALESCE(po_type,'LIVE')='LIVE'")
+    if not pos:
+        return 0
+    for p in pos:
+        _animals_sync(conn, p["po_no"])
+        for rv in rows(conn, "SELECT recv_no FROM ext_qsfin_po_receive WHERE po_no=? ORDER BY date, recv_no", (p["po_no"],)):
+            _animals_assign_recv(conn, p["po_no"], rv["recv_no"], "")
+        for sl in rows(conn, "SELECT slaughter_no FROM ext_qsfin_slaughter_order WHERE po_no=? ORDER BY date, slaughter_no", (p["po_no"],)):
+            _animals_assign_slaughter(conn, p["po_no"], sl["slaughter_no"], "")
+        for bt in rows(conn, "SELECT batch_no, slaughter_no, carcass_kg FROM ext_qsfin_sc_purchases WHERE po_no=? ORDER BY date, batch_no", (p["po_no"],)):
+            _animals_assign_batch(conn, p["po_no"], bt["slaughter_no"] or "", bt["batch_no"], float(bt["carcass_kg"] or 0))
+    return int(conn.execute("SELECT COUNT(*) FROM ext_qsfin_animal").fetchone()[0] or 0)
+
+
+def _animal_list_data(conn: sqlite3.Connection, po_no: str = "", status: str = "", q: str = "") -> dict:
+    sql = _ANIMAL_SQL + " WHERE 1=1"
+    args: list[Any] = []
+    if po_no:
+        sql += " AND a.po_no=?"
+        args.append(po_no)
+    if q:
+        sql += " AND (a.animal_no LIKE ? OR a.ear_tag LIKE ? OR a.po_no LIKE ? OR a.batch_no LIKE ?)"
+        like = f"%{q}%"
+        args += [like, like, like, like]
+    sql += " ORDER BY (a.po_no) DESC, a.seq"
+    rs = rows(conn, sql, args)
+    counts = {k: 0 for k in ANIMAL_STATUS}
+    out = []
+    for r in rs:
+        st = r["status"]
+        counts[st] = counts.get(st, 0) + 1
+        if status and st != status:
+            continue
+        # 单头成本估算：活重×单价（按活重计价）或 单价（按头）+ 该头胴体重×约定加工费
+        price = float(r.get("po_price") or 0)
+        live_part = float(r["live_weight_kg"] or 0) * price if (r.get("pricing_mode") or "") != "per_head" else price
+        proc_part = float(r["carcass_kg"] or 0) * float(r.get("agreed_proc_rate") or 0)
+        r["status_label"] = ANIMAL_STATUS_LABEL.get(st, st)
+        r["live_cost"] = round(live_part, 2)
+        r["cost_est"] = round(live_part + proc_part, 2)
+        out.append(r)
+    return {
+        "rows": out, "total": len(out), "counts": counts,
+        "counts_label": {ANIMAL_STATUS_LABEL[k]: v for k, v in counts.items()},
+        "statuses": [{"key": k, "label": ANIMAL_STATUS_LABEL[k], "count": counts[k]} for k in ANIMAL_STATUS],
+    }
+
+
+def _animal_rows_for_po(conn: sqlite3.Connection, po_no: str) -> list[dict]:
+    rs = rows(conn, _ANIMAL_SQL + " WHERE a.po_no=? ORDER BY a.seq", (po_no,))
+    for r in rs:
+        r["status_label"] = ANIMAL_STATUS_LABEL.get(r["status"], r["status"])
+    return rs
+
+
+def animal_list(po_no: str = "", status: str = "", q: str = "") -> dict:
+    with write_connection() as conn:
+        _ensure_seed(conn)
+        d = _animal_list_data(conn, po_no, (status or "").strip().upper(), q)
+        c = d["counts_label"]
+        msg = f"牛只台账 {d['total']} 头 · 在途 {c['在途']} · 待宰 {c['待宰']} · 在屠 {c['在屠']} · 已分割 {c['已分割']} · 已入库 {c['已入库']}"
+        return _ok(msg, d)
+
+
+def animal_update(animal_no: str = "", ear_tag: str = "", live_weight_kg: Any = "", carcass_kg: Any = "",
+                  note: str = "") -> dict:
+    """改单头信息：耳标号 / 逐头活重 / 逐头胴体重 / 备注。只改传入的字段。"""
+    animal_no = (animal_no or "").strip()
+    if not animal_no:
+        return _err("请提供 animal_no")
+    with write_connection() as conn:
+        _ensure_seed(conn)
+        a = conn.execute("SELECT * FROM ext_qsfin_animal WHERE animal_no=?", (animal_no,)).fetchone()
+        if not a:
+            return _err(f"未找到牛只：{animal_no}", "not_found")
+        tag = (ear_tag or "").strip()
+        if tag and tag != (a["ear_tag"] or ""):
+            dup = conn.execute("SELECT animal_no FROM ext_qsfin_animal WHERE ear_tag=? AND animal_no<>?", (tag, animal_no)).fetchone()
+            if dup:
+                return _err(f"耳标号 {tag} 已登记在 {dup['animal_no']} 上，不能重复")
+        lw = a["live_weight_kg"] if live_weight_kg in (None, "") else round(_f(live_weight_kg, 0), 2)
+        cw = a["carcass_kg"] if carcass_kg in (None, "") else round(_f(carcass_kg, 0), 2)
+        conn.execute(
+            "UPDATE ext_qsfin_animal SET ear_tag=?, live_weight_kg=?, carcass_kg=?, note=? WHERE animal_no=?",
+            (tag if ear_tag not in (None, "") else (a["ear_tag"] or ""), lw, cw,
+             (note if note not in (None, "") else (a["note"] or "")).strip(), animal_no),
+        )
+        row = rows(conn, _ANIMAL_SQL + " WHERE a.animal_no=?", (animal_no,))[0]
+        row["status_label"] = ANIMAL_STATUS_LABEL.get(row["status"], row["status"])
+        return _ok(f"已更新牛只 {animal_no}（耳标 {row['ear_tag'] or '—'}）· 活重 {row['live_weight_kg']:g} kg · 胴体 {row['carcass_kg']:g} kg", row)
 
 
 def _recv_totals(conn: sqlite3.Connection, po_no: str, exclude_recv: str = "") -> tuple[int, float, float]:
@@ -2231,6 +2544,7 @@ def po_get(po_no: str = "") -> dict:
                 "batches": batches,
                 "items": _po_items_get(conn, po_no),
                 "houses": _po_houses(conn, po_no) if prog["po_type"] == "LIVE" else [],
+                "animals": _animal_rows_for_po(conn, po_no) if prog["po_type"] == "LIVE" else [],
                 "payable": pay,
             },
         )
@@ -2336,6 +2650,8 @@ def po_upsert(po_no: str = "", date: str = "", supplier_code: str = "", head_cou
                 (po_no, *fields),
             )
         _po_items_save(conn, po_no, li)
+        if ptype == PO_TYPE_LIVE:
+            _animals_sync(conn, po_no)   # 牛只台账：按头数补齐占位牛只（PO 号-01…）
         row = conn.execute("SELECT * FROM ext_qsfin_po WHERE po_no=?", (po_no,)).fetchone()
         st = _po_status(conn, row)
         tail = f"{heads} 头 · 金额 ¥{amount:,.0f}" if ptype == PO_TYPE_LIVE else f"{len(li)} 行物料 · 金额 ¥{amount:,.0f}"
@@ -2364,7 +2680,10 @@ def po_delete(po_no: str = "") -> dict:
 
 
 def receive_upsert(recv_no: str = "", po_no: str = "", date: str = "", head_count: Any = None,
-                   live_weight_kg: Any = None, price: Any = None, quarantine_no: str = "", note: str = "") -> dict:
+                   live_weight_kg: Any = None, price: Any = None, quarantine_no: str = "", note: str = "",
+                   animals: Any = "") -> dict:
+    """活牛验收。animals（可选）= 逐头登记：[{"ear_tag":"耳标号","live_weight_kg":485}, …] 或 "每行 耳标号 活重"；
+    不传则按头数顺序挂占位牛只、活重平均分配。"""
     po_no = (po_no or "").strip()
     recv_no = (recv_no or "").strip()
     date = (date or "").strip() or _today()
@@ -2411,18 +2730,24 @@ def receive_upsert(recv_no: str = "", po_no: str = "", date: str = "", head_coun
                 (recv_no, po_no, date, heads, live, pr, amount, (quarantine_no or "").strip(), (note or "").strip()),
             )
         tot = _refresh_po_receive(conn, po_no)
+        _animals_sync(conn, po_no)
+        n_an, an_err = _animals_assign_recv(conn, po_no, recv_no, animals)
+        if an_err:
+            conn.rollback()
+            return _err(an_err)
         row = conn.execute("SELECT * FROM ext_qsfin_po WHERE po_no=?", (po_no,)).fetchone()
         st = _po_status(conn, row)
         diff = float(tot["weight_diff_rate"] or 0)
         summary = f"已验收 {recv_no} · {po_no} · {heads} 头 / {live:g} kg · 金额 ¥{amount:,.0f} · {PO_STATUS_LABEL.get(st, st)}"
         if abs(diff) > 0.03:
             summary += f" ⚠ 活重差异 {diff * 100:.1f}% 超阈值"
-        return _ok(summary, {"recv_no": recv_no, "po_no": po_no, "weight_diff_rate": diff, "amount": tot["amount"], "status": st})
+        return _ok(summary, {"recv_no": recv_no, "po_no": po_no, "weight_diff_rate": diff, "amount": tot["amount"], "status": st, "animals": n_an})
 
 
 def slaughter_upsert(slaughter_no: str = "", date: str = "", po_no: str = "", head_count: Any = None,
                      slaughter_house_code: str = "", carrier: str = "", freight: Any = 0,
-                     eta_time: str = "", note: str = "") -> dict:
+                     eta_time: str = "", note: str = "", animals: Any = "") -> dict:
+    """送宰登记。animals（可选）= 指定送这几头：[{"animal_no":"…"} 或 耳标号]；不传按验收顺序取头数。"""
     po_no = (po_no or "").strip()
     slaughter_no = (slaughter_no or "").strip()
     date = (date or "").strip() or _today()
@@ -2474,9 +2799,10 @@ def slaughter_upsert(slaughter_no: str = "", date: str = "", po_no: str = "", he
                 (slaughter_no, *vals),
             )
         st = _po_status(conn, po)
+        n_an = _animals_assign_slaughter(conn, po_no, slaughter_no, animals)
         return _ok(
             f"已登记送宰 {slaughter_no} · {po_no} · {heads} 头 · {PO_STATUS_LABEL.get(st, st)}",
-            {"slaughter_no": slaughter_no, "po_no": po_no, "status": st},
+            {"slaughter_no": slaughter_no, "po_no": po_no, "status": st, "animals": n_an},
         )
 
 
@@ -2835,6 +3161,7 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
                 "hero": hero, "kpis": kpis, "pipeline": pipe, "payable": payable,
                 "alerts": alerts_out, "alert_groups": alert_groups, "alert_summary": alert_summary,
                 "cost_mix": cost_mix, "yield": yv_cockpit,
+                "animals": _animal_list_data(conn, "", "", "")["counts"],
             },
         )
 
