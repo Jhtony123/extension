@@ -1,6 +1,6 @@
 {
   "name": "quanshi_finance",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "display_name": "泉市财务管理",
   "description": "鲜切牛肉火锅供应链 + 多门店财务经营驾驶舱：基础数据（门店信息/菜单BOM/部位参数/整牛分割/经营参数）为底，总览按年/月/日汇总营业额、采购与内部结算，采购与门店各有日维度录入（整牛采购批次/分割出成、门店营业额/客流），并含日清对账、渠道穿透、三种 BEP 与敏感性矩阵、入职尽调与 CSV 对接。内置 75 天 mock 演示数据。",
   "entry_script": "run.py",
@@ -322,7 +322,7 @@
     },
     {
       "name": "quanshi_finance__upsert_purchase",
-      "description": "采购日录入：整牛采购批次（date, supplier_code/supplier, carcass_kg, unit_price）+ 分割出成 outputs（JSON：{\"吊龙\":5.5,...,\"碎肉/边角料\":4.2}）；supplier_code 来自供应商主数据（list_suppliers），batch_no 留空自动生成，同批次号覆盖。",
+      "description": "采购日录入：整牛采购批次（date, supplier_code/supplier, carcass_kg, unit_price）+ 分割出成 outputs（JSON：{\"吊龙\":5.5,...,\"碎肉/边角料\":4.2}）；supplier_code 来自供应商主数据（list_suppliers），batch_no 留空自动生成，同批次号覆盖。source_code=牛源供应商 code、slaughter_house_code=屠宰场 code（留空按 PO / 屠宰分割类供应商推导）。",
       "permission": "action",
       "action": "upsert_purchase",
       "params": [
@@ -336,7 +336,9 @@
         "note",
         "processing_rate",
         "po_no",
-        "slaughter_no"
+        "slaughter_no",
+        "source_code",
+        "slaughter_house_code"
       ],
       "max_rows": 1
     },
@@ -683,7 +685,7 @@
     },
     {
       "name": "quanshi_finance__yield_variance",
-      "description": "胴体出肉量差异：理论 vs 实际、差异 kg/率、金额影响与四级灯（正常/关注/预警/异常）。",
+      "description": "胴体出肉量差异：理论 vs 实际、差异 kg/率、金额影响与四级灯（正常/关注/预警/异常），并按牛源供应商（by_source）/ 渠道类型（by_channel）/ 屠宰场（by_slaughter）分段汇总。",
       "permission": "action",
       "action": "yield_variance",
       "params": ["date_from", "date_to", "level", "batch_no"],

@@ -53,6 +53,7 @@ get_params(store_code) / set_store_param（v0.6 新增；v0.7 改为门店独立
 procurement_cockpit / po_list / po_get / po_upsert / po_delete / receive_upsert / slaughter_upsert / payment_list / payment_upsert（v0.2.0 P1 采购闭环：驾驶舱、PO、验收、送宰、付款；不做审批）
 procurement_pipeline / payable_by_supplier / opening_list / opening_upsert / inventory_balance（v0.3.0 P2：管线、按供应商应付、期初维护、派生库存）
 yield_variance / yield_variance_detail（v0.4.0 P3：胴体出肉量差异，理论 = 胴体 × Σ部位cow_kg/cow_weight_kg，实际 = Σ cut_output；四级灯 green/yellow/orange/red）
+P4（v0.5.0）：批次归属 source_code / source_name / slaughter_house_code（sc_purchases 新列）；yield_variance 增 by_source / by_channel / by_slaughter 三段与 rows 归属字段、detail attribution；upsert_purchase 追加可选 source_code、slaughter_house_code；`#/cockpit` 拆 4 板块 tab（总览 / 采购管线 / 出肉差异 / 应付与账龄），出肉差异内按 分部位 / 牛源供应商 / 渠道类型 / 屠宰场 切换
 
 add_cut：补录图谱参考部位（脖仁/三花趾/牛尾/牛骨/牛油）到 ext_qsfin_cuts，status=【图谱补录·待实测】。
 
@@ -83,6 +84,7 @@ update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘
 - 采购闭环 P1（v0.2.0）：`#/po` 列表优先 + 抽屉（新建 / 验收 / 送宰 / 付款）；`#/payments` 付款台账。全局日期作用于这三页。PO 供应商限活牛养殖 / 活牛批发 / 牛肉批发；屠宰场限屠宰分割。状态由单据实时推导：ORDERED → RECEIVED → AT_SLAUGHTER → CUT_DONE → FEE_CONFIRMED → IN_STOCK → SETTLED → CLOSED
 - 采购首页 P2（v0.3.0）：`#/cockpit` 结论条 + 4 卡（本期采购 / 应付余额 / 超期 / 总仓在库）+ 7 节点管线（可点击跳转）+ 按供应商应付表（含期初）+ 红灯 + 成本构成。「维护期初」抽屉调用 `opening_upsert`。采购日录入未传 `po_no` 时自动匹配未分割完的送宰单。库存结存 = 分割出成 − 三配出库，不写 `inventory_move`
 - 出肉量差异 P3（v0.4.0）：理论出成率 = Σ(部位 cow_kg，剔除碎肉/边角料) ÷ cow_weight_kg；单批理论 = 胴体 × 出成率；实际 = Σ sc_cut_output。差异率阈值 yield_var_green 0.015 / yellow 0.03 / red 0.05，|差异 kg| < yield_var_min_kg 0.5 直接绿灯。等级：正常 / 关注 / 预警 / 异常。`#/cockpit` 管线后有出肉面板，行点击抽屉看分部位；阈值走 `set_param`。应付表增加账龄列：未到期 / 1-30 / 31-60 / 60+（期初不进账龄）
+- 出肉差异来源分段 P4（v0.5.0）：`yield_variance` / `yield_variance_detail` 增加按牛源供应商（source）/ 渠道类型（channel：活牛养殖直采 / 活牛批发 / 牛肉批发 / 未归属）/ 屠宰场（slaughter house）的汇总与批次归属；归属优先级 PO.supplier_code → 批次 source_code → 空；屠宰场 slaughter_order.slaughter_house_code → 批次 slaughter_house_code → 屠宰分割类 supplier_code。`#/cockpit` 改为 4 板块 tab。
 - 产品设计文档：`docs/PRD-采购模块.md`（v3.0 财务统一数据看板（只做数据承载/汇总/逻辑计算，不做审批与权限）：单链账灯、9 节点闭环、PO 状态推导机、驾驶舱/单头成本卡/应付/库存/对账报表、指标红灯、数据模型、ERP 数据同步边界、分期与风险）
 - 实施方案（Cursor 施工图）：`docs/采购闭环-实施方案-Cursor.md`（Sprint 1 P1 DDL/工具签名/状态推导/页面 id/验收用例；Sprint 2–3 概要）+ `chat/README.md`（Cursor 交接索引）
 - 门店日录入：`upsert_store_daily(store_code, date, revenue, guests?)`，写 `ext_qsfin_store_daily`（date, store_code, revenue, guests, note）

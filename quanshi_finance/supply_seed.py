@@ -231,14 +231,19 @@ def seed_supply(conn: sqlite3.Connection, days: int = 75, start: date | None = N
         day_cut_kg: dict[str, float] = {}
         day_meatball = 0.0
 
+        sh = "S013" if weekend else "S001"
+        sh_name = "衢州飞云屠宰场" if sh == "S013" else "临安屠宰场"
+        src_cycle = ("S015", "S016", "S002")
+        src_names = {"S015": "临安牧歌生态养牛场", "S016": "杭州牛源活牛批发行", "S002": "内蒙古草原牛业（杭州）批发行"}
         for ci in range(1, cows + 1):
             batch = f"TZ-{d.strftime('%y%m%d')}-{ci}"
             carcass = round(65 * (1 + rnd.uniform(-0.03, 0.03)), 1)
             price = round(72 * (1 + rnd.uniform(-0.03, 0.03)), 1)
             mb = round(float(by_name["碎肉/边角料"]["cow_kg"]), 2)
+            src = src_cycle[(d.toordinal() + ci) % 3]
             cur.execute(
-                "INSERT INTO ext_qsfin_sc_purchases(batch_no,date,supplier,supplier_code,carcass_kg,unit_price,total_cost,processing_rate,processing_fee,offcut_kg,meatball_kg,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                (batch, ds, "临安屠宰场", "S001", carcass, price, round(carcass * price, 2), proc_rate, round(carcass * proc_rate, 2), mb, mb, "整牛采购到屠宰场，按胴体重结算"),
+                "INSERT INTO ext_qsfin_sc_purchases(batch_no,date,supplier,supplier_code,carcass_kg,unit_price,total_cost,processing_rate,processing_fee,offcut_kg,meatball_kg,note,source_code,source_name,slaughter_house_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (batch, ds, sh_name, sh, carcass, price, round(carcass * price, 2), proc_rate, round(carcass * proc_rate, 2), mb, mb, "整牛采购到屠宰场，按胴体重结算", src, src_names[src], sh),
             )
             n_batch += 1
             for name, c in by_name.items():
@@ -268,6 +273,7 @@ def seed_supply(conn: sqlite3.Connection, days: int = 75, start: date | None = N
                     )
                     n_deliv += 1
 
+    inject_source_yield_gap(conn)
     inject_yield_variance(conn)
     proc = seed_procurement(conn)
     n_open = seed_payable_opening(conn)
@@ -442,6 +448,53 @@ def seed_payable_opening(conn: sqlite3.Connection) -> int:
             (code, name, amt, od, note, now),
         )
         n += cur.rowcount or 0
+    return n
+
+
+def inject_source_yield_gap(conn: sqlite3.Connection) -> int:
+    """按屠宰场/牛源给吊龙+嫩肉注入稳定差异，并同步下调当日配送。"""
+    batches = conn.execute(
+        "SELECT batch_no, date, source_code, slaughter_house_code FROM ext_qsfin_sc_purchases"
+    ).fetchall()
+    n = 0
+    day_delta: dict[tuple[str, str], float] = {}
+    for row in batches:
+        f = 1.0
+        if (row[3] or "") == "S013":
+            f -= 0.03    # 衢州飞云屠宰场：整体出肉偏低
+        if (row[2] or "") == "S016":
+            f -= 0.016   # 杭州牛源活牛批发行：活牛品质偏低
+        if f >= 0.999:
+            continue
+        batch_no, ds = row[0], row[1]
+        # 整批全部位等比缩放，保证汇总口径（按供应商/屠宰场）能看到稳定差异
+        cut_rows = conn.execute(
+            "SELECT cut, kg FROM ext_qsfin_sc_cut_output WHERE batch_no=?", (batch_no,)
+        ).fetchall()
+        for cr in cut_rows:
+            cut = cr[0]
+            old = float(cr[1] or 0)
+            new = round(old * f, 2)
+            conn.execute(
+                "UPDATE ext_qsfin_sc_cut_output SET kg=? WHERE batch_no=? AND cut=?",
+                (new, batch_no, cut),
+            )
+            n += 1
+            if ds:
+                day_delta[(ds, cut)] = day_delta.get((ds, cut), 0.0) + (old - new)
+    for (ds, cut), delta in day_delta.items():
+        left = delta
+        drows = conn.execute(
+            "SELECT id, kg FROM ext_qsfin_deliveries WHERE date=? AND cut=? ORDER BY id DESC",
+            (ds, cut),
+        ).fetchall()
+        for dr in drows:
+            if left <= 0.001:
+                break
+            kg = float(dr[1] or 0)
+            take = min(kg, left)
+            conn.execute("UPDATE ext_qsfin_deliveries SET kg=? WHERE id=?", (round(kg - take, 2), dr[0]))
+            left -= take
     return n
 
 

@@ -1,9 +1,13 @@
 # Chat instruction index · quanshi_finance / 采购闭环
 
 - Workspace: `D:\DesktopAgent\extensions\user\quanshi_finance`
-- Status: P2 已上线（67f9aba / 远程 b2816e0）；T007 write · P3 实施中
-- Current focus: P3 —— 胴体出肉量差异预警（理论 vs 实际、四级灯、阈值可维护）+ 应付账龄分档
+- Status: P3 已上线（2a8c292 / 远程 24f8567）；T008 write · P4 实施中
+- Current focus: P4 —— 出肉差异按「牛源/渠道/屠宰场」分段 + 驾驶舱 4 板块 tab（总览/管线/出肉差异/应付与账龄）
 - Mode next: write → 验收 review
+
+## P4 文档
+- chat/05-prd-p4-source-tabs.md（设计稿：归属字段 / 分段返回 / tabs / 验收）
+- chat/turns/T008-write.md（本轮索引包）
 
 ## P3 文档
 - chat/04-prd-p3-yield.md（设计稿：口径 / 阈值 / 工具 / 前端 / 验收）

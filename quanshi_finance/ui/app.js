@@ -1604,7 +1604,41 @@ async function saveOpeningDrawer() {
   } catch (err) { setStatus("op-status", String(err.message || err), "err"); }
 }
 
+let ckTab = "overview";
+let yvDim = "cut";
+let lastYield = null;
+let ckTabsReady = false;
+
+function switchCkTab(name) {
+  ckTab = name || "overview";
+  document.querySelectorAll("#ck-tabs .ck-tab").forEach((b) => b.classList.toggle("is-on", b.getAttribute("data-ck-tab") === ckTab));
+  document.querySelectorAll("[data-ck-pane]").forEach((p) => { p.hidden = p.getAttribute("data-ck-pane") !== ckTab; });
+}
+
+function bindCkTabs() {
+  if (ckTabsReady) return;
+  const tabs = $("ck-tabs");
+  if (tabs) {
+    tabs.querySelectorAll(".ck-tab").forEach((b) => {
+      b.addEventListener("click", () => switchCkTab(b.getAttribute("data-ck-tab")));
+    });
+  }
+  const dims = $("ck-yield-dims");
+  if (dims) {
+    dims.querySelectorAll("[data-yv-dim]").forEach((b) => {
+      b.addEventListener("click", () => {
+        yvDim = b.getAttribute("data-yv-dim") || "cut";
+        dims.querySelectorAll("[data-yv-dim]").forEach((x) => x.classList.toggle("is-on", x === b));
+        renderYieldPanel(lastYield || {});
+      });
+    });
+  }
+  ckTabsReady = true;
+}
+
 async function loadCockpit() {
+  bindCkTabs();
+  switchCkTab(ckTab);
   const rg = gRange();
   const d = await callTool("procurement_cockpit", { date_from: rg.date_from, date_to: rg.date_to });
   const h = d.hero || {};
@@ -1645,7 +1679,8 @@ async function loadCockpit() {
     $("ck-pipeline-note").textContent = u ? `另有 ${u} 批历史屠宰批次未挂 PO` : "";
   }
 
-  renderYieldPanel(d.yield || {});
+  lastYield = d.yield || {};
+  renderYieldPanel(lastYield);
 
   const pay = d.payable || {};
   const prs = pay.rows || [];
@@ -1742,19 +1777,55 @@ function renderYieldPanel(yv) {
     `<span class="chip chip--warn">关注<b>${counts.yellow || 0}</b></span>` +
     `<span class="chip chip--warn">预警<b>${counts.orange || 0}</b></span>` +
     `<span class="chip chip--danger">异常<b>${counts.red || 0}</b></span>`;
-  const cuts = (yv.cut_summary || []).slice(0, 6);
-  $("ck-yield-cuts").innerHTML = cuts.length ? `<table class="pe-table"><thead><tr>
-      <th class="text">部位</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
-    </tr></thead><tbody>${cuts.map((c) => `<tr>
-      <td class="text">${esc(c.cut)}</td><td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
-      <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
-      <td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td>
-    </tr>`).join("")}</tbody></table>` : "";
+  const dims = $("ck-yield-dims");
+  if (dims) dims.querySelectorAll("[data-yv-dim]").forEach((x) => x.classList.toggle("is-on", x.getAttribute("data-yv-dim") === yvDim));
+  if (yvDim === "source") {
+    const segs = yv.by_source || [];
+    $("ck-yield-cuts").innerHTML = segs.length ? `<table class="pe-table"><thead><tr>
+        <th class="text">牛源供应商</th><th class="text">渠道</th><th>批次</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+      </tr></thead><tbody>${segs.map((c) => `<tr>
+        <td class="text">${esc(c.name)}</td><td class="text">${esc(c.channel || "—")}</td><td>${num(c.batches, 0)}</td>
+        <td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
+        <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
+        <td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td>
+      </tr>`).join("")}</tbody></table>` : '<p class="muted">暂无该维度数据</p>';
+  } else if (yvDim === "channel") {
+    const segs = yv.by_channel || [];
+    $("ck-yield-cuts").innerHTML = segs.length ? `<table class="pe-table"><thead><tr>
+        <th class="text">渠道类型</th><th>批次</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+      </tr></thead><tbody>${segs.map((c) => `<tr>
+        <td class="text">${esc(c.name)}</td><td>${num(c.batches, 0)}</td>
+        <td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
+        <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
+        <td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td>
+      </tr>`).join("")}</tbody></table>` : '<p class="muted">暂无该维度数据</p>';
+  } else if (yvDim === "slaughter") {
+    const segs = yv.by_slaughter || [];
+    $("ck-yield-cuts").innerHTML = segs.length ? `<table class="pe-table"><thead><tr>
+        <th class="text">屠宰场</th><th>批次</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+      </tr></thead><tbody>${segs.map((c) => `<tr>
+        <td class="text">${esc(c.name)}</td><td>${num(c.batches, 0)}</td>
+        <td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
+        <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
+        <td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td>
+      </tr>`).join("")}</tbody></table>` : '<p class="muted">暂无该维度数据</p>';
+  } else {
+    const cuts = (yv.cut_summary || []).slice(0, 6);
+    $("ck-yield-cuts").innerHTML = cuts.length ? `<table class="pe-table"><thead><tr>
+        <th class="text">部位</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+      </tr></thead><tbody>${cuts.map((c) => `<tr>
+        <td class="text">${esc(c.cut)}</td><td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
+        <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
+        <td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td>
+      </tr>`).join("")}</tbody></table>` : '<p class="muted">暂无该维度数据</p>';
+  }
   const rows = (yv.rows || []).slice(0, 15);
   $("ck-yield-rows").innerHTML = rows.length ? `<table class="pe-table"><thead><tr>
-      <th class="text">批次</th><th class="text">日期</th><th>胴体kg</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+      <th class="text">批次</th><th class="text">日期</th><th class="text">牛源</th><th class="text">屠宰场</th><th>胴体kg</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
     </tr></thead><tbody>${rows.map((r) => `<tr class="pe-row" data-yv-batch="${esc(r.batch_no)}" title="点击查看分部位">
-      <td class="text">${esc(r.batch_no)}</td><td class="text">${esc(r.date)}</td><td>${num(r.carcass_kg, 1)}</td>
+      <td class="text">${esc(r.batch_no)}</td><td class="text">${esc(r.date)}</td>
+      <td class="text">${esc(r.source_name || "—")}</td><td class="text">${esc(r.slaughter_house_name || "—")}</td>
+      <td>${num(r.carcass_kg, 1)}</td>
       <td>${num(r.theory_kg, 1)}</td><td>${num(r.actual_kg, 1)}</td>
       <td class="${r.var_kg < 0 ? "yv-neg" : ""}">${num(r.var_kg, 1)}</td><td>${pct(r.var_rate)}</td>
       <td class="text">${yvTag(r.level, r.level_label)}</td><td>${money(r.amount_impact)}</td>
@@ -1769,7 +1840,8 @@ async function openYieldDetail(batchNo) {
     const d = await callTool("yield_variance_detail", { batch_no: batchNo });
     const b = d.batch || {};
     $("yv-drawer-title").textContent = `出肉差异 · ${b.batch_no || batchNo}`;
-    $("yv-drawer-sub").textContent = `${b.date || ""} · 胴体 ${num(b.carcass_kg, 1)} kg · 理论 ${num(b.theory_kg, 1)} / 实际 ${num(b.actual_kg, 1)} · 差异 ${num(b.var_kg, 2)} kg`;
+    const attr = d.attribution || b;
+    $("yv-drawer-sub").textContent = `${b.date || ""} · 胴体 ${num(b.carcass_kg, 1)} kg · 理论 ${num(b.theory_kg, 1)} / 实际 ${num(b.actual_kg, 1)} · 差异 ${num(b.var_kg, 2)} kg · 牛源：${attr.source_name || "—"}（${attr.channel || "—"}） · 屠宰场：${attr.slaughter_house_name || "—"}`;
     const cuts = d.cuts || [];
     const bp = d.byproduct || {};
     $("yv-drawer-body").innerHTML =

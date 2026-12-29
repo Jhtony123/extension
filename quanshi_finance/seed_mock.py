@@ -247,9 +247,32 @@ def _migrate(conn: sqlite3.Connection) -> None:
     scols = {r[1] for r in conn.execute("PRAGMA table_info(ext_qsfin_sc_purchases)")}
     for col, ddl in (("po_no", "TEXT NOT NULL DEFAULT ''"),
                      ("slaughter_no", "TEXT NOT NULL DEFAULT ''"),
-                     ("live_weight_kg", "REAL NOT NULL DEFAULT 0")):
+                     ("live_weight_kg", "REAL NOT NULL DEFAULT 0"),
+                     ("source_code", "TEXT NOT NULL DEFAULT ''"),
+                     ("source_name", "TEXT NOT NULL DEFAULT ''"),
+                     ("slaughter_house_code", "TEXT NOT NULL DEFAULT ''")):
         if scols and col not in scols:
             conn.execute(f"ALTER TABLE ext_qsfin_sc_purchases ADD COLUMN {col} {ddl}")
+    try:
+        conn.execute(
+            "UPDATE ext_qsfin_sc_purchases SET slaughter_house_code=("
+            "SELECT o.slaughter_house_code FROM ext_qsfin_slaughter_order o "
+            "WHERE o.slaughter_no=ext_qsfin_sc_purchases.slaughter_no) "
+            "WHERE (slaughter_house_code='' OR slaughter_house_code IS NULL) AND slaughter_no<>''"
+        )
+        conn.execute(
+            "UPDATE ext_qsfin_sc_purchases SET slaughter_house_code=supplier_code "
+            "WHERE (slaughter_house_code='' OR slaughter_house_code IS NULL) AND supplier_code IN "
+            "(SELECT code FROM ext_qsfin_suppliers WHERE supplier_type='屠宰分割')"
+        )
+        conn.execute(
+            "UPDATE ext_qsfin_sc_purchases SET source_code=("
+            "SELECT p.supplier_code FROM ext_qsfin_po p WHERE p.po_no=ext_qsfin_sc_purchases.po_no), "
+            "source_name=(SELECT p.supplier FROM ext_qsfin_po p WHERE p.po_no=ext_qsfin_sc_purchases.po_no) "
+            "WHERE (source_code='' OR source_code IS NULL) AND po_no<>''"
+        )
+    except Exception:
+        pass
     pcols = {r[1] for r in conn.execute("PRAGMA table_info(ext_qsfin_po)")}
     if pcols and "live_weight_kg" not in pcols:
         conn.execute("ALTER TABLE ext_qsfin_po ADD COLUMN live_weight_kg REAL NOT NULL DEFAULT 0")

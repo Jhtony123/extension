@@ -84,29 +84,49 @@
 
           <div class="subpage" data-subpage-panel="cockpit">
             <div class="strip" id="ck-range"></div>
-            <div class="ck-hero" id="ck-hero"></div>
-            <div class="stat-grid stat-grid--4" id="ck-kpis"></div>
-            <div class="panel"><h3>采购管线</h3><div class="pipe" id="ck-pipeline"></div><p class="muted" id="ck-pipeline-note"></p></div>
-            <div class="panel" id="ck-yield">
-              <div class="pe-toolbar">
-                <h3 style="margin:0">出肉量差异 · 理论 vs 实际</h3>
-                <button type="button" id="btn-yv-open" class="btn btn--sm">阈值</button>
-                <button type="button" id="btn-yv-list" class="btn btn--sm btn--ghost">全部批次</button>
-              </div>
-              <div class="strip" id="ck-yield-chips"></div>
-              <div class="strip" id="ck-yield-counts"></div>
-              <div id="ck-yield-cuts" class="table-wrap"></div>
-              <div id="ck-yield-rows" class="table-wrap"></div>
+            <div class="ck-tabs" id="ck-tabs">
+              <button type="button" class="ck-tab is-on" data-ck-tab="overview">总览</button>
+              <button type="button" class="ck-tab" data-ck-tab="pipeline">采购管线</button>
+              <button type="button" class="ck-tab" data-ck-tab="yield">出肉差异</button>
+              <button type="button" class="ck-tab" data-ck-tab="payable">应付与账龄</button>
             </div>
-            <div class="panel">
-              <div class="pe-toolbar">
-                <h3 style="margin:0">应付（按供应商，含期初）</h3>
-                <button type="button" id="btn-op-open" class="btn btn--sm">维护期初</button>
-              </div>
-              <div id="ck-payable" class="table-wrap"></div>
+            <div class="ck-pane" data-ck-pane="overview">
+              <div class="ck-hero" id="ck-hero"></div>
+              <div class="stat-grid stat-grid--4" id="ck-kpis"></div>
+              <div class="panel"><h3>红灯清单 <span class="muted">· 只看例外</span></h3><div id="ck-alerts"></div></div>
+              <div class="panel"><h3>近 30 天单头成本构成</h3><div id="ck-mix"></div></div>
             </div>
-            <div class="panel"><h3>红灯清单 <span class="muted">· 只看例外</span></h3><div id="ck-alerts"></div></div>
-            <div class="panel"><h3>近 30 天单头成本构成</h3><div id="ck-mix"></div></div>
+            <div class="ck-pane" data-ck-pane="pipeline" hidden>
+              <div class="panel"><h3>采购管线</h3><div class="pipe" id="ck-pipeline"></div><p class="muted" id="ck-pipeline-note"></p></div>
+            </div>
+            <div class="ck-pane" data-ck-pane="yield" hidden>
+              <div class="panel" id="ck-yield">
+                <div class="pe-toolbar">
+                  <h3 style="margin:0">出肉量差异 · 理论 vs 实际</h3>
+                  <button type="button" id="btn-yv-open" class="btn btn--sm">阈值</button>
+                  <button type="button" id="btn-yv-list" class="btn btn--sm btn--ghost">全部批次</button>
+                </div>
+                <div class="strip" id="ck-yield-chips"></div>
+                <div class="strip" id="ck-yield-counts"></div>
+                <div class="ck-subtabs" id="ck-yield-dims">
+                  <button type="button" class="ck-subtab is-on" data-yv-dim="cut">分部位</button>
+                  <button type="button" class="ck-subtab" data-yv-dim="source">牛源供应商</button>
+                  <button type="button" class="ck-subtab" data-yv-dim="channel">渠道类型</button>
+                  <button type="button" class="ck-subtab" data-yv-dim="slaughter">屠宰场</button>
+                </div>
+                <div id="ck-yield-cuts" class="table-wrap"></div>
+                <div id="ck-yield-rows" class="table-wrap"></div>
+              </div>
+            </div>
+            <div class="ck-pane" data-ck-pane="payable" hidden>
+              <div class="panel">
+                <div class="pe-toolbar">
+                  <h3 style="margin:0">应付（按供应商，含期初）</h3>
+                  <button type="button" id="btn-op-open" class="btn btn--sm">维护期初</button>
+                </div>
+                <div id="ck-payable" class="table-wrap"></div>
+              </div>
+            </div>
             <div class="pe-drawer-mask" id="op-drawer-mask" hidden></div>
             <aside class="pe-drawer" id="op-drawer" hidden aria-label="维护应付期初">
               <header class="pe-drawer__head">

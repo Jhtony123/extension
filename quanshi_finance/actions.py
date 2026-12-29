@@ -1412,7 +1412,8 @@ def _link_purchase_docs(conn: sqlite3.Connection, batch_no: str, date: str, scod
 
 def upsert_purchase(batch_no: str = "", date: str = "", supplier: str = "", carcass_kg: Any = None,
                     unit_price: Any = None, outputs: Any = None, note: str = "", supplier_code: str = "",
-                    processing_rate: Any = None, po_no: str = "", slaughter_no: str = "") -> dict:
+                    processing_rate: Any = None, po_no: str = "", slaughter_no: str = "",
+                    source_code: str = "", slaughter_house_code: str = "") -> dict:
     """采购日录入：整牛采购批次 + 分割出成（outputs 为 [{cut, kg}] 或 {'吊龙': 5.5, ...}）。
     processing_rate = 屠宰分割加工费（元/kg 胴体），留空取集团参数 sc_processing_rate；加工费另计为批次附加成本（total_cost 仍为胴体采购价）。"""
     date = (date or "").strip()
@@ -1486,13 +1487,36 @@ def upsert_purchase(batch_no: str = "", date: str = "", supplier: str = "", carc
             po_row = conn.execute("SELECT * FROM ext_qsfin_po WHERE po_no=?", (linked["po_no"],)).fetchone()
             if po_row:
                 _po_status(conn, po_row)
+        src = (source_code or "").strip()
+        shc = (slaughter_house_code or "").strip()
+        link_po = (linked or {}).get("po_no") or (po_no or "").strip()
+        if not src and link_po:
+            po_src = conn.execute("SELECT supplier_code, supplier FROM ext_qsfin_po WHERE po_no=?", (link_po,)).fetchone()
+            if po_src:
+                src = po_src["supplier_code"] or ""
+        if not shc and scode:
+            hs = conn.execute("SELECT supplier_type FROM ext_qsfin_suppliers WHERE code=?", (scode,)).fetchone()
+            if hs and hs["supplier_type"] == "屠宰分割":
+                shc = scode
+        src_name = ""
+        if src:
+            sn = conn.execute("SELECT name FROM ext_qsfin_suppliers WHERE code=?", (src,)).fetchone()
+            src_name = (sn["name"] if sn else "") or ""
+        try:
+            conn.execute(
+                "UPDATE ext_qsfin_sc_purchases SET source_code=?, source_name=?, slaughter_house_code=? WHERE batch_no=?",
+                (src, src_name, shc, batch_no),
+            )
+        except sqlite3.OperationalError:
+            pass
     link_txt = ""
     if linked and linked.get("po_no"):
         link_txt = f"，关联 {linked['po_no']}" + ("（自动）" if linked.get("auto") else "")
     return _ok(
         f"已保存采购批次 {batch_no}：胴体 {ck:g}kg × ¥{up:g} = 采购价 {total:,.2f} 元，加工费 ¥{prate:g}/kg（{pfee:,.2f} 元），出肉 {parts:g}kg，边角料 {float(offcut or 0):g}kg{link_txt}",
         {"batch_no": batch_no, "total_cost": total, "processing_rate": prate, "processing_fee": pfee,
-         "batch_total": round(total + pfee, 2), "linked": linked},
+         "batch_total": round(total + pfee, 2), "linked": linked,
+         "source_code": src, "slaughter_house_code": shc},
     )
 
 
@@ -2997,6 +3021,80 @@ def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: di
     return row, cut_rows
 
 
+YIELD_CHANNEL = {"活牛养殖": "活牛养殖直采", "活牛批发": "活牛批发", "牛肉批发": "牛肉批发"}
+
+
+def _yield_attr_maps(conn: sqlite3.Connection) -> tuple[dict, dict, dict]:
+    po_map = {r["po_no"]: r for r in rows(conn, "SELECT po_no, supplier_code, supplier FROM ext_qsfin_po")}
+    sl_map = {r["slaughter_no"]: r.get("slaughter_house_code") or "" for r in rows(conn, "SELECT slaughter_no, slaughter_house_code FROM ext_qsfin_slaughter_order")}
+    sup_map = {r["code"]: r for r in rows(conn, "SELECT code, name, supplier_type FROM ext_qsfin_suppliers")}
+    return po_map, sl_map, sup_map
+
+
+def _yield_attr(batch: dict, po_map: dict, sl_map: dict, sup_map: dict) -> dict:
+    po = po_map.get(batch.get("po_no") or "") or {}
+    source_code = (po.get("supplier_code") or "") or (batch.get("source_code") or "")
+    src = sup_map.get(source_code) or {}
+    source_name = src.get("name") or po.get("supplier") or batch.get("source_name") or "未归属"
+    source_type = src.get("supplier_type") or "未归属"
+    channel = YIELD_CHANNEL.get(source_type, "未归属")
+    sh = ""
+    sl_no = batch.get("slaughter_no") or ""
+    if sl_no and sl_map.get(sl_no):
+        sh = sl_map[sl_no]
+    if not sh:
+        sh = batch.get("slaughter_house_code") or ""
+    if not sh:
+        sc = batch.get("supplier_code") or ""
+        if (sup_map.get(sc) or {}).get("supplier_type") == "屠宰分割":
+            sh = sc
+    sh_name = (sup_map.get(sh) or {}).get("name") or "未指定"
+    return {
+        "source_code": source_code, "source_name": source_name, "source_type": source_type,
+        "channel": channel, "slaughter_house_code": sh, "slaughter_house_name": sh_name,
+    }
+
+
+def _yield_group(all_rows: list[dict], key_fn, th: dict, extra_fn=None) -> list[dict]:
+    groups: dict[str, dict] = {}
+    for r in all_rows:
+        key = key_fn(r) or "未归属"
+        g = groups.get(key)
+        if not g:
+            extra = extra_fn(r) if extra_fn else {}
+            g = {
+                "key": key, "name": extra.get("name") or key, "type": extra.get("type") or "",
+                "channel": extra.get("channel") or "",
+                "batches": 0, "carcass_kg": 0.0, "theory_kg": 0.0, "actual_kg": 0.0,
+                "amount_impact": 0.0, "counts": {"green": 0, "yellow": 0, "orange": 0, "red": 0},
+            }
+            groups[key] = g
+        g["batches"] += 1
+        g["carcass_kg"] += float(r.get("carcass_kg") or 0)
+        g["theory_kg"] += float(r.get("theory_kg") or 0)
+        g["actual_kg"] += float(r.get("actual_kg") or 0)
+        g["amount_impact"] += float(r.get("amount_impact") or 0)
+        lvl = r.get("level") or "green"
+        g["counts"][lvl] = g["counts"].get(lvl, 0) + 1
+    out = []
+    for g in groups.values():
+        theory = g["theory_kg"]
+        actual = g["actual_kg"]
+        var_kg = actual - theory
+        var_rate = (var_kg / theory) if theory else 0.0
+        level = _yield_level(var_kg, var_rate, th)
+        out.append({
+            "key": g["key"], "name": g["name"], "type": g["type"], "channel": g["channel"],
+            "batches": g["batches"], "carcass_kg": round(g["carcass_kg"], 2),
+            "theory_kg": round(theory, 2), "actual_kg": round(actual, 2),
+            "var_kg": round(var_kg, 2), "var_rate": round(var_rate, 4),
+            "level": level, "level_label": YIELD_LEVEL_LABEL[level],
+            "amount_impact": round(g["amount_impact"], 2), "counts": g["counts"],
+        })
+    out.sort(key=lambda x: x["amount_impact"])
+    return out
+
+
 def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to: str = "",
                          level: str = "", batch_no: str = "") -> dict:
     th = _yield_thresholds(conn)
@@ -3018,10 +3116,12 @@ def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to:
     for r in out_rows:
         by_batch.setdefault(r["batch_no"], {})[r["cut"]] = float(r["kg"] or 0)
 
+    po_map, sl_map, sup_map = _yield_attr_maps(conn)
     all_rows = []
     cut_acc: dict[str, dict] = {c["name"]: {"theory": 0.0, "actual": 0.0, "impact": 0.0} for c in meat_cuts}
     for b in batches:
         row, cut_rows = _yield_batch_row(b, by_batch.get(b["batch_no"]) or {}, meat_cuts, std, cost_map, th)
+        row.update(_yield_attr(b, po_map, sl_map, sup_map))
         all_rows.append(row)
         for cr in cut_rows:
             acc = cut_acc[cr["cut"]]
@@ -3067,10 +3167,28 @@ def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to:
         "counts": counts,
         "worst": [{k: w[k] for k in ("batch_no", "date", "var_kg", "var_rate", "level", "amount_impact")} for w in worst],
     }
+    by_source = _yield_group(
+        all_rows, lambda r: r.get("source_code") or "未归属", th,
+        lambda r: {"name": r.get("source_name") or "未归属", "type": r.get("source_type") or "", "channel": r.get("channel") or ""},
+    )
+    by_channel = _yield_group(
+        all_rows, lambda r: r.get("channel") or "未归属", th,
+        lambda r: {"name": r.get("channel") or "未归属", "type": "", "channel": r.get("channel") or "未归属"},
+    )
+    by_slaughter = _yield_group(
+        all_rows, lambda r: r.get("slaughter_house_code") or "未指定", th,
+        lambda r: {"name": r.get("slaughter_house_name") or "未指定", "type": "屠宰分割", "channel": ""},
+    )
+    worst_src = by_source[0] if by_source else None
+    summary["by_source_worst"] = (
+        {"name": worst_src["name"], "var_rate": worst_src["var_rate"], "level": worst_src["level"]}
+        if worst_src else None
+    )
     return {
         "thresholds": th, "std": std, "summary": summary,
         "rows": filtered[:300], "rows_total": len(filtered),
         "cut_summary": cut_summary,
+        "by_source": by_source, "by_channel": by_channel, "by_slaughter": by_slaughter,
     }
 
 
@@ -3100,6 +3218,9 @@ def yield_variance_detail(batch_no: str = "") -> dict:
         std, meat_cuts, cost_map = _yield_std(conn)
         cuts_out = {r["cut"]: float(r["kg"] or 0) for r in rows(conn, "SELECT cut, kg FROM ext_qsfin_sc_cut_output WHERE batch_no=?", (batch_no,))}
         row, cut_rows = _yield_batch_row(dict(b), cuts_out, meat_cuts, std, cost_map, th)
+        po_map, sl_map, sup_map = _yield_attr_maps(conn)
+        attr = _yield_attr(dict(b), po_map, sl_map, sup_map)
+        row.update(attr)
         carcass = float(b["carcass_kg"] or 0)
         cow_w = float(std["cow_weight_kg"] or 65) or 65.0
         off_std = 4.2 * carcass / cow_w
@@ -3112,4 +3233,4 @@ def yield_variance_detail(batch_no: str = "") -> dict:
             f"{batch_no} · 理论 {row['theory_kg']}kg / 实际 {row['actual_kg']}kg · "
             f"差异 {row['var_kg']:+.2f}kg（{row['var_rate']:+.1%}）· {row['level_label']}"
         )
-        return _ok(text, {"batch": row, "cuts": cut_rows, "byproduct": byproduct, "thresholds": th, "std": std})
+        return _ok(text, {"batch": row, "cuts": cut_rows, "byproduct": byproduct, "thresholds": th, "std": std, "attribution": attr})

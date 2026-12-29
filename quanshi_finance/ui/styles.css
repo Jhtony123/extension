@@ -320,3 +320,13 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .yv-neg { color: var(--danger); }
 .aging-hot { color: var(--danger); font-weight: 700; }
 #ck-yield-rows tbody tr.pe-row { cursor: pointer; }
+
+/* ---------- P4 驾驶舱分板块 ---------- */
+.ck-tabs { display: flex; gap: 6px; margin: 10px 0 4px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.ck-tab { background: transparent; border: 1px solid transparent; border-bottom: none; color: var(--fg-muted); padding: 8px 16px; font-size: 13px; cursor: pointer; border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.ck-tab:hover { color: var(--fg); }
+.ck-tab.is-on { color: var(--acid); border-color: var(--line); background: var(--s2); font-weight: 600; }
+.ck-pane[hidden] { display: none; }
+.ck-subtabs { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; }
+.ck-subtab { padding: 4px 12px; font-size: 12.5px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--fg-muted); cursor: pointer; }
+.ck-subtab.is-on { border-color: var(--acid); color: var(--acid); }

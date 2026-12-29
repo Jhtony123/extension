@@ -29,6 +29,7 @@ description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/�
 - **采购闭环 P1（v0.2.0，不做审批/权限）**：`procurement_cockpit` 看在途/待宰/在屠/在库/应付/超期 KPI 与红灯清单；`po_list` / `po_get` / `po_upsert` / `po_delete` 维护买牛订单（供应商限活牛养殖/活牛批发/牛肉批发）；`receive_upsert` 验收过磅并回写金额与活重差异；`slaughter_upsert` 登记送宰（屠宰场须屠宰分割类）；`payment_list` / `payment_upsert` 登记定金/尾款/加工费/运费（必须挂单、不得超应付余额，状态仅已付/已冲销）
 - **采购首页 P2（v0.3.0）**：`procurement_cockpit` 返回 hero / 4 卡 / pipeline / payable；`procurement_pipeline` 7 节点完成与卡住；`payable_by_supplier` = 期初 + 本期应付 − 已付；`opening_list` / `opening_upsert` 维护期初（仅活牛类与屠宰分割）；`inventory_balance` 派生结存（出成 − 三配）；`upsert_purchase` 可传 `po_no` / `slaughter_no`，不传则自动匹配送宰单
 - **出肉量差异 P3（v0.4.0）**：`yield_variance` 按批次比较理论出肉 vs 实际分割，四级灯（正常/关注/预警/异常）；`yield_variance_detail` 看分部位。阈值 `yield_var_green/yellow/red/min_kg` 可用 `set_param` 改。`payable_by_supplier` 每行带 aging 四档
+- **出肉差异来源分段 + 驾驶舱分板块 P4（v0.5.0）**：批次归属 `source_code`（牛源供应商）/ `slaughter_house_code`（屠宰场）；`yield_variance` 返回 `by_source` / `by_channel`（活牛养殖直采·活牛批发·牛肉批发）/ `by_slaughter` 三段汇总与每行归属字段，`yield_variance_detail` 带 `attribution`；`upsert_purchase` 可传 `source_code`、`slaughter_house_code`。`#/cockpit` 拆为 4 个板块 tab：总览（结论条 + 4 卡 + 红灯 + 成本构成）/ 采购管线 / 出肉差异（分部位·牛源供应商·渠道类型·屠宰场 四维切换）/ 应付与账龄
 
 ## 常用查询
 - 总览：`quanshi_finance__overview`（月营收/边际贡献率/三种 BEP/安全边际/日清灯号/红灯）

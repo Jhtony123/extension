@@ -213,7 +213,10 @@ CREATE TABLE IF NOT EXISTS ext_qsfin_sc_purchases (
   processing_fee REAL NOT NULL DEFAULT 0,
   offcut_kg REAL NOT NULL DEFAULT 0,
   meatball_kg REAL NOT NULL DEFAULT 0,
-  note TEXT NOT NULL DEFAULT ''
+  note TEXT NOT NULL DEFAULT '',
+  source_code TEXT NOT NULL DEFAULT '',
+  source_name TEXT NOT NULL DEFAULT '',
+  slaughter_house_code TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_qsfin_sc_date ON ext_qsfin_sc_purchases(date);
 
