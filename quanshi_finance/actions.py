@@ -2534,6 +2534,12 @@ def po_get(po_no: str = "") -> dict:
         sls = rows(conn, "SELECT * FROM ext_qsfin_slaughter_order WHERE po_no=? ORDER BY date, slaughter_no", (po_no,))
         pays = rows(conn, "SELECT * FROM ext_qsfin_payment WHERE doc_no=? ORDER BY date, pay_no", (po_no,))
         batches = rows(conn, "SELECT * FROM ext_qsfin_sc_purchases WHERE po_no=? ORDER BY date, batch_no", (po_no,))
+        for _b in batches:
+            _pk = float(conn.execute(
+                "SELECT COALESCE(SUM(kg),0) FROM ext_qsfin_sc_cut_output WHERE batch_no=?", (_b["batch_no"],)
+            ).fetchone()[0] or 0)
+            _b["parts_kg"] = round(_pk, 2)
+            _b["yield_rate"] = round(_pk / float(_b["carcass_kg"]), 4) if _b["carcass_kg"] else 0
         return _ok(
             f"{po_no} · {prog['text']}",
             {
@@ -3171,8 +3177,8 @@ PIPE_NODES = [
     ("po", "买牛 PO", "po"),
     ("receive", "活牛验收", "po"),
     ("slaughter", "送宰", "po"),
-    ("cut", "屠宰分割", "purchase-entry"),
-    ("fee", "加工费", "purchase-entry"),
+    ("cut", "屠宰分割", "po"),
+    ("fee", "加工费", "po"),
     ("stock", "入库", "supply"),
     ("settled", "结算", "po"),
 ]

@@ -61,7 +61,8 @@ update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘
 
 ## 5. 管理页（ui.mode=custom · 五入口 + 子页 subtabs，v0.3 信息架构）
 顶层入口（ui.pages）：`#/overview` 总览 · `#/purchase` 采购 · `#/store` 门店 · `#/base` 基础数据 · `#/guide` 口径说明
-子页（hash 可直达）：overview | cockpit, po, purchase-entry, payments, suppliers, supply | stores, store-entry, daily, channels, bep, tier | base-stores, bom, atlas, wholecow, params, data | guide
+子页（hash 可直达）：overview | cockpit, po, payments, suppliers, supply | stores, store-entry, daily, channels, bep, tier | base-stores, bom, atlas, wholecow, params, data | guide
+（v0.19.0 起 `purchase-entry` 页已撤：分割批次录入改为采购订单抽屉内的「分割批次 · 出成」小节，无 PO 的补录走 出肉差异页「＋ 补录批次」按钮；`upsert_purchase` 工具与后端不变）
 
 ### 5.1 全局年 / 月 / 日 维度（顶栏筛选条）
 - `period_list`：有数据的年/月/日（来自门店日报）；驱动顶栏全局筛选条
@@ -174,3 +175,6 @@ P17（v0.17.0）：采购订单建模修正。① 阶段推导从「有无一条
 
 
 P18（v0.18.0）：牛只台账（逐头）。新增表 `ext_qsfin_animal(animal_no 主键=占位号 PO 号-序号, po_no, seq, ear_tag, recv_no, live_weight_kg, slaughter_no, batch_no, carcass_kg, note)`，索引 po_no / batch_no；PO 保存（LIVE）时 `_animals_sync` 按 head_count 补齐占位牛只（幂等，删多余的空占位）；首启 / 旧库由 `_animals_backfill` 按 PO→验收→送宰→批次日期顺序一次性分配（已有台账则跳过）。状态派生：无验收单=在途 TRANSIT，有验收单=待宰 WAITING，有送宰单=在屠 SLAUGHTER，有批次=已分割 CUT，批次已有分割出成=已入库 STOCK。`receive_upsert` 追加 `animals`（JSON 数组或「每行 耳标 活重」文本，条数=验收头数，耳标不可重复；不传按头均活重挂占位号）；`slaughter_upsert` 追加 `animals`（指定 animal_no/耳标，不传按 seq 取）；`upsert_purchase` 追加 `animal_weights`（逐头胴体重，条数=该批头数；不传默认一批 1 头、胴体重=批次 carcass_kg/头数）。`_batch_heads_map` 改为优先逐头：该 PO 有台账则批次头数=挂的牛只数（未挂批次按 1 头兜底），无台账才走旧送宰单分摊。新工具 `animal_list(po_no,status,q)`（rows + counts + statuses，单头成本 live_cost = 活重×单价（按头计价则单价）+ 胴体×约定加工费率，cost_est 合计）、`animal_update(animal_no, ear_tag, live_weight_kg, carcass_kg, note)`；`po_get` 增 `animals`，`procurement_cockpit` 增 `animals` 各状态头数。前端：驾驶舱「牛只位置」卡（`.stat--go`）点击 → 牛只台账抽屉（状态 chip 筛选，点 PO 号跳订单）；采购订单抽屉增「牛只台账」表；验收表单增「逐头登记（可选）」文本域。口径：一批多头须在批次录入时用 `animal_weights` 逐个给出（或 animal_update 补录），默认一批一头。工具总数 58（只追加，不改旧签名）。
+
+
+P19（v0.19.0）：撤掉「采购日录入」标签，分割批次并入采购订单链路。① `GROUPS.purchase.subs` 去掉 `purchase-entry`（6→5），移除 `loaders.purchase-entry` / `loadPurchaseEntry` / `loadPurchaseList` / `peBatches`；`#pe-list`、`#pe-summary-strip`、`#pe-filter-*`、`#btn-pe-new` 随面板一起删；`#pe-drawer` 从 subpage 面板移到 section 顶层常驻。② 采购订单抽屉新增「分割批次 · 出成」小节（`#po-batch-box`）：列出该 PO 的 `batches`（批次号/日期/胴体/单价/加工费/出成率），行内「编辑」→ `editBatch(batchNo)`（`sc_batches` 取含 outputs 的完整批次再开抽屉），「＋ 录入分割批次」→ `openPurchaseDrawer(null, {po_no, supplier_code, date})`，`#pe-po` 自动填当前 PO 并禁用（`peFromPo`），保存后回到该 PO 抽屉并刷新；从出肉差异页「＋ 补录批次」（`#btn-yv-add`，原 `#btn-yv-list` 跳转已删）进入时 `peFromPo` 为空，可自由选 PO 或留空自动匹配。③ `PIPE_NODES` 的 cut / fee 节点 `go` 由 `purchase-entry` 改为 `po`。④ 采购订单抽屉内的验收/送宰/分割/付款四段对外不变，工具签名与后端零改动。

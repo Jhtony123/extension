@@ -79,7 +79,6 @@
             <button type="button" class="subtab" data-subpage="cockpit" data-ck="payable">应付与账龄</button>
             <span class="subtabs__sep" aria-hidden="true"></span>
             <button type="button" class="subtab" data-subpage="po">采购订单</button>
-            <button type="button" class="subtab" data-subpage="purchase-entry">采购日录入</button>
             <button type="button" class="subtab" data-subpage="payments">付款台账</button>
             <button type="button" class="subtab" data-subpage="suppliers">供应商管理</button>
             <button type="button" class="subtab" data-subpage="supply">供应链总览</button>
@@ -100,7 +99,7 @@
                 <div class="pe-toolbar">
                   <h3 style="margin:0">出肉量差异 · 理论 vs 实际</h3>
                   <button type="button" id="btn-yv-open" class="btn btn--sm">阈值</button>
-                  <button type="button" id="btn-yv-list" class="btn btn--sm btn--ghost">全部批次</button>
+                  <button type="button" id="btn-yv-add" class="btn btn--sm btn--ghost" title="无采购订单的历史批次 / 补录分割出成">＋ 补录批次</button>
                 </div>
                 <div class="yv-chips-row">
                   <div class="strip" id="ck-yield-chips"></div>
@@ -315,19 +314,7 @@
             </div>
           </div>
 
-          <div class="subpage" data-subpage-panel="purchase-entry" hidden>
-            <div class="strip" id="pe-summary-strip"></div>
-            <p id="pe-summary-status" class="status"></p>
-            <div class="panel pe-list-panel">
-              <div class="pe-toolbar">
-                <button type="button" id="btn-pe-new" class="btn btn--primary">＋ 新增采购批次</button>
-                <select id="pe-filter-supplier" class="input" title="按供应商筛选"></select>
-                <input id="pe-filter-q" class="input" placeholder="搜索批次号 / 备注" />
-                <span class="muted pe-count" id="pe-count"></span>
-              </div>
-              <div id="pe-list" class="table-wrap"></div>
-            </div>
-            <div class="pe-drawer-mask" id="pe-drawer-mask" hidden></div>
+          <div class="pe-drawer-mask" id="pe-drawer-mask" hidden></div>
             <aside class="pe-drawer" id="pe-drawer" hidden aria-label="采购批次详情">
               <header class="pe-drawer__head">
                 <div>
@@ -369,10 +356,9 @@
                 </span>
               </footer>
             </aside>
-          </div>
 
           <div class="subpage" data-subpage-panel="suppliers" hidden>
-            <p class="muted">供应商主数据（全部类型：屠宰分割 / 牛肉批发 / 蔬菜配送 / 调味干货 / 酒水饮料 / 包材耗材 / 冷链物流 / 设备维修 / 布草洗涤 / 物业服务 / 系统服务 …）。采购日录入的「供应商」下拉即来自这里；后续接入 POS / 采购台账 / 对账单时，以供应商编码作为主数据键。</p>
+            <p class="muted">供应商主数据（全部类型：屠宰分割 / 牛肉批发 / 蔬菜配送 / 调味干货 / 酒水饮料 / 包材耗材 / 冷链物流 / 设备维修 / 布草洗涤 / 物业服务 / 系统服务 …）。分割批次录入的「供应商」下拉即来自这里；后续接入 POS / 采购台账 / 对账单时，以供应商编码作为主数据键。</p>
             <div class="strip" id="sup-strip"></div>
             <div class="panel">
               <h3>供应商清单（改字段自动保存）</h3>
@@ -665,7 +651,7 @@
             <ul class="doc-list">
               <li><b>基础数据</b>（底层）：门店档案（每家门店一套：门店信息 + 独立经营参数）、菜单与 BOM、部位参数与图谱、整牛分割、集团参数（供应链 / 整牛 / 阈值，所有门店共用）</li>
               <li><b>总览</b>：年 / 月 / 日维度汇总集团营业、供应链、门店对比</li>
-              <li><b>采购</b>：供应链总览 + 采购日录入（整牛批次 / 分割出成）；配送按日 × 时段 × 门店</li>
+              <li><b>采购</b>：采购驾驶舱（总览 / 出肉差异 / 应付账龄）+ 采购订单（下单→验收→送宰→分割出成→付款，一条链路）+ 付款台账 + 供应商管理 + 供应链总览；配送按日 × 时段 × 门店</li>
               <li><b>门店</b>：多门店对比 + 门店日录入（营业额 / 客流）+ 日清对账 + 渠道穿透 + BEP 模型</li>
             </ul>
           </div>
