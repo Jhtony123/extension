@@ -399,6 +399,70 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 }
 .ck-yv-col { min-width: 0; }
 .yv-cap { font-size: 12px; color: var(--fg-muted); margin: 6px 0 4px; letter-spacing: .02em; }
+.yv-chips-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 10px; }
+.yv-chips-row .strip { margin-bottom: 0; }
+
+/* ---------- P7 全屏信息密度优化（≥1500px） ---------- */
+@media (min-width: 1500px) {
+  /* 1) 顶部留白压缩：标题区变紧凑，数据区整体上移 */
+  .head { padding: 10px 0 8px; align-items: center; }
+  .eyebrow { margin-bottom: 2px; font-size: 11px; }
+  h1 { font-size: 22px; }
+  .sub { margin-top: 2px; font-size: 12px; }
+  .period-bar { padding: 6px 10px; margin-top: 6px; }
+  .period-bar__hint { max-width: none; }
+  .ext-nav { padding: 6px 0; }
+  main { padding-top: 10px; }
+
+  /* 2) 页面标题 + 说明 + 子页 tab 合到同一行：标题与说明在左、tab 靠右 */
+  section[data-group]:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 18px;
+    align-items: center;
+  }
+  section[data-group] > .page-head { margin-bottom: 8px; }
+  section[data-group] > .page-head h2 { display: inline; margin-right: 12px; font-size: 20px; }
+  section[data-group] > .page-head .muted { display: inline; font-size: 12px; }
+  section[data-group] > .subtabs { grid-column: 2; grid-row: 1; justify-self: end; margin: 0 0 8px; flex-wrap: nowrap; }
+  section[data-group] > :not(.page-head):not(.subtabs) { grid-column: 1 / -1; }
+
+  /* 3) 驾驶舱：期间 chip 与板块 tab 同一行；正文满宽 */
+  [data-subpage-panel="cockpit"]:not([hidden]) {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    column-gap: 12px;
+  }
+  [data-subpage-panel="cockpit"] > #ck-tabs { grid-column: 1; grid-row: 1; margin: 0 0 8px; border-bottom-color: var(--line); }
+  [data-subpage-panel="cockpit"] > #ck-range { grid-column: 3; grid-row: 1; justify-self: end; margin: 0 0 8px; }
+  [data-subpage-panel="cockpit"] > #ck-range .chip { padding: 4px 10px; }
+  [data-subpage-panel="cockpit"] > .ck-pane { grid-column: 1 / -1; }
+  [data-subpage-panel="cockpit"] > .pe-drawer-mask,
+  [data-subpage-panel="cockpit"] > .pe-drawer { grid-column: 1 / -1; }
+
+  /* 4) 信息密度：数字与正文放大一档，宽屏不再显得稀 */
+  .stat { padding: 14px 18px; }
+  .stat__label { font-size: 12.5px; }
+  .stat__num { font-size: 28px; }
+  .stat__hint { font-size: 12px; }
+  .ck-hero { font-size: 15px; padding: 13px 18px; }
+  .panel { padding: 16px 20px; }
+  .panel h3 { font-size: 16px; }
+  table { font-size: 13px; }
+  .chip { padding: 5px 12px; }
+  .chip b { font-size: 15px; }
+}
+
+/* 超宽（≥1900px）：总览 3 区块更饱满；出肉差异右表更宽 */
+@media (min-width: 1900px) {
+  .ck-pane[data-ck-pane="overview"]:not([hidden]) {
+    grid-template-columns: minmax(0, 2.35fr) minmax(380px, 1fr);
+  }
+  .stat__num { font-size: 30px; }
+  .alt-grid { grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); }
+  .ck-yv-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.38fr); }
+}
 /* 窄屏保留原有行为：单列、较小卡片 */
 @media (max-width: 1100px) {
   .alt-grid { grid-template-columns: 1fr; }
