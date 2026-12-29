@@ -2998,7 +2998,17 @@ def _yield_direction(var_kg: float, level: str) -> str:
     return "少出" if float(var_kg or 0) < 0 else "多出"
 
 
+COST_ALLOC_METHODS = {
+    1: ("coef", "系数法（经验系数 exp_coef，默认）"),
+    2: ("rel", "售价法（按部位售价 price_menu 分摊）"),
+    3: ("avg", "均摊法（按出成 kg 平均分摊）"),
+}
+
+
 def _yield_std(conn: sqlite3.Connection) -> tuple[dict, list[dict], dict]:
+    """标准口径 + 三种成本分摊下的部位单位成本（元/kg）。
+    分摊方法由集团参数 cost_alloc_method 决定：1 系数法 / 2 售价法 / 3 均摊法。
+    系数法：部位单位成本 = 可分摊成本 ÷ Σ(cow_kg×exp_coef) × exp_coef。"""
     _meta, pm, _ch, cuts = _load_core(conn)
     cow_w = float(pm.get("cow_weight_kg") or 65) or 65.0
     meat_cuts = [c for c in cuts if c.get("name") != YIELD_OFFCUT and float(c.get("cow_kg") or 0) > 0]
@@ -3006,8 +3016,23 @@ def _yield_std(conn: sqlite3.Connection) -> tuple[dict, list[dict], dict]:
     std_rate = std_cut / cow_w if cow_w else 0.0
     offcuts = rows(conn, "SELECT * FROM ext_qsfin_offcuts ORDER BY sort")
     wc = compute.whole_cow(pm, cuts, offcuts)
-    cost_map = {r["name"]: float(r.get("unit_cost_rel") or 0) for r in (wc.get("rows") or [])}
-    std = {"cow_weight_kg": cow_w, "std_cut_kg": round(std_cut, 2), "std_rate": round(std_rate, 4)}
+    wrows = wc.get("rows") or []
+    rel_map = {r["name"]: float(r.get("unit_cost_rel") or 0) for r in wrows}
+    coef_map_u = {r["name"]: float(r.get("unit_cost_coef") or 0) for r in wrows}
+    coef_of = {r["name"]: float(r.get("exp_coef") or 0) for r in wrows}
+    avg_u = (float(wc.get("allocable") or 0) / float(wc.get("parts_kg") or 0)) if wc.get("parts_kg") else 0.0
+    avg_map = {k: avg_u for k in rel_map}
+    try:
+        method_no = int(float(pm.get("cost_alloc_method") or 1))
+    except Exception:
+        method_no = 1
+    if method_no not in COST_ALLOC_METHODS:
+        method_no = 1
+    method_key, method_label = COST_ALLOC_METHODS[method_no]
+    cost_map = {"coef": coef_map_u, "rel": rel_map, "avg": avg_map}[method_key]
+    std = {"cow_weight_kg": cow_w, "std_cut_kg": round(std_cut, 2), "std_rate": round(std_rate, 4),
+           "cost_method": method_no, "cost_method_key": method_key, "cost_method_label": method_label,
+           "unit_cost_coef": coef_map_u, "unit_cost_rel": rel_map, "unit_cost_avg": round(avg_u, 2)}
     return std, meat_cuts, cost_map
 
 
@@ -3038,7 +3063,10 @@ def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: di
             "rate_gap_pp": round((act_cut_rate - std_cut_rate) * 100, 2),
             "var_kg": round(var_cut, 2), "var_rate": round(rate_cut, 4),
             "level": lvl, "level_label": YIELD_LEVEL_LABEL[lvl],
-            "unit_cost": round(uc, 2), "amount_impact": round(impact, 2),
+            "exp_coef": round(float(c.get("exp_coef") or 0), 2),
+            "unit_cost": round(uc, 2),
+            "theory_cost": round(theory_cut * uc, 2), "actual_cost": round(actual_cut * uc, 2),
+            "amount_impact": round(impact, 2),
         })
     var_kg = actual - theory
     var_rate = (var_kg / theory) if theory else 0.0
@@ -3246,12 +3274,16 @@ def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to:
         lvl = _yield_level(vk, vr, th)
         std_cut_rate = (float(c.get("cow_kg") or 0) / float(std["cow_weight_kg"] or 65)) if std["cow_weight_kg"] else 0.0
         act_cut_rate = (a / carcass_kg) if carcass_kg else 0.0
+        uc = float(cost_map.get(c["name"]) or 0)
         cut_summary.append({
             "cut": c["name"], "theory_kg": round(t, 2), "actual_kg": round(a, 2),
             "theory_rate": round(std_cut_rate, 4), "actual_rate": round(act_cut_rate, 4),
             "rate_gap_pp": round((act_cut_rate - std_cut_rate) * 100, 2),
             "var_kg": round(vk, 2), "var_rate": round(vr, 4),
             "level": lvl, "level_label": YIELD_LEVEL_LABEL[lvl],
+            "exp_coef": round(float(c.get("exp_coef") or 0), 2),
+            "unit_cost": round(uc, 2),
+            "theory_cost": round(t * uc, 2), "actual_cost": round(a * uc, 2),
             "amount_impact": round(acc["impact"], 2),
         })
     cut_summary.sort(key=lambda x: x["amount_impact"])
@@ -3274,6 +3306,8 @@ def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to:
         "cost_per_kg_actual": round(sum_cost / actual_kg, 2) if actual_kg else 0.0,
         "cost_per_kg_theory": round(sum_cost / theory_kg, 2) if theory_kg else 0.0,
         "counts": counts,
+        "cost_method": std["cost_method"], "cost_method_key": std["cost_method_key"],
+        "cost_method_label": std["cost_method_label"], "unit_cost_avg": std["unit_cost_avg"],
         "worst": [{k: w[k] for k in ("batch_no", "date", "var_kg", "var_rate", "level", "amount_impact")} for w in worst],
     }
     by_source = _yield_group(
@@ -3298,6 +3332,7 @@ def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to:
         "rows": filtered[:300], "rows_total": len(filtered),
         "cut_summary": cut_summary,
         "by_source": by_source, "by_channel": by_channel, "by_slaughter": by_slaughter,
+        "cost_alloc_methods": [{"no": k, "key": v[0], "label": v[1]} for k, v in COST_ALLOC_METHODS.items()],
     }
 
 

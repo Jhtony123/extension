@@ -32,6 +32,7 @@ description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/�
 - **出肉差异来源分段 + 驾驶舱分板块 P4（v0.5.0）**：批次归属 `source_code`（牛源供应商）/ `slaughter_house_code`（屠宰场）；`yield_variance` 返回 `by_source` / `by_channel`（活牛养殖直采·活牛批发·牛肉批发）/ `by_slaughter` 三段汇总与每行归属字段，`yield_variance_detail` 带 `attribution`；`upsert_purchase` 可传 `source_code`、`slaughter_house_code`。`#/cockpit` 拆为 4 个板块 tab：总览（结论条 + 4 卡 + 红灯 + 成本构成）/ 采购管线 / 出肉差异（分部位·牛源供应商·渠道类型·屠宰场 四维切换）/ 应付与账龄
 - **红灯清单卡片化 P5（v0.6.0）**：`procurement_cockpit` 的 `alert_groups` 按类目（出肉异常 / 应付超期 / 活重差异 / 屠宰率）分组，带 count / danger / warn / amount / items；`alert_summary` 给 total / danger / warn / kinds；告警自带 doc_no / party / amount / rate。页面按类目卡片呈现，严重红 / 关注黄，默认每类预览 4 条可展开、可折叠类目
 - **宽屏自适应 P6（v0.7.0）**：页面容器由 1180px 固定上限改为流式（最大 2200px）；浏览器最大化时 ≥1400px 总览「红灯清单 + 成本构成」并排、≥1500px 出肉差异「维度汇总 + 批次明细」并排，≤1100px 回落单列
+- **部位成本分摊 P11（v0.12.0）**：集团参数 `cost_alloc_method`（1 系数法 exp_coef 默认 / 2 售价法 / 3 均摊法）；分部位表与明细抽屉带 系数、单位成本、理论成本、实际成本；单位成本 = 可分摊成本 ÷ Σ(cow_kg×exp_coef) × exp_coef
 - **出肉成本 P10（v0.11.0）**：出肉差异的批次 / 分组 / summary 都带成本金额（purchase_cost 采购额、processing_fee 加工费、total_cost 总成本、cost_per_head 单头成本、cost_per_kg_carcass、cost_per_kg_actual 实际出成成本/kg、cost_per_kg_theory、cost_gap_per_kg）；页面「出肉差异」与明细抽屉展示单头成本、实际出成成本
 - **出肉数量与出肉率 P9（v0.10.0）**：出肉差异的批次/分组/summary 都有 `heads`、`carcass_per_head`；分部位有 `theory_rate`（标准出肉率 = 部位 cow_kg ÷ cow_weight_kg）、`actual_rate`（实际出成 ÷ 该批胴体）、`rate_gap_pp`；明细抽屉展示 头数 / 胴体 / 出肉率 / 偏差 与口径说明
 - **出肉差异点击联动 P8（v0.9.0）**：出肉差异板块里点等级 chip 或维度汇总行可筛选下方批次明细（带筛选条与清除）；红灯「出肉异常」条目点击直接跳转并打开该批分部位；`yield_variance` 每行新增 `cuts_bad`（非绿灯部位名）

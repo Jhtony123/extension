@@ -5,7 +5,7 @@
 - id：`quanshi_finance`
 - 激活：会话输入 `/ext:quanshi_finance`
 - 独立页：`http://127.0.0.1:8765/extensions/quanshi_finance/ui/`
-- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.11.0）
+- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.12.0）
 - 数据：`data/extensions/quanshi_finance/plugin.db`（表前缀 `ext_qsfin_`，含采购闭环 P1/P2 表）
 
 ## 功能范围
@@ -70,6 +70,7 @@ sqlite3 <DesktopAgent>\data\extensions\quanshi_finance\plugin.db ".read quanshi_
 
 ## 变更记录
 
+- 2026-12-29 · v0.12.0 · P11 部位成本系数分摊：新增集团参数 `cost_alloc_method`（1 系数法 exp_coef 默认 / 2 售价法 price_menu / 3 均摊法）；分部位表与明细抽屉增「系数 / 单位成本 / 理论成本 / 实际成本」列；阈值抽屉可选分摊方法
 - 2026-12-29 · v0.11.0 · P10 出肉差异补「成本金额」：批次/分组/summary 加 purchase_cost / processing_fee / total_cost / cost_per_head / cost_per_kg_carcass / cost_per_kg_actual / cost_per_kg_theory / cost_gap_per_kg；明细抽屉与列表新增单头成本、实际出成成本列
 - 2026-12-29 · v0.10.0 · P9 出肉差异补「牛只数 + 出肉率」：批次/分组/summary 加 heads、carcass_per_head；分部位加 标准出肉率 theory_rate、实际出肉率 actual_rate、偏差 rate_gap_pp；批次明细抽屉放宽到 900px 并加口径说明；明细表增加 头数/出成率列
 - 2026-12-29 · v0.9.0 · P8 出肉差异点击联动：等级 chip / 维度汇总行 → 筛选批次明细（含筛选条与清除）；红灯「出肉异常」条目 → 跳到出肉差异并打开该批分部位抽屉；批次行新增 cuts_bad

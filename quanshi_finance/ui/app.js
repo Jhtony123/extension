@@ -1872,6 +1872,7 @@ function renderYieldPanel(yv) {
     `<span class="chip">采购成本<b>${money(s.total_cost)}</b></span>` +
     `<span class="chip">单头成本<b>${money(s.cost_per_head)}</b></span>` +
     `<span class="chip">实际出成成本<b>${money(s.cost_per_kg_actual)}/kg</b></span>` +
+    `<span class="chip" title="集团参数 cost_alloc_method：1 系数法 / 2 售价法 / 3 均摊法">成本口径<b>${esc((s.cost_method_label || "系数法").split("（")[0])}</b></span>` +
     `<span class="chip">理论出成率<b>${pct(std.std_rate, 1)}</b></span>` +
     `<span class="chip">实际出成率<b>${pct(s.actual_rate, 1)}</b>（${num(s.rate_gap_pp, 1)}pp）</span>` +
     `<span class="chip">差异<b class="${(s.var_kg || 0) < 0 ? "yv-neg" : ""}">${num(s.var_kg, 1)} kg（${pct(s.var_rate)}）</b></span>` +
@@ -1929,16 +1930,20 @@ function renderYieldPanel(yv) {
         <td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td>
       </tr>`).join("")}</tbody></table>` : '<p class="muted">暂无该维度数据</p>';
   } else {
-    const cuts = (yv.cut_summary || []).slice(0, 6);
+    const cuts = (yv.cut_summary || []);
     $("ck-yield-cuts").innerHTML = cuts.length ? `<table class="pe-table"><thead><tr>
-        <th class="text">部位</th><th>标准出肉率</th><th>实际出肉率</th><th>偏差</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+        <th class="text">部位</th><th title="经验系数 exp_coef（可在「部位成本」维护）">系数</th><th>标准出肉率</th><th>实际出肉率</th><th>偏差</th><th>单位成本</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>理论成本</th><th>实际成本</th><th>成本差异</th>
       </tr></thead><tbody>${cuts.map((c) => `<tr class="pe-row yv-pick ${yvPickOn("cut", c.cut) ? "is-on" : ""}" data-yv-pick="cut" data-yv-key="${esc(c.cut)}" data-yv-label="${esc(c.cut)}" title="点击筛选下方该部位非正常的批次">
-        <td class="text">${esc(c.cut)}</td><td>${pct(c.theory_rate, 2)}</td><td>${pct(c.actual_rate, 2)}</td>
+        <td class="text">${esc(c.cut)}</td><td>${num(c.exp_coef, 2)}</td><td>${pct(c.theory_rate, 2)}</td><td>${pct(c.actual_rate, 2)}</td>
         <td class="${(c.rate_gap_pp || 0) < 0 ? "yv-neg" : ""}">${num(c.rate_gap_pp, 2)}pp</td>
+        <td>${money(c.unit_cost)}</td>
         <td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
         <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
-        <td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td>
-      </tr>`).join("")}</tbody></table>` : '<p class="muted">暂无该维度数据</p>';
+        <td class="text">${yvTag(c.level, c.level_label)}</td>
+        <td>${money(c.theory_cost)}</td><td>${money(c.actual_cost)}</td>
+        <td class="${(c.amount_impact || 0) < 0 ? "yv-neg" : ""}">${money(c.amount_impact)}</td>
+      </tr>`).join("")}</tbody></table>
+      <p class="muted" style="margin:6px 0 0">成本口径：<b>${esc((yv.summary && yv.summary.cost_method_label) || "系数法")}</b> · 单位成本 = 可分摊成本 ÷ Σ(部位标准出成 × 系数) × 系数（元/kg 出成）；理论/实际成本 = 理论/实际 kg × 单位成本；成本差异 = 实际成本 − 理论成本（负数=少出肉造成的成本损失）。</p>` : '<p class="muted">暂无该维度数据</p>';
   }
   $("ck-yield-cuts").querySelectorAll("[data-yv-pick]").forEach((tr) => {
     tr.addEventListener("click", () => {
@@ -1999,6 +2004,7 @@ async function openYieldDetail(batchNo) {
     $("yv-drawer-sub").textContent = `${b.date || ""} · ${num(b.heads, 0)} 头 · 胴体 ${num(b.carcass_kg, 1)} kg（头均 ${num(b.carcass_per_head, 1)}） · 理论 ${num(b.theory_kg, 1)} / 实际 ${num(b.actual_kg, 1)} · 差异 ${num(b.var_kg, 2)} kg · 牛源：${attr.source_name || "—"}（${attr.channel || "—"}） · 屠宰场：${attr.slaughter_house_name || "—"}`;
     const cuts = d.cuts || [];
     const bp = d.byproduct || {};
+    const std = d.std || {};
     $("yv-drawer-body").innerHTML =
       `<div class="strip"><span class="chip">牛只数<b>${num(b.heads, 0)} 头</b></span>` +
       `<span class="chip">胴体<b>${num(b.carcass_kg, 1)} kg</b></span>` +
@@ -2017,15 +2023,19 @@ async function openYieldDetail(batchNo) {
       `<span class="chip">理论出成成本<b>${money(b.cost_per_kg_theory)}/kg</b></span>` +
       `<span class="chip ${(b.cost_gap_per_kg || 0) > 0 ? "chip--danger" : ""}">实际出成成本<b>${money(b.cost_per_kg_actual)}/kg</b>（${num(b.cost_gap_per_kg, 2)}）</span>` +
       `</div>` +
-      `<table class="pe-table"><thead><tr><th class="text">部位</th><th>标准出肉率</th><th>实际出肉率</th><th>偏差</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th></tr></thead><tbody>` +
+      `<table class="pe-table"><thead><tr><th class="text">部位</th><th>系数</th><th>标准出肉率</th><th>实际出肉率</th><th>偏差</th><th>单位成本</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th>理论成本</th><th>实际成本</th><th class="text">等级</th><th>金额影响</th></tr></thead><tbody>` +
       cuts.map((c) => `<tr><td class="text">${esc(c.cut)}</td>` +
+        `<td>${num(c.exp_coef, 2)}</td>` +
         `<td>${pct(c.theory_rate, 2)}</td><td>${pct(c.actual_rate, 2)}</td>` +
         `<td class="${(c.rate_gap_pp || 0) < 0 ? "yv-neg" : ""}">${num(c.rate_gap_pp, 2)}pp</td>` +
+        `<td>${money(c.unit_cost)}</td>` +
         `<td>${num(c.theory_kg, 2)}</td><td>${num(c.actual_kg, 2)}</td>` +
         `<td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 2)}</td><td>${pct(c.var_rate)}</td>` +
+        `<td>${money(c.theory_cost)}</td><td>${money(c.actual_cost)}</td>` +
         `<td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td></tr>`).join("") +
       `</tbody></table>` +
       `<p class="muted" style="margin-top:8px"><b>口径</b>：标准出肉率 = 部位标准出成 ÷ 标准胴体重；理论kg = 本批胴体 × 标准出肉率；实际出肉率 = 本批该部位实际出成 ÷ 本批胴体；偏差（pp）= 实际出肉率 − 标准出肉率。</p>` +
+      `<p class="muted" style="margin-top:4px"><b>成本口径（${esc((std && std.cost_method_label) || "系数法")}）</b>：可分摊成本 = 整牛采购成本 + 加工费 − 边角料冲减；部位单位成本 = 可分摊成本 ÷ Σ(部位标准出成 cow_kg × 经验系数 exp_coef) × exp_coef（系数法）；理论成本 = 理论kg × 单位成本；实际成本 = 实际kg × 单位成本；金额影响 = (实际kg − 理论kg) × 单位成本。</p>` +
       `<p class="muted" style="margin-top:10px">边角料/制丸（不参与等级）：标准 ${num(bp.std_kg, 2)} kg · 实际 ${num(bp.actual_kg, 2)} kg · 差异 ${num(bp.var_kg, 2)} kg</p>`;
     $("yv-drawer-foot").innerHTML = `<button type="button" class="btn btn--ghost" id="btn-yv-cancel">关闭</button>`;
     $("btn-yv-cancel").addEventListener("click", closeYieldDrawer);
@@ -2049,7 +2059,17 @@ async function openYieldThresholdDrawer() {
     <div class="pe-line">
       <label class="pe-f"><span>红灯下限（差异率）</span><input id="yv-th-red" class="input input--num" type="number" step="0.001" value="${esc(pm.yield_var_red ?? 0.05)}" /></label>
       <label class="pe-f"><span>最小计量 kg</span><input id="yv-th-min" class="input input--num" type="number" step="0.1" value="${esc(pm.yield_var_min_kg ?? 0.5)}" /></label>
-    </div>`;
+    </div>
+    <div class="pe-line">
+      <label class="pe-f"><span>部位成本分摊方法（cost_alloc_method）</span>
+        <select id="yv-cost-method" class="input">
+          <option value="1"${Number(pm.cost_alloc_method || 1) === 1 ? " selected" : ""}>1 · 系数法（部位经验系数 exp_coef）</option>
+          <option value="2"${Number(pm.cost_alloc_method || 1) === 2 ? " selected" : ""}>2 · 售价法（按部位售价 price_menu）</option>
+          <option value="3"${Number(pm.cost_alloc_method || 1) === 3 ? " selected" : ""}>3 · 均摊法（按出成 kg 平均）</option>
+        </select>
+      </label>
+    </div>
+    <p class="muted">系数法：部位单位成本 =（整牛采购成本 + 加工费 − 边角料冲减）÷ Σ(部位标准出成 cow_kg × exp_coef) × exp_coef。exp_coef 在「标准成本 → 部位参数」按部位维护。</p>`;
   $("yv-drawer-foot").innerHTML = `<button type="button" class="btn btn--ghost" id="btn-yv-cancel">取消</button><button type="button" class="btn btn--primary" id="btn-yv-save">保存</button>`;
   $("btn-yv-cancel").addEventListener("click", closeYieldDrawer);
   $("btn-yv-save").addEventListener("click", saveYieldThresholds);
@@ -2065,6 +2085,7 @@ async function saveYieldThresholds() {
     await callTool("set_param", { key: "yield_var_yellow", value: $("yv-th-yellow").value });
     await callTool("set_param", { key: "yield_var_red", value: $("yv-th-red").value });
     await callTool("set_param", { key: "yield_var_min_kg", value: $("yv-th-min").value });
+    if ($("yv-cost-method")) await callTool("set_param", { key: "cost_alloc_method", value: $("yv-cost-method").value });
     closeYieldDrawer();
     await loadCockpit();
   } catch (err) { setStatus("yv-status", String(err.message || err), "err"); }
