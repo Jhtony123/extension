@@ -1,6 +1,6 @@
 {
   "name": "quanshi_finance",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "display_name": "泉市财务管理",
   "description": "鲜切牛肉火锅供应链 + 多门店财务经营驾驶舱：基础数据（门店信息/菜单BOM/部位参数/整牛分割/经营参数）为底，总览按年/月/日汇总营业额、采购与内部结算，采购与门店各有日维度录入（整牛采购批次/分割出成、门店营业额/客流），并含日清对账、渠道穿透、三种 BEP 与敏感性矩阵、入职尽调与 CSV 对接。内置 75 天 mock 演示数据。",
   "entry_script": "run.py",
@@ -573,7 +573,7 @@
     },
     {
       "name": "quanshi_finance__procurement_cockpit",
-      "description": "采购驾驶舱（汇总看板）：在途/待宰/在屠/在库/应付/超期 KPI + 红灯清单 + 近30天单头成本构成。",
+      "description": "采购驾驶舱（汇总看板）：hero / 4 卡 / 管线 / 出肉差异 / 应付账龄 / 红灯清单（alert_groups 按类目分组 + alert_summary 严重·关注计数）/ 近30天单头成本构成。",
       "permission": "action",
       "action": "procurement_cockpit",
       "params": [],

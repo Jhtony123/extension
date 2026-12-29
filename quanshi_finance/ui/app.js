@@ -1605,6 +1605,103 @@ async function saveOpeningDrawer() {
 }
 
 let ckTab = "overview";
+let lastAlertGroups = [];
+let lastAlertSummary = {};
+let lastAlertsFlat = [];
+const altClosed = new Set();   // 已折叠的类目
+const altMoreOn = new Set();   // 已展开全部的类目
+const ALT_PREVIEW = 4;
+
+function alertSevLabel(a) { return a.level === "danger" ? "严重" : "关注"; }
+
+function alertRowHtml(a) {
+  const lv = a.level === "danger" ? "danger" : "warn";
+  const doc = esc(a.doc_no || "");
+  const kind = a.kind || "";
+  let meta = "";
+  let right = "";
+  if (kind === "出肉异常") {
+    meta = `${esc(a.party || "—")}${a.sub ? " · " + esc(a.sub) : ""}${a.date ? " · " + esc(a.date) : ""}`;
+    right = `<span class="alt-delta ${Number(a.rate) < 0 ? "is-neg" : ""}">${pct(a.rate)}</span><span class="alt-amt">${money(a.amount)}</span>`;
+  } else if (kind === "应付超期") {
+    meta = `${esc(a.party || "—")} · 账期至 ${esc(a.due_date || "—")}`;
+    right = `<span class="alt-amt is-hot">${money(a.amount)}</span>`;
+  } else {
+    meta = esc(a.party || a.message || "");
+    right = a.rate !== undefined && a.rate !== null ? `<span class="alt-delta">${pct(Math.abs(Number(a.rate)))}</span>` : "";
+  }
+  return `<div class="alt-row is-${lv}" title="${esc(a.message || "")}">
+    <span class="alt-sev">${alertSevLabel(a)}</span>
+    <b class="alt-doc">${doc}</b>
+    <span class="alt-meta">${meta}</span>
+    <span class="alt-right">${right}</span>
+  </div>`;
+}
+
+function alertGroupHtml(g) {
+  const kind = g.kind || "";
+  const items = g.items || [];
+  const lv = g.danger > 0 ? "danger" : "warn";
+  const closed = altClosed.has(kind);
+  const more = altMoreOn.has(kind);
+  const shown = more ? items : items.slice(0, ALT_PREVIEW);
+  const hiddenN = items.length - shown.length;
+  const badges =
+    (g.danger ? `<em class="alt-b is-danger">严重 ${g.danger}</em>` : "") +
+    (g.warn ? `<em class="alt-b is-warn">关注 ${g.warn}</em>` : "");
+  const amt = g.amount ? `<span class="alt-head-amt">涉及 ${money(g.amount)}</span>` : "";
+  return `<section class="alt-card is-${lv} ${closed ? "is-closed" : ""}" data-alt-kind="${esc(kind)}">
+    <button type="button" class="alt-head" data-alt-toggle="${esc(kind)}" aria-expanded="${closed ? "false" : "true"}">
+      <span class="alt-dot"></span>
+      <span class="alt-kind">${esc(kind)}</span>
+      <span class="alt-count">${items.length}</span>
+      <span class="alt-badges">${badges}</span>
+      ${amt}
+      <span class="alt-caret">${closed ? "▸" : "▾"}</span>
+    </button>
+    ${closed ? "" : `<div class="alt-body">
+      ${shown.map(alertRowHtml).join("")}
+      ${hiddenN > 0 ? `<button type="button" class="alt-more" data-alt-more="${esc(kind)}">展开其余 ${hiddenN} 条 ▾</button>` : ""}
+      ${more && items.length > ALT_PREVIEW ? `<button type="button" class="alt-more" data-alt-less="${esc(kind)}">收起 ▴</button>` : ""}
+      ${kind === "出肉异常" ? `<button type="button" class="alt-more" data-alt-go="yield">到「出肉差异」板块看全量分析 →</button>` : ""}
+    </div>`}
+  </section>`;
+}
+
+function renderAlerts() {
+  const el = $("ck-alerts");
+  if (!el) return;
+  const flat = lastAlertsFlat || [];
+  if (!flat.length) {
+    el.innerHTML = '<p class="muted">当前没有红灯事项</p>';
+    return;
+  }
+  const s = lastAlertSummary || {};
+  const bar = `<div class="alt-bar">
+    <span class="chip chip--danger">严重<b>${num(s.danger, 0)}</b></span>
+    <span class="chip chip--warn">关注<b>${num(s.warn, 0)}</b></span>
+    <span class="chip">共<b>${num(s.total, 0)}</b>条 · ${num(s.kinds, 0)} 类</span>
+    <span class="alt-bar-hint">按严重程度与涉及金额排序；点类目可折叠</span>
+  </div>`;
+  const cards = (lastAlertGroups || []).map(alertGroupHtml).join("");
+  el.innerHTML = bar + `<div class="alt-grid">${cards}</div>`;
+  el.querySelectorAll("[data-alt-toggle]").forEach((b) => b.addEventListener("click", () => {
+    const k = b.getAttribute("data-alt-toggle");
+    if (altClosed.has(k)) altClosed.delete(k); else altClosed.add(k);
+    renderAlerts();
+  }));
+  el.querySelectorAll("[data-alt-more]").forEach((b) => b.addEventListener("click", () => {
+    altMoreOn.add(b.getAttribute("data-alt-more"));
+    renderAlerts();
+  }));
+  el.querySelectorAll("[data-alt-less]").forEach((b) => b.addEventListener("click", () => {
+    altMoreOn.delete(b.getAttribute("data-alt-less"));
+    renderAlerts();
+  }));
+  el.querySelectorAll("[data-alt-go]").forEach((b) => b.addEventListener("click", () => {
+    switchCkTab(b.getAttribute("data-alt-go"));
+  }));
+}
 let yvDim = "cut";
 let lastYield = null;
 let ckTabsReady = false;
@@ -1696,13 +1793,10 @@ async function loadCockpit() {
       <td>${money(tot.balance)}</td><td>${money(tot.overdue_amount)}</td><td class="text">${fmtAging(tot.aging)}</td></tr></tfoot></table>`
     : '<p class="muted">暂无应付</p>';
 
-  const alerts = d.alerts || [];
-  $("ck-alerts").innerHTML = alerts.length
-    ? alerts.map((a) => {
-      const cls = a.level === "danger" ? "red-item" : "warn-item";
-      return `<div class="${cls}"><b>[${esc(a.kind || "")}] ${esc(a.doc_no || "")}</b> — ${esc(a.message || "")}</div>`;
-    }).join("")
-    : '<p class="muted">没有红灯</p>';
+  lastAlertGroups = d.alert_groups || [];
+  lastAlertSummary = d.alert_summary || {};
+  lastAlertsFlat = d.alerts || [];
+  renderAlerts();
 
   const mix = d.cost_mix || {};
   const parts = [

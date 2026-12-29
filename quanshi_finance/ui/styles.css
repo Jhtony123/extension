@@ -330,3 +330,36 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .ck-subtabs { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; }
 .ck-subtab { padding: 4px 12px; font-size: 12.5px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--fg-muted); cursor: pointer; }
 .ck-subtab.is-on { border-color: var(--acid); color: var(--acid); }
+
+/* ---------- P5 红灯清单：按类目卡片 + 严重度色带 ---------- */
+.alt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.alt-bar-hint { color: var(--fg-muted); font-size: 12px; margin-left: auto; }
+.alt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 10px; align-items: start; }
+.alt-card { border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: var(--radius-md); background: var(--s2); overflow: hidden; }
+.alt-card.is-danger { border-left-color: var(--danger); }
+.alt-head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: transparent; border: none; color: var(--fg); font: inherit; cursor: pointer; text-align: left; }
+.alt-head:hover { background: rgba(255, 255, 255, .03); }
+.alt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; }
+.alt-card.is-danger .alt-dot { background: var(--danger); box-shadow: 0 0 0 3px rgba(244, 63, 94, .18); }
+.alt-kind { font-weight: 700; font-size: 13px; }
+.alt-count { font-size: 12px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.alt-badges { display: inline-flex; gap: 6px; margin-right: auto; }
+.alt-b { font-style: normal; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.alt-b.is-danger { background: rgba(244, 63, 94, .16); color: var(--danger); }
+.alt-b.is-warn { background: rgba(251, 191, 36, .14); color: var(--warn); }
+.alt-head-amt { font-size: 12px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.alt-caret { color: var(--fg-muted); font-size: 12px; }
+.alt-body { padding: 0 12px 10px; }
+.alt-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-top: 6px; border-radius: 6px; border-left: 3px solid var(--warn); background: rgba(251, 191, 36, .05); font-size: 12.5px; }
+.alt-row.is-danger { border-left-color: var(--danger); background: rgba(244, 63, 94, .07); }
+.alt-sev { flex: none; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: rgba(251, 191, 36, .18); color: var(--warn); }
+.alt-row.is-danger .alt-sev { background: rgba(244, 63, 94, .2); color: var(--danger); }
+.alt-doc { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.alt-meta { flex: 1; min-width: 0; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alt-right { flex: none; display: inline-flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.alt-delta { color: var(--fg); font-weight: 600; }
+.alt-delta.is-neg { color: var(--danger); }
+.alt-amt { font-weight: 600; color: var(--fg); }
+.alt-amt.is-hot { color: var(--danger); }
+.alt-more { width: 100%; margin-top: 6px; padding: 4px 10px; background: transparent; border: 1px dashed var(--line); border-radius: 6px; color: var(--fg-muted); font-size: 12px; cursor: pointer; }
+.alt-more:hover { color: var(--fg); border-color: var(--fg-muted); }

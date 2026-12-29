@@ -1,9 +1,9 @@
 # Chat instruction index · quanshi_finance / 采购闭环
 
 - Workspace: `D:\DesktopAgent\extensions\user\quanshi_finance`
-- Status: P3 已上线（2a8c292 / 远程 24f8567）；T008 write · P4 实施中
-- Current focus: P4 —— 出肉差异按「牛源/渠道/屠宰场」分段 + 驾驶舱 4 板块 tab（总览/管线/出肉差异/应付与账龄）
-- Mode next: write → 验收 review
+- Status: P4 已上线（75d3f0b / 远程 e1ac97f，v0.5.0）
+- Current focus: 出肉差异按「牛源供应商 / 渠道类型 / 屠宰场」分段；驾驶舱 4 板块 tab（总览 / 采购管线 / 出肉差异 / 应付与账龄）
+- Mode next: 待用户验收
 
 ## P4 文档
 - chat/05-prd-p4-source-tabs.md（设计稿：归属字段 / 分段返回 / tabs / 验收）

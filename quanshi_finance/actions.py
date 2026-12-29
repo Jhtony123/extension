@@ -2485,6 +2485,8 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
                 overdue_n += 1
                 alerts.append({
                     "level": "danger", "kind": "应付超期", "doc_no": po_no,
+                    "party": raw["supplier"], "amount": round(pay["total_balance"], 2),
+                    "due_date": due.isoformat(),
                     "message": f"{raw['supplier']} 应付余额 ¥{pay['total_balance']:,.0f}，账期至 {due.isoformat()}",
                 })
             for rv in rows(conn, "SELECT recv_no, weight_diff_rate FROM ext_qsfin_po_receive WHERE po_no=?", (po_no,)):
@@ -2493,6 +2495,7 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
                     alerts.append({
                         "level": "danger" if diff > 0.06 else "warn",
                         "kind": "活重差异", "doc_no": po_no,
+                        "party": raw["supplier"], "rate": round(float(rv["weight_diff_rate"] or 0), 4),
                         "message": f"{rv['recv_no']} 活重差异 {float(rv['weight_diff_rate']) * 100:.1f}%",
                     })
             if st in ("CUT_DONE", "FEE_CONFIRMED", "IN_STOCK", "SETTLED"):
@@ -2503,6 +2506,7 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
                 if live > 0 and carcass / live < 0.62:
                     alerts.append({
                         "level": "warn", "kind": "屠宰率", "doc_no": po_no,
+                        "party": raw["supplier"], "rate": round(carcass / live, 4),
                         "message": f"屠宰率 {carcass / live * 100:.1f}% 低于 62%",
                     })
         stock_kg = float(conn.execute("SELECT COALESCE(SUM(kg),0) FROM ext_qsfin_sc_cut_output").fetchone()[0] or 0)
@@ -2515,6 +2519,11 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
                 "level": "danger" if row["level"] == "red" else "warn",
                 "kind": "出肉异常",
                 "doc_no": row["batch_no"],
+                "party": row.get("source_name") or "",
+                "sub": row.get("slaughter_house_name") or "",
+                "date": row.get("date") or "",
+                "rate": round(float(row.get("var_rate") or 0), 4),
+                "amount": round(float(row.get("amount_impact") or 0), 2),
                 "message": (
                     f"{row['batch_no']} 综合出成 {float(row.get('actual_rate') or 0):.1%}，"
                     f"理论 {float((yv.get('std') or {}).get('std_rate') or 0):.1%}，"
@@ -2526,10 +2535,34 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
         for a in alerts:
             grouped.setdefault(a["kind"], []).append(a)
         alerts_out: list[dict] = []
+        alert_groups: list[dict] = []
         for kind in ("出肉异常", "应付超期", "活重差异", "屠宰率"):
             items = grouped.get(kind) or []
-            items.sort(key=lambda x: 0 if x["level"] == "danger" else 1)
+            if not items:
+                continue
+            if kind == "出肉异常":
+                # 同级别内差异越负（越亏）越靠前
+                items.sort(key=lambda x: (0 if x["level"] == "danger" else 1, float(x.get("amount") or 0)))
+            else:
+                items.sort(key=lambda x: (0 if x["level"] == "danger" else 1, -float(x.get("amount") or 0)))
+            n_d = sum(1 for x in items if x["level"] == "danger")
+            n_w = len(items) - n_d
+            alert_groups.append({
+                "kind": kind,
+                "count": len(items),
+                "danger": n_d,
+                "warn": n_w,
+                "level": "danger" if n_d else "warn",
+                "amount": round(sum(abs(float(x.get("amount") or 0)) for x in items if x["level"] == "danger"), 2),
+                "items": items[:50],
+            })
             alerts_out.extend(items[:10])
+        alert_summary = {
+            "total": len(alerts),
+            "danger": sum(1 for a in alerts if a["level"] == "danger"),
+            "warn": sum(1 for a in alerts if a["level"] != "danger"),
+            "kinds": len(alert_groups),
+        }
         start30 = (today - timedelta(days=30)).isoformat()
         mix_live = mix_freight = mix_proc = mix_other = 0.0
         mix_heads = 0
@@ -2597,7 +2630,8 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
             f"采购驾驶舱 · 本期 {heads} 头 · 应付 ¥{payable_bal:,.0f} · 超期 {overdue_n} 笔",
             {
                 "hero": hero, "kpis": kpis, "pipeline": pipe, "payable": payable,
-                "alerts": alerts_out, "cost_mix": cost_mix, "yield": yv_cockpit,
+                "alerts": alerts_out, "alert_groups": alert_groups, "alert_summary": alert_summary,
+                "cost_mix": cost_mix, "yield": yv_cockpit,
             },
         )
 
