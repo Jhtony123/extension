@@ -412,6 +412,8 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .yv-filter b { color: var(--acid); }
 .yv-filter .btn { margin-left: auto; }
 .yv-filter--idle { color: var(--fg-muted); }
+/* P9 出肉明细抽屉更宽（分部位表列出肉率列）；窄屏仍 96vw */
+@media (min-width: 1100px) { #yv-drawer { width: min(900px, 92vw); } }
 .yv-chips-row .strip { margin-bottom: 0; }
 
 /* ---------- P7 全屏信息密度优化（≥1500px） ---------- */

@@ -3011,7 +3011,8 @@ def _yield_std(conn: sqlite3.Connection) -> tuple[dict, list[dict], dict]:
     return std, meat_cuts, cost_map
 
 
-def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: dict, cost_map: dict, th: dict) -> tuple[dict, list[dict]]:
+def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: dict, cost_map: dict, th: dict,
+                     heads: int = 1) -> tuple[dict, list[dict]]:
     carcass = float(batch.get("carcass_kg") or 0)
     cow_w = float(std["cow_weight_kg"] or 65) or 65.0
     theory = carcass * float(std["std_rate"] or 0)
@@ -3020,8 +3021,10 @@ def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: di
     cut_rows = []
     for c in meat_cuts:
         name = c["name"]
-        theory_cut = carcass * (float(c.get("cow_kg") or 0) / cow_w) if cow_w else 0.0
+        std_cut_rate = (float(c.get("cow_kg") or 0) / cow_w) if cow_w else 0.0   # 标准出肉率（占胴体）
+        theory_cut = carcass * std_cut_rate
         actual_cut = float(cuts_out.get(name) or 0)
+        act_cut_rate = (actual_cut / carcass) if carcass else 0.0                # 实际出肉率（占胴体）
         var_cut = actual_cut - theory_cut
         rate_cut = (var_cut / theory_cut) if theory_cut else 0.0
         lvl = _yield_level(var_cut, rate_cut, th)
@@ -3031,6 +3034,8 @@ def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: di
         amount += impact
         cut_rows.append({
             "cut": name, "theory_kg": round(theory_cut, 2), "actual_kg": round(actual_cut, 2),
+            "theory_rate": round(std_cut_rate, 4), "actual_rate": round(act_cut_rate, 4),
+            "rate_gap_pp": round((act_cut_rate - std_cut_rate) * 100, 2),
             "var_kg": round(var_cut, 2), "var_rate": round(rate_cut, 4),
             "level": lvl, "level_label": YIELD_LEVEL_LABEL[lvl],
             "unit_cost": round(uc, 2), "amount_impact": round(impact, 2),
@@ -3039,22 +3044,46 @@ def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: di
     var_rate = (var_kg / theory) if theory else 0.0
     level = _yield_level(var_kg, var_rate, th)
     actual_rate = (actual / carcass) if carcass else 0.0
+    theory_rate = float(std["std_rate"] or 0)
     row = {
         "batch_no": batch["batch_no"], "date": batch.get("date") or "",
         "supplier": batch.get("supplier") or "", "supplier_code": batch.get("supplier_code") or "",
         "po_no": batch.get("po_no") or "", "carcass_kg": round(carcass, 2),
+        "heads": int(heads or 1), "carcass_per_head": round(carcass / (int(heads or 1)), 2),
         "theory_kg": round(theory, 2), "actual_kg": round(actual, 2),
+        "theory_rate": round(theory_rate, 4), "actual_rate": round(actual_rate, 4),
+        "rate_gap_pp": round((actual_rate - theory_rate) * 100, 2),
         "var_kg": round(var_kg, 2), "var_rate": round(var_rate, 4),
         "level": level, "level_label": YIELD_LEVEL_LABEL[level],
         "direction": _yield_direction(var_kg, level),
         "amount_impact": round(amount, 2),
-        "actual_rate": round(actual_rate, 4),
         "offcut_kg": float(batch.get("offcut_kg") or 0),
         # 非绿灯部位名（用于「部位汇总行 → 批次明细」联动筛选）
         "cuts_bad": [cr["cut"] for cr in cut_rows if cr["level"] != "green"],
     }
     cut_rows.sort(key=lambda x: x["var_kg"])
     return row, cut_rows
+
+
+def _yield_heads_map(conn: sqlite3.Connection) -> dict[str, int]:
+    """每批牛只数：挂 PO 的按该 PO 的下单头数在批次数间整除分摊（余数给前几批），未挂 PO 的按 1 头。"""
+    out: dict[str, int] = {}
+    po_heads = {r["po_no"]: int(r["head_count"] or 0) for r in rows(conn, "SELECT po_no, head_count FROM ext_qsfin_po")}
+    by_po: dict[str, list[str]] = {}
+    for r in rows(conn, "SELECT batch_no, po_no FROM ext_qsfin_sc_purchases ORDER BY batch_no"):
+        no = r.get("po_no") or ""
+        out[r["batch_no"]] = 1
+        if no:
+            by_po.setdefault(no, []).append(r["batch_no"])
+    for no, blist in by_po.items():
+        hc = po_heads.get(no, 0)
+        if hc <= 0:
+            continue
+        n = len(blist)
+        base, rem = divmod(hc, n)
+        for i, bno in enumerate(blist):
+            out[bno] = max(1, base + (1 if i < rem else 0))
+    return out
 
 
 YIELD_CHANNEL = {"活牛养殖": "活牛养殖直采", "活牛批发": "活牛批发", "牛肉批发": "牛肉批发"}
@@ -3101,11 +3130,12 @@ def _yield_group(all_rows: list[dict], key_fn, th: dict, extra_fn=None) -> list[
             g = {
                 "key": key, "name": extra.get("name") or key, "type": extra.get("type") or "",
                 "channel": extra.get("channel") or "",
-                "batches": 0, "carcass_kg": 0.0, "theory_kg": 0.0, "actual_kg": 0.0,
+                "batches": 0, "heads": 0, "carcass_kg": 0.0, "theory_kg": 0.0, "actual_kg": 0.0,
                 "amount_impact": 0.0, "counts": {"green": 0, "yellow": 0, "orange": 0, "red": 0},
             }
             groups[key] = g
         g["batches"] += 1
+        g["heads"] += int(r.get("heads") or 1)
         g["carcass_kg"] += float(r.get("carcass_kg") or 0)
         g["theory_kg"] += float(r.get("theory_kg") or 0)
         g["actual_kg"] += float(r.get("actual_kg") or 0)
@@ -3121,7 +3151,7 @@ def _yield_group(all_rows: list[dict], key_fn, th: dict, extra_fn=None) -> list[
         level = _yield_level(var_kg, var_rate, th)
         out.append({
             "key": g["key"], "name": g["name"], "type": g["type"], "channel": g["channel"],
-            "batches": g["batches"], "carcass_kg": round(g["carcass_kg"], 2),
+            "batches": g["batches"], "heads": g["heads"], "carcass_kg": round(g["carcass_kg"], 2),
             "theory_kg": round(theory, 2), "actual_kg": round(actual, 2),
             "var_kg": round(var_kg, 2), "var_rate": round(var_rate, 4),
             "level": level, "level_label": YIELD_LEVEL_LABEL[level],
@@ -3153,10 +3183,12 @@ def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to:
         by_batch.setdefault(r["batch_no"], {})[r["cut"]] = float(r["kg"] or 0)
 
     po_map, sl_map, sup_map = _yield_attr_maps(conn)
+    heads_map = _yield_heads_map(conn)
     all_rows = []
     cut_acc: dict[str, dict] = {c["name"]: {"theory": 0.0, "actual": 0.0, "impact": 0.0} for c in meat_cuts}
     for b in batches:
-        row, cut_rows = _yield_batch_row(b, by_batch.get(b["batch_no"]) or {}, meat_cuts, std, cost_map, th)
+        row, cut_rows = _yield_batch_row(b, by_batch.get(b["batch_no"]) or {}, meat_cuts, std, cost_map, th,
+                                         heads_map.get(b["batch_no"], 1))
         row.update(_yield_attr(b, po_map, sl_map, sup_map))
         all_rows.append(row)
         for cr in cut_rows:
@@ -3174,6 +3206,7 @@ def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to:
     theory_kg = sum(r["theory_kg"] for r in all_rows)
     actual_kg = sum(r["actual_kg"] for r in all_rows)
     carcass_kg = sum(r["carcass_kg"] for r in all_rows)
+    heads_total = sum(int(r.get("heads") or 1) for r in all_rows)
     var_kg = actual_kg - theory_kg
     var_rate = (var_kg / theory_kg) if theory_kg else 0.0
     actual_rate = (actual_kg / carcass_kg) if carcass_kg else 0.0
@@ -3186,15 +3219,20 @@ def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to:
         vk = a - t
         vr = (vk / t) if t else 0.0
         lvl = _yield_level(vk, vr, th)
+        std_cut_rate = (float(c.get("cow_kg") or 0) / float(std["cow_weight_kg"] or 65)) if std["cow_weight_kg"] else 0.0
+        act_cut_rate = (a / carcass_kg) if carcass_kg else 0.0
         cut_summary.append({
             "cut": c["name"], "theory_kg": round(t, 2), "actual_kg": round(a, 2),
+            "theory_rate": round(std_cut_rate, 4), "actual_rate": round(act_cut_rate, 4),
+            "rate_gap_pp": round((act_cut_rate - std_cut_rate) * 100, 2),
             "var_kg": round(vk, 2), "var_rate": round(vr, 4),
             "level": lvl, "level_label": YIELD_LEVEL_LABEL[lvl],
             "amount_impact": round(acc["impact"], 2),
         })
     cut_summary.sort(key=lambda x: x["amount_impact"])
     summary = {
-        "batches": len(all_rows), "carcass_kg": round(carcass_kg, 2),
+        "batches": len(all_rows), "heads": heads_total, "carcass_kg": round(carcass_kg, 2),
+        "carcass_per_head": round(carcass_kg / heads_total, 2) if heads_total else 0.0,
         "theory_kg": round(theory_kg, 2), "actual_kg": round(actual_kg, 2),
         "var_kg": round(var_kg, 2), "var_rate": round(var_rate, 4),
         "std_rate": std["std_rate"], "actual_rate": round(actual_rate, 4),
@@ -3253,7 +3291,8 @@ def yield_variance_detail(batch_no: str = "") -> dict:
         th = _yield_thresholds(conn)
         std, meat_cuts, cost_map = _yield_std(conn)
         cuts_out = {r["cut"]: float(r["kg"] or 0) for r in rows(conn, "SELECT cut, kg FROM ext_qsfin_sc_cut_output WHERE batch_no=?", (batch_no,))}
-        row, cut_rows = _yield_batch_row(dict(b), cuts_out, meat_cuts, std, cost_map, th)
+        row, cut_rows = _yield_batch_row(dict(b), cuts_out, meat_cuts, std, cost_map, th,
+                                         _yield_heads_map(conn).get(batch_no, 1))
         po_map, sl_map, sup_map = _yield_attr_maps(conn)
         attr = _yield_attr(dict(b), po_map, sl_map, sup_map)
         row.update(attr)

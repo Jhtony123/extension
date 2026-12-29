@@ -320,6 +320,10 @@ def seed_procurement(conn: sqlite3.Connection) -> dict:
         ds = d.isoformat()
         po_no = f"PO-{yymmdd(d)}-01"
         sup = suppliers.get(scode) or {}
+        # 下单头数与当日实际屠宰批次数对齐（1 批 = 1 头），保证头数口径一致
+        _bc = conn.execute("SELECT COUNT(*) FROM ext_qsfin_sc_purchases WHERE date=?", (ds,)).fetchone()[0]
+        if _bc:
+            heads = int(_bc)
         est_kg = round(heads * kg_per_head, 1)
         amount = round(est_kg * live_price, 2)
         house = "S001"
