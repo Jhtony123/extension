@@ -15,7 +15,7 @@ description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/�
 - 填入职尽调清单
 
 ## 信息架构（v0.3）
-- 顶层四入口：**总览**（年/月/日）· **采购**（供应链总览 / 采购日录入 / 供应商管理）· **门店**（多门店 / 门店日录入 / 日清对账 / 渠道穿透 / BEP 模型）· **基础数据**（门店档案 / 菜单与 BOM / 部位图谱 / 整牛分割 / 集团参数 / 数据对接·尽调）+ 口径说明
+- 顶层四入口：**总览**（年/月/日）· **采购**（采购驾驶舱 / 采购订单 / 采购日录入 / 付款台账 / 供应商管理 / 供应链总览）· **门店**（多门店 / 门店日录入 / 日清对账 / 渠道穿透 / BEP 模型）· **基础数据**（门店档案 / 菜单与 BOM / 部位图谱 / 整牛分割 / 集团参数 / 数据对接·尽调）+ 口径说明
 - 基础数据是底层：**门店档案**（每家门店一套完整资料：门店信息 + 该店独立经营参数）、菜单 BOM、部位参数、**集团参数**（供应链 / 整牛 / 阈值，所有门店共用）
 - 期间查询：`period_list` → `period_overview(period)`，period = `2026` | `2026-12` | `2026-12-05`
 - **全局日期（顶栏筛选条）**：页面头部下方一条「全局日期」筛选条（年/月/日下拉 + 当前期间 + 回到最新月），切换后总览 / 采购 / 门店（含日清对账）全部按同一期间刷新；日清子页不再有单独的日期下拉。不受影响的只有静态参数类页面：基础数据、渠道穿透、BEP 模型
@@ -26,6 +26,7 @@ description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/�
 - **对照案例**：`get_wholecow` 的 `case` 字段（1 头活牛 24,000 元 / 240 斤净肉 → 200 元/kg，逐部位对比基线）
 - **账务铁律**：总账不设「材料成本差异」科目；价差/量差只在管理报表层拆解，不回写总账
 - **供应商主数据（采购 · #/suppliers，v0.5）**：`list_suppliers`（全部类型：屠宰分割/牛肉批发/蔬菜/酒水/包材/冷链/设备/物业/系统服务…，含采购台账统计）、`upsert_supplier`（code 留空自动 S0xx）、`delete_supplier`（被采购引用时拒绝）；采购日录入的「供应商」下拉来自这里且**只列屠宰分割类**（整牛采购口径统一，其他类型供应商不能用于整牛批次），`upsert_purchase` 可传 `supplier_code`、`processing_rate`（加工费 元/kg 胴体，留空取集团参数 sc_processing_rate）。**批次成本 = total_cost（胴体×单价）+ processing_fee（胴体×加工费）**；采购设计文档见 `docs/PRD-采购模块.md`
+- **采购闭环 P1（v0.2.0，不做审批/权限）**：`procurement_cockpit` 看在途/待宰/在屠/在库/应付/超期与待办红灯；`po_list` / `po_get` / `po_upsert` / `po_delete` 维护买牛订单（供应商限活牛养殖/活牛批发/牛肉批发）；`receive_upsert` 验收过磅并回写金额与活重差异；`slaughter_upsert` 登记送宰（屠宰场须屠宰分割类）；`payment_list` / `payment_upsert` 登记定金/尾款/加工费/运费（必须挂单、不得超应付余额，状态仅已付/已冲销）
 
 ## 常用查询
 - 总览：`quanshi_finance__overview`（月营收/边际贡献率/三种 BEP/安全边际/日清灯号/红灯）
@@ -39,6 +40,7 @@ description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/�
 - 补录图谱参考部位（脖仁/三花趾/牛尾/牛骨/牛油，资料包未收录）：`quanshi_finance__add_cut`
 - 券台账：`quanshi_finance__get_vouchers`（platform/date_from/date_to）
 - 供应链视角：`quanshi_finance__sc_overview`（采购/出成/三配/内部结算损益，支持 date_from/date_to）、`sc_batches`（date_from/date_to/limit）、`sc_deliveries`（date_from/date_to/store_code/slot/cut）
+- 采购闭环：`quanshi_finance__procurement_cockpit`、`po_list` / `po_get` / `po_upsert`、`receive_upsert`、`slaughter_upsert`、`payment_list` / `payment_upsert`
 - 多门店视角：`quanshi_finance__list_stores`（各店接货/BEP/牛肉成本率，支持 date_from/date_to）、`store_detail`（store_code 必填，支持 date_from/date_to）
 - 期间过滤约定：以上工具统一以 `date_from` / `date_to`（`YYYY-MM-DD`，闭区间，空串不限）过滤；按「年」时传 `YYYY-01-01`~`YYYY-12-31`，按「月」传 `YYYY-MM-01`~`YYYY-MM-31`，按「日」传同日
 - 尽调：`quanshi_finance__get_dd` / `update_dd`

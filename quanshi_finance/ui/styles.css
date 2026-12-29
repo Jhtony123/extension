@@ -277,3 +277,21 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .pe-drawer .pe-total-box { margin-bottom: 8px; }
 .pe-drawer .pe-sub { margin-bottom: 10px; }
 .pe-drawer .pe-cuts-head { margin-top: 6px; }
+
+/* ---------- 采购闭环：阶段点 / 时间线 ---------- */
+.stage-dots { display: inline-flex; gap: 4px; align-items: center; }
+.stage-dots i { width: 8px; height: 8px; border-radius: 50%; background: #3a3a42; display: inline-block; }
+.stage-dots i.is-done { background: var(--ok); }
+.stage-dots i.is-cur { background: var(--acid); box-shadow: 0 0 0 2px rgba(232, 255, 74, 0.25); }
+.timeline { list-style: none; margin: 0 0 12px; padding: 0 0 0 14px; border-left: 2px solid var(--line); }
+.timeline li { position: relative; padding: 0 0 10px 12px; font-size: 12.5px; color: var(--fg-muted); }
+.timeline li::before { content: ""; position: absolute; left: -19px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: #3a3a42; }
+.timeline li.is-done { color: var(--fg); }
+.timeline li.is-done::before { background: var(--ok); }
+.timeline li.is-cur::before { background: var(--acid); }
+.po-mini { margin: 10px 0; padding: 10px; border: 1px dashed var(--line); border-radius: var(--radius-md); background: var(--s2); }
+.po-mini h4 { margin: 0 0 8px; font-size: 13px; color: var(--acid); }
+.ck-todo { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px; }
+.ck-todo:last-child { border-bottom: none; }
+.warn-item { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--radius-md); padding: 8px 12px; margin-bottom: 8px; background: var(--s2); font-size: 12.5px; }
+.warn-item b { color: var(--warn); }

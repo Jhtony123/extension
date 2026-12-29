@@ -71,15 +71,148 @@
         <section data-group="purchase" hidden>
           <div class="page-head">
             <h2>采购</h2>
-            <p class="muted">统一采购整牛 → 屠宰场分割出肉 / 边角料制丸 → 每日早/午/晚三配 → 门店内部结算。供应链总览看结构与损益；采购日录入是日维度数据入口。</p>
+            <p class="muted">买牛下单 → 活牛验收 → 送宰 → 屠宰分割 → 付款。驾驶舱看例外；采购订单与付款台账按「列表优先 + 抽屉」录入。单据录进来即生效，只做数据校验。</p>
           </div>
           <div class="subtabs">
-            <button type="button" class="subtab is-on" data-subpage="supply">供应链总览</button>
+            <button type="button" class="subtab is-on" data-subpage="cockpit">采购驾驶舱</button>
+            <button type="button" class="subtab" data-subpage="po">采购订单</button>
             <button type="button" class="subtab" data-subpage="purchase-entry">采购日录入</button>
+            <button type="button" class="subtab" data-subpage="payments">付款台账</button>
             <button type="button" class="subtab" data-subpage="suppliers">供应商管理</button>
+            <button type="button" class="subtab" data-subpage="supply">供应链总览</button>
           </div>
 
-          <div class="subpage" data-subpage-panel="supply">
+          <div class="subpage" data-subpage-panel="cockpit">
+            <div class="strip" id="ck-range"></div>
+            <div class="stat-grid" id="ck-kpis"></div>
+            <div class="grid-2">
+              <div class="panel"><h3>今日待办</h3><div id="ck-todos"></div></div>
+              <div class="panel"><h3>红灯清单</h3><div id="ck-alerts"></div></div>
+            </div>
+            <div class="panel"><h3>近 30 天单头成本构成</h3><div id="ck-mix"></div></div>
+          </div>
+
+          <div class="subpage" data-subpage-panel="po" hidden>
+            <div class="strip" id="po-summary-strip"></div>
+            <p id="po-summary-status" class="status"></p>
+            <div class="panel pe-list-panel">
+              <div class="pe-toolbar">
+                <button type="button" id="btn-po-new" class="btn btn--primary">＋ 新建采购订单</button>
+                <select id="po-filter-status" class="input" title="按状态筛选">
+                  <option value="">全部状态</option>
+                  <option value="ORDERED">已下单</option>
+                  <option value="RECEIVED">已验收</option>
+                  <option value="AT_SLAUGHTER">在屠</option>
+                  <option value="CUT_DONE">已分割</option>
+                  <option value="FEE_CONFIRMED">费用已确认</option>
+                  <option value="IN_STOCK">已入库</option>
+                  <option value="SETTLED">已结算</option>
+                  <option value="CLOSED">已关闭</option>
+                </select>
+                <input id="po-filter-q" class="input" placeholder="搜索 PO 号 / 供应商 / 备注" />
+                <span class="muted pe-count" id="po-count"></span>
+              </div>
+              <div id="po-list" class="table-wrap"></div>
+            </div>
+            <div class="pe-drawer-mask" id="po-drawer-mask" hidden></div>
+            <aside class="pe-drawer" id="po-drawer" hidden aria-label="采购订单详情">
+              <header class="pe-drawer__head">
+                <div>
+                  <h3 id="po-drawer-title">新建采购订单</h3>
+                  <span class="muted" id="po-drawer-sub"></span>
+                </div>
+                <button type="button" class="btn btn--sm btn--ghost" id="btn-po-close">关闭</button>
+              </header>
+              <div class="pe-drawer__body" id="po-drawer-body"></div>
+              <footer class="pe-drawer__foot">
+                <span id="po-status" class="status pe-status"></span>
+                <span class="pe-foot-btns" id="po-drawer-foot"></span>
+              </footer>
+            </aside>
+          </div>
+
+          <div class="subpage" data-subpage-panel="payments" hidden>
+            <div class="strip" id="pay-summary-strip"></div>
+            <p id="pay-summary-status" class="status"></p>
+            <div class="panel pe-list-panel">
+              <div class="pe-toolbar">
+                <button type="button" id="btn-pay-new" class="btn btn--primary">＋ 登记付款</button>
+                <select id="pay-filter-kind" class="input" title="按类型筛选">
+                  <option value="">全部类型</option>
+                  <option value="DEPOSIT">定金</option>
+                  <option value="BALANCE">尾款</option>
+                  <option value="PROC">加工费</option>
+                  <option value="FREIGHT">运费</option>
+                  <option value="OTHER">其他</option>
+                </select>
+                <select id="pay-filter-status" class="input" title="按状态筛选">
+                  <option value="">全部状态</option>
+                  <option value="已付">已付</option>
+                  <option value="已冲销">已冲销</option>
+                </select>
+                <select id="pay-filter-payee" class="input" title="按收款方筛选">
+                  <option value="">全部收款方</option>
+                  <option value="supplier">供应商</option>
+                  <option value="slaughter">屠宰场</option>
+                  <option value="logistics">物流</option>
+                </select>
+                <input id="pay-filter-q" class="input" placeholder="搜索单号 / 收款方" />
+                <span class="muted pe-count" id="pay-count"></span>
+              </div>
+              <div id="pay-list" class="table-wrap"></div>
+            </div>
+            <div class="pe-drawer-mask" id="pay-drawer-mask" hidden></div>
+            <aside class="pe-drawer" id="pay-drawer" hidden aria-label="登记付款">
+              <header class="pe-drawer__head">
+                <div>
+                  <h3 id="pay-drawer-title">登记付款</h3>
+                  <span class="muted" id="pay-drawer-sub">必须挂采购订单；金额不得超过应付余额</span>
+                </div>
+                <button type="button" class="btn btn--sm btn--ghost" id="btn-pay-close">关闭</button>
+              </header>
+              <div class="pe-drawer__body">
+                <div class="pe-line">
+                  <label class="pe-f"><span>日期</span><input id="pay-date" class="input" type="date" /></label>
+                  <label class="pe-f"><span>收款方类型</span>
+                    <select id="pay-payee-type" class="input">
+                      <option value="supplier">供应商</option>
+                      <option value="slaughter">屠宰场</option>
+                      <option value="logistics">物流</option>
+                    </select>
+                  </label>
+                  <label class="pe-f"><span>关联采购订单</span><select id="pay-doc" class="input"></select></label>
+                </div>
+                <div class="pe-line">
+                  <label class="pe-f"><span>类型</span>
+                    <select id="pay-kind" class="input">
+                      <option value="DEPOSIT">定金</option>
+                      <option value="BALANCE">尾款</option>
+                      <option value="PROC">加工费</option>
+                      <option value="FREIGHT">运费</option>
+                      <option value="OTHER">其他</option>
+                    </select>
+                  </label>
+                  <label class="pe-f"><span>金额</span><input id="pay-amount" class="input input--num" type="number" step="0.01" min="0" /></label>
+                  <label class="pe-f"><span>方式</span><input id="pay-method" class="input" value="银行转账" /></label>
+                </div>
+                <div class="pe-line">
+                  <label class="pe-f"><span>流水号</span><input id="pay-bank" class="input" placeholder="可留空" /></label>
+                  <label class="pe-f"><span>登记人</span><input id="pay-operator" class="input" placeholder="可留空" /></label>
+                </div>
+                <label class="pe-f pe-note"><span>备注</span><input id="pay-note" class="input" placeholder="可留空" /></label>
+                <div class="pe-sub" id="pay-balance-hint"></div>
+              </div>
+              <footer class="pe-drawer__foot">
+                <span id="pay-status" class="status pe-status"></span>
+                <span class="pe-foot-btns">
+                  <button type="button" class="btn btn--ghost" id="btn-pay-cancel">取消</button>
+                  <button type="button" id="btn-pay-save" class="btn btn--primary">保存</button>
+                </span>
+              </footer>
+            </aside>
+          </div>
+
+          <div class="subpage" data-subpage-panel="supply" hidden>
             <div class="stat-grid" id="sc-kpis"></div>
             <div class="grid-2">
               <div class="panel">

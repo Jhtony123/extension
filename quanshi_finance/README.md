@@ -5,15 +5,15 @@
 - id：`quanshi_finance`
 - 激活：会话输入 `/ext:quanshi_finance`
 - 独立页：`http://127.0.0.1:8765/extensions/quanshi_finance/ui/`
-- 工具：40 个 MCP 工具（`config.json` → `mcp_tools`）
-- 数据：`data/extensions/quanshi_finance/plugin.db`（表前缀 `ext_qsfin_`，22 张表）
+- 工具：49 个 MCP 工具（`config.json` → `mcp_tools`，v0.2.0）
+- 数据：`data/extensions/quanshi_finance/plugin.db`（表前缀 `ext_qsfin_`，含采购闭环 P1 表）
 
 ## 功能范围
 
 | 入口 | 子页 | 内容 |
 |------|------|------|
 | 总览 | `#/overview` | 年 / 月 / 日营业额、客流、客单价、整牛采购与出成、供应链毛利、多门店对比 |
-| 采购 | `#/purchase` | 供应链总览（整牛采购 / 分割出成 / 边角料制丸 / 每日三配 / 内部结算损益）· 采购日录入（列表优先：台账汇总/筛选/搜索，行点击或「＋新增」在右侧抽屉录入整批 + 加工费 + 出成，供应商只限屠宰分割类）· 供应商管理（`#/suppliers`，14 家全类型主数据） |
+| 采购 | `#/purchase` | 采购驾驶舱（`#/cockpit`：在途/待宰/在屠/在库/应付/超期 + 待办 + 红灯）· 采购订单（`#/po`：买牛 PO，列表优先 + 抽屉，可验收/送宰/付款）· 采购日录入（屠宰批次）· 付款台账（`#/payments`）· 供应商管理 · 供应链总览 |
 | 门店 | `#/store` | 多门店列表 · 门店日录入 · 日清对账（资金日清 / 牛肉食材日清 / 券核销台账 + 红黄绿灯看板）· 渠道穿透（堂食 / 团购 / 外卖折扣·佣金·投流）· BEP 模型（会计 / 现金流 / 渠道穿透三种 BEP + 敏感性矩阵）· 梯队与穿透（A-D 部位毛利梯队、双层 BOM 差异穿透） |
 | 基础数据 | `#/base` | 门店档案（每店一套：门店信息 + 独立经营参数）· 菜单与 BOM · 部位参数图谱（`#/atlas`）· 整牛分割分摊 · 集团参数 · 数据对接与尽调（20 项入职清单） |
 | 口径说明 | `#/guide` | 口径红线、公式与参数来源 |
@@ -31,9 +31,9 @@
 
 ```
 quanshi_finance/
-├─ config.json          # 插件配置（40 个 mcp_tools、5 个页面入口、UI 路由）
+├─ config.json          # 插件配置（49 个 mcp_tools、5 个页面入口、UI 路由）
 ├─ run.py               # 作业入口：seed_mock 初始化演示数据（幂等，reset=true 才重建）
-├─ actions.py           # 40 个 action 实现（查询 / 改参数 / 日维录入 / CSV 导入）
+├─ actions.py           # 49 个 action 实现（查询 / 改参数 / 日维录入 / 采购闭环 / CSV 导入）
 ├─ compute.py           # BEP / 渠道穿透 / 整牛分摊 / 双层 BOM 桥 / 集团模型加总
 ├─ storage.py           # SQLite 连接与表白名单
 ├─ schema.sql           # 22 张 ext_qsfin_* 表
@@ -51,7 +51,8 @@ quanshi_finance/
 `seed_mock.py` + `supply_seed.py` 生成 75 天（默认 2026-10-01 起）的四店演示数据：
 
 - 4 家门店：LA01 / YQ01 / XS01 / BJ01（各有独立门店参数）
-- 14 家供应商：屠宰分割、牛肉批发、蔬菜、酒水、包材、冷链、设备、物业、系统服务等全类型
+- 16 家供应商：活牛养殖 / 活牛批发、屠宰分割、牛肉批发、蔬菜、酒水、包材、冷链、设备、物业、系统服务等全类型
+- 采购闭环演示：最近约 10 天 PO / 验收 / 送宰 / 付款（含待验收、待送宰、超期未付）
 - 整牛采购 172 批、分割出成 1,720 行、每日三配 9,900 行、门店日报 300 行
 - 资金日清 676 行、鲜切牛肉日清 825 行、券核销 225 行、入职尽调 20 项
 
@@ -66,6 +67,10 @@ sqlite3 <DesktopAgent>\data\extensions\quanshi_finance\plugin.db ".read quanshi_
 ```
 
 > 演示数据全部为模拟值，带【待实测校准】/【调研推算】标记的参数只用于结构演示，不得对外报数。逐项换成真实参数用管理页或 `set_param` / `set_store_param` / `update_cut` / `update_channel` / `import_csv`。
+
+## 变更记录
+
+- 2026-12-29 · v0.2.0 · P1 采购闭环前半段：采购订单 / 活牛验收 / 送宰 / 付款台账 / 采购驾驶舱（不做审批与权限，单据录进来即生效）
 
 ## 关键口径
 

@@ -25,6 +25,12 @@
 | `ext_qsfin_suppliers` | 供应商主数据（全部类型：屠宰分割/牛肉批发/蔬菜配送/酒水饮料/包材耗材/冷链物流/设备维修/布草洗涤/物业租金/系统服务…），字段含联系人/电话/地址/主营品项/结算方式/账期天数/发票类型/税率/纳税人识别号/开户行账号/合同号/合同起止/状态/评级/对接人/首次合作日 | v0.5 新增 |
 | `ext_qsfin_sc_purchases.supplier_code` | 采购批次→供应商主数据的外键（`_migrate` 自动加列并按名称回填） | v0.5 新增 |
 | `ext_qsfin_store_params` | 门店独立参数（store_code + key + value + note）：每店一套完整 base/fixed/variable/cashflow；rent/labor/other_fixed 与 stores 表双向同步 | v0.6 新增 / v0.7 改为独立一套 |
+| `ext_qsfin_po` | 采购订单（买牛）：头数 / 预估活重 / 计价 / 金额 / 屠宰场 / 定金比例 / 账期 / 推导状态 | P1 新增 |
+| `ext_qsfin_po_receive` | 活牛验收单：头数 / 活重 / 检疫证 / 差异率；回写 PO 金额与实收活重 | P1 新增 |
+| `ext_qsfin_slaughter_order` | 送宰单（委外加工）：头数 / 屠宰场 / 承运 / 运费 | P1 新增 |
+| `ext_qsfin_payment` | 付款台账：定金 / 尾款 / 加工费 / 运费 / 其他；状态仅 `已付` / `已冲销`；`operator` 留痕 | P1 新增 |
+| `ext_qsfin_proc_fee` / `ext_qsfin_inventory_move` / `ext_qsfin_inventory_count` / `ext_qsfin_recon` | P2/P3 空表，P1 只建表不写数据 | P1 铺路 |
+| `ext_qsfin_sc_purchases.po_no / slaughter_no / live_weight_kg` | 屠宰批次挂 PO / 送宰单 / 验收活重 | P1 `_migrate` 补列 |
 
 ## 3. 关键计算（compute.py）
 - 会计 BEP = 固定费用 ÷ (1 − 变动成本率合计)
@@ -43,6 +49,7 @@ get_dd / update_dd / get_sources / import_csv
 tier_matrix / bom_bridge / add_non_sales / delete_non_sales / light_board（v0.4 新增：梯队矩阵、双层 BOM 穿透、非销售耗用、灯号看板）
 list_suppliers / upsert_supplier / delete_supplier（v0.5 新增：供应商主数据，含采购台账统计）
 get_params(store_code) / set_store_param（v0.6 新增；v0.7 改为门店独立一套参数，集团参数 = 各店加总）
+procurement_cockpit / po_list / po_get / po_upsert / po_delete / receive_upsert / slaughter_upsert / payment_list / payment_upsert（v0.2.0 P1 采购闭环：驾驶舱、PO、验收、送宰、付款；不做审批）
 
 add_cut：补录图谱参考部位（脖仁/三花趾/牛尾/牛骨/牛油）到 ext_qsfin_cuts，status=【图谱补录·待实测】。
 
@@ -50,7 +57,7 @@ update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘
 
 ## 5. 管理页（ui.mode=custom · 五入口 + 子页 subtabs，v0.3 信息架构）
 顶层入口（ui.pages）：`#/overview` 总览 · `#/purchase` 采购 · `#/store` 门店 · `#/base` 基础数据 · `#/guide` 口径说明
-子页（hash 可直达）：overview | supply, purchase-entry, suppliers | stores, store-entry, daily, channels, bep, tier | base-stores, bom, atlas, wholecow, params, data | guide
+子页（hash 可直达）：overview | cockpit, po, purchase-entry, payments, suppliers, supply | stores, store-entry, daily, channels, bep, tier | base-stores, bom, atlas, wholecow, params, data | guide
 
 ### 5.1 全局年 / 月 / 日 维度（顶栏筛选条）
 - `period_list`：有数据的年/月/日（来自门店日报）；驱动顶栏全局筛选条
@@ -70,6 +77,7 @@ update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘
 - 采购日录入：`upsert_purchase(batch_no?, date, supplier, carcass_kg, unit_price, outputs, note?, supplier_code?, processing_rate?)`，outputs JSON（部位→kg，「碎肉/边角料」→边角料制丸）；同批次号覆盖；**整牛采购仅限「屠宰分割」类供应商**（传其他类型 supplier_code/supplier 报错）
 - 批次加工费（v1.0）：`ext_qsfin_sc_purchases` 新增 `processing_rate`（元/kg 胴体，留空取集团参数 sc_processing_rate）、`processing_fee`（= 胴体 × 费率）；**批次成本 = total_cost（采购价）+ processing_fee**，total_cost 不含加工费；`sc_overview` / `period_overview` 的加工费改为各批次 `processing_fee` 合计（不再用胴体 × 参数重复估算）
 - 采购日录入页（v1.1 列表优先 + 抽屉编辑）：主视图 = 台账列表（汇总 chip 条 + 新增按钮 + 供应商筛选 + 关键字搜索 + 行点击编辑）；新增/编辑均在右侧抽屉（日期/供应商/批次号、胴体/单价/加工费、批次成本与实时 chip、备注、出成网格、保存/取消）。不再有页面上方录入表单与「载入」回填
+- 采购闭环 P1（v0.2.0）：`#/cockpit` 6 KPI + 待办 + 红灯 + 近 30 天成本构成；`#/po` 列表优先 + 抽屉（新建 / 验收 / 送宰 / 付款）；`#/payments` 付款台账。全局日期作用于这三页。PO 供应商限活牛养殖 / 活牛批发 / 牛肉批发；屠宰场限屠宰分割。状态由单据实时推导：ORDERED → RECEIVED → AT_SLAUGHTER → CUT_DONE → FEE_CONFIRMED → IN_STOCK → SETTLED → CLOSED
 - 产品设计文档：`docs/PRD-采购模块.md`（v3.0 财务统一数据看板（只做数据承载/汇总/逻辑计算，不做审批与权限）：单链账灯、9 节点闭环、PO 状态推导机、驾驶舱/单头成本卡/应付/库存/对账报表、指标红灯、数据模型、ERP 数据同步边界、分期与风险）
 - 实施方案（Cursor 施工图）：`docs/采购闭环-实施方案-Cursor.md`（Sprint 1 P1 DDL/工具签名/状态推导/页面 id/验收用例；Sprint 2–3 概要）+ `chat/README.md`（Cursor 交接索引）
 - 门店日录入：`upsert_store_daily(store_code, date, revenue, guests?)`，写 `ext_qsfin_store_daily`（date, store_code, revenue, guests, note）

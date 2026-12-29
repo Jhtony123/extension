@@ -1,6 +1,6 @@
 {
   "name": "quanshi_finance",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "display_name": "泉市财务管理",
   "description": "鲜切牛肉火锅供应链 + 多门店财务经营驾驶舱：基础数据（门店信息/菜单BOM/部位参数/整牛分割/经营参数）为底，总览按年/月/日汇总营业额、采购与内部结算，采购与门店各有日维度录入（整牛采购批次/分割出成、门店营业额/客流），并含日清对账、渠道穿透、三种 BEP 与敏感性矩阵、入职尽调与 CSV 对接。内置 75 天 mock 演示数据。",
   "entry_script": "run.py",
@@ -564,6 +564,78 @@
         "value",
         "note"
       ],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__procurement_cockpit",
+      "description": "采购驾驶舱：在途/待宰/在屠/在库/应付/超期 KPI + 今日待办 + 红灯清单 + 近30天单头成本构成。",
+      "permission": "action",
+      "action": "procurement_cockpit",
+      "params": [],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__po_list",
+      "description": "采购订单列表（买牛 PO）：含验收头数/实收活重/金额/已付/未付/阶段。",
+      "permission": "action",
+      "action": "po_list",
+      "params": ["date_from", "date_to", "status", "q"],
+      "max_rows": 200
+    },
+    {
+      "name": "quanshi_finance__po_get",
+      "description": "采购订单详情：PO + 验收单 + 送宰单 + 付款 + 关联屠宰批次 + 应付余额。",
+      "permission": "action",
+      "action": "po_get",
+      "params": ["po_no"],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__po_upsert",
+      "description": "新建/修改采购订单（买牛）。",
+      "permission": "action",
+      "action": "po_upsert",
+      "params": ["po_no", "date", "supplier_code", "head_count", "est_weight_kg", "pricing_mode", "price", "slaughter_house_code", "agreed_proc_rate", "freight_bearer", "deposit_ratio", "credit_days", "operator", "source_no", "note"],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__po_delete",
+      "description": "删除采购订单（已有验收/送宰/付款时拒绝）。",
+      "permission": "action",
+      "action": "po_delete",
+      "params": ["po_no"],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__receive_upsert",
+      "description": "活牛验收（过磅/检疫）：回写 PO 金额与实收活重，算活重差异率。",
+      "permission": "action",
+      "action": "receive_upsert",
+      "params": ["recv_no", "po_no", "date", "head_count", "live_weight_kg", "price", "quarantine_no", "note"],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__slaughter_upsert",
+      "description": "送宰登记（委外加工单）。",
+      "permission": "action",
+      "action": "slaughter_upsert",
+      "params": ["slaughter_no", "date", "po_no", "head_count", "slaughter_house_code", "carrier", "freight", "eta_time", "note"],
+      "max_rows": 1
+    },
+    {
+      "name": "quanshi_finance__payment_list",
+      "description": "付款台账列表（定金/尾款/加工费/运费）与按类型汇总。",
+      "permission": "action",
+      "action": "payment_list",
+      "params": ["date_from", "date_to", "payee_type", "kind", "status", "doc_no"],
+      "max_rows": 500
+    },
+    {
+      "name": "quanshi_finance__payment_upsert",
+      "description": "登记付款（必须挂单据，金额不得超应付余额；不做审批，录即生效）。",
+      "permission": "action",
+      "action": "payment_upsert",
+      "params": ["pay_no", "date", "payee_type", "payee_code", "payee_name", "kind", "doc_no", "amount", "method", "bank_ref", "status", "operator", "note"],
       "max_rows": 1
     }
   ]

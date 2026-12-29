@@ -1817,7 +1817,11 @@ def _po_status(conn: sqlite3.Connection, po: Any) -> str:
     has_recv = _has_row(conn, "SELECT 1 FROM ext_qsfin_po_receive WHERE po_no=?", (no,))
     has_sl = _has_row(conn, "SELECT 1 FROM ext_qsfin_slaughter_order WHERE po_no=?", (no,))
     has_cut = _has_row(conn, "SELECT 1 FROM ext_qsfin_sc_purchases WHERE po_no=?", (no,))
-    has_fee = _has_row(conn, "SELECT 1 FROM ext_qsfin_proc_fee WHERE po_no=?", (no,))
+    has_fee = _has_row(
+        conn,
+        "SELECT 1 FROM ext_qsfin_proc_fee WHERE batch_no IN (SELECT batch_no FROM ext_qsfin_sc_purchases WHERE po_no=?)",
+        (no,),
+    )
     has_stock = _has_row(
         conn,
         "SELECT 1 FROM ext_qsfin_inventory_move WHERE doc_type='IN_CUT' AND batch_no IN "
@@ -2343,10 +2347,19 @@ def payment_upsert(pay_no: str = "", date: str = "", payee_type: str = "supplier
         )
 
 
-def procurement_cockpit() -> dict:
+def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
     with write_connection() as conn:
         _ensure_seed(conn)
-        pos = rows(conn, "SELECT * FROM ext_qsfin_po ORDER BY date DESC, po_no DESC")
+        sql = "SELECT * FROM ext_qsfin_po WHERE 1=1"
+        args: list[Any] = []
+        if date_from:
+            sql += " AND date>=?"
+            args.append(date_from)
+        if date_to:
+            sql += " AND date<=?"
+            args.append(date_to)
+        sql += " ORDER BY date DESC, po_no DESC"
+        pos = rows(conn, sql, args)
         today = date.today()
         in_transit = waiting = at_sl = overdue_n = 0
         payable_total = 0.0

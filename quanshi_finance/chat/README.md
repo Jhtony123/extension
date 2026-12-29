@@ -1,9 +1,9 @@
 # Chat instruction index · quanshi_finance / 采购闭环
 
 - Workspace: `D:\DesktopAgent\extensions\user\quanshi_finance`
-- Status: paused（T001 被中断，schema/seed 已落盘并提交 a010aad；待续 actions + UI）
-- Current focus: P1 实施中（PO / 活牛验收 / 送宰 / 付款台账 / 采购驾驶舱）
-- Mode next: write（续 P1）→ 验收 review
+- Status: done（P1 完成：T004 注册/前端骨架，T005 补齐三页函数 + 文档 + 10 条用例全过）
+- Current focus: P1 已验收（节点 ①买牛 PO / ②活牛验收 / ③付款 / ④送宰 / 驾驶舱）；下一步 P2（加工费结算 / 入库 / 库存）
+- Mode next: plan（P2）
 
 ## Documents
 
