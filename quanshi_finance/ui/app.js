@@ -2014,6 +2014,14 @@ async function loadPayments() {
 }
 
 /* ---------- 启动 ---------- */
+/* Esc 关闭任一打开的抽屉（采购订单 / 付款 / 采购日录入） */
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape") return;
+  const poD = $("po-drawer"), payD = $("pay-drawer"), peD = $("pe-drawer");
+  if (poD && !poD.hidden) { closePoDrawer(); return; }
+  if (payD && !payD.hidden) { closePayDrawer(); return; }
+  if (peD && !peD.hidden) { closePurchaseDrawer(); return; }
+});
 initDailyTabs();
 (async () => {
   try { await initGlobalPeriod(); } catch (err) { console.warn("global period init failed", err); }
