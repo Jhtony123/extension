@@ -309,3 +309,14 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .pipe-node .stuck { display: inline-block; margin-top: 4px; font-size: 11px; color: var(--warn); }
 .pipe-arrow { align-self: center; color: var(--fg-muted); font-size: 16px; padding: 0 2px; }
 @media (max-width: 1100px) { .pipe-arrow { display: none; } }
+
+/* ---------- P3 出肉量差异 ---------- */
+:root { --orange: #fb923c; }
+.yv-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); }
+.yv-tag.is-green { color: var(--ok); border-color: #14503a; background: rgba(52, 211, 153, 0.08); }
+.yv-tag.is-yellow { color: var(--warn); border-color: #4a3a10; background: rgba(251, 191, 36, 0.08); }
+.yv-tag.is-orange { color: var(--orange); border-color: #7c3a12; background: rgba(251, 146, 60, 0.1); }
+.yv-tag.is-red { color: var(--danger); border-color: #5b1a2a; background: rgba(244, 63, 94, 0.1); }
+.yv-neg { color: var(--danger); }
+.aging-hot { color: var(--danger); font-weight: 700; }
+#ck-yield-rows tbody tr.pe-row { cursor: pointer; }

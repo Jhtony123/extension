@@ -5,7 +5,7 @@
 - id：`quanshi_finance`
 - 激活：会话输入 `/ext:quanshi_finance`
 - 独立页：`http://127.0.0.1:8765/extensions/quanshi_finance/ui/`
-- 工具：54 个 MCP 工具（`config.json` → `mcp_tools`，v0.3.0）
+- 工具：56 个 MCP 工具（`config.json` → `mcp_tools`，v0.4.0）
 - 数据：`data/extensions/quanshi_finance/plugin.db`（表前缀 `ext_qsfin_`，含采购闭环 P1/P2 表）
 
 ## 功能范围
@@ -13,7 +13,7 @@
 | 入口 | 子页 | 内容 |
 |------|------|------|
 | 总览 | `#/overview` | 年 / 月 / 日营业额、客流、客单价、整牛采购与出成、供应链毛利、多门店对比 |
-| 采购 | `#/purchase` | 采购驾驶舱（`#/cockpit`：结论条 + 4 卡 + 7 节点管线 + 应付含期初 + 红灯）· 采购订单（`#/po`）· 采购日录入（自动挂 PO/送宰单）· 付款台账 · 供应商管理 · 供应链总览 |
+| 采购 | `#/purchase` | 采购驾驶舱（`#/cockpit`：结论条 + 4 卡 + 7 节点管线 + 出肉量差异四级灯 + 应付含期初/账龄 + 红灯）· 采购订单（`#/po`）· 采购日录入（自动挂 PO/送宰单）· 付款台账 · 供应商管理 · 供应链总览 |
 | 门店 | `#/store` | 多门店列表 · 门店日录入 · 日清对账（资金日清 / 牛肉食材日清 / 券核销台账 + 红黄绿灯看板）· 渠道穿透（堂食 / 团购 / 外卖折扣·佣金·投流）· BEP 模型（会计 / 现金流 / 渠道穿透三种 BEP + 敏感性矩阵）· 梯队与穿透（A-D 部位毛利梯队、双层 BOM 差异穿透） |
 | 基础数据 | `#/base` | 门店档案（每店一套：门店信息 + 独立经营参数）· 菜单与 BOM · 部位参数图谱（`#/atlas`）· 整牛分割分摊 · 集团参数 · 数据对接与尽调（20 项入职清单） |
 | 口径说明 | `#/guide` | 口径红线、公式与参数来源 |
@@ -31,9 +31,9 @@
 
 ```
 quanshi_finance/
-├─ config.json          # 插件配置（54 个 mcp_tools、5 个页面入口、UI 路由）
+├─ config.json          # 插件配置（56 个 mcp_tools、5 个页面入口、UI 路由）
 ├─ run.py               # 作业入口：seed_mock 初始化演示数据（幂等，reset=true 才重建）
-├─ actions.py           # 54 个 action 实现（查询 / 改参数 / 日维录入 / 采购闭环 / CSV 导入）
+├─ actions.py           # 56 个 action 实现（查询 / 改参数 / 日维录入 / 采购闭环 / CSV 导入）
 ├─ compute.py           # BEP / 渠道穿透 / 整牛分摊 / 双层 BOM 桥 / 集团模型加总
 ├─ storage.py           # SQLite 连接与表白名单
 ├─ schema.sql           # ext_qsfin_* 表（含采购闭环与应付期初）
@@ -70,6 +70,7 @@ sqlite3 <DesktopAgent>\data\extensions\quanshi_finance\plugin.db ".read quanshi_
 
 ## 变更记录
 
+- 2026-12-29 · v0.4.0 · P3 胴体出肉量差异预警（理论 vs 实际、四级灯、阈值可维护）+ 应付账龄分档
 - 2026-12-29 · v0.3.0 · P2 采购首页：结论条 / 4 卡 / 7 节点管线 / 应付期初可维护；采购日录入自动挂 PO；库存与加工费派生
 - 2026-12-29 · v0.2.0 · P1 采购闭环前半段：采购订单 / 活牛验收 / 送宰 / 付款台账 / 采购驾驶舱（不做审批与权限，单据录进来即生效）
 

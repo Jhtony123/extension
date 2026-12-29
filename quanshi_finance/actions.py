@@ -2483,11 +2483,26 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
                     })
         stock_kg = float(conn.execute("SELECT COALESCE(SUM(kg),0) FROM ext_qsfin_sc_cut_output").fetchone()[0] or 0)
         # 红灯每类最多 10 条，danger 优先
+        yv = _yield_variance_data(conn, date_from, date_to)
+        for row in yv.get("rows") or []:
+            if row.get("level") not in ("orange", "red"):
+                continue
+            alerts.append({
+                "level": "danger" if row["level"] == "red" else "warn",
+                "kind": "出肉异常",
+                "doc_no": row["batch_no"],
+                "message": (
+                    f"{row['batch_no']} 综合出成 {float(row.get('actual_rate') or 0):.1%}，"
+                    f"理论 {float((yv.get('std') or {}).get('std_rate') or 0):.1%}，"
+                    f"差异 {float(row['var_kg']):+.1f}kg（{float(row['var_rate']):+.1%}）"
+                    f"约 {float(row.get('amount_impact') or 0):+,.0f} 元"
+                ),
+            })
         grouped: dict[str, list[dict]] = {}
         for a in alerts:
             grouped.setdefault(a["kind"], []).append(a)
         alerts_out: list[dict] = []
-        for kind in ("应付超期", "活重差异", "屠宰率"):
+        for kind in ("出肉异常", "应付超期", "活重差异", "屠宰率"):
             items = grouped.get(kind) or []
             items.sort(key=lambda x: 0 if x["level"] == "danger" else 1)
             alerts_out.extend(items[:10])
@@ -2552,11 +2567,13 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
             "in_transit_heads": in_transit, "waiting_slaughter_heads": waiting, "at_slaughter_heads": at_sl,
             "payable_total": round(payable_bal, 2),
         }
+        yv_cockpit = dict(yv)
+        yv_cockpit["rows"] = (yv.get("rows") or [])[:50]
         return _ok(
             f"采购驾驶舱 · 本期 {heads} 头 · 应付 ¥{payable_bal:,.0f} · 超期 {overdue_n} 笔",
             {
                 "hero": hero, "kpis": kpis, "pipeline": pipe, "payable": payable,
-                "alerts": alerts_out, "cost_mix": cost_mix,
+                "alerts": alerts_out, "cost_mix": cost_mix, "yield": yv_cockpit,
             },
         )
 
@@ -2802,6 +2819,7 @@ def _payable_by_supplier_data(conn: sqlite3.Connection, as_of: str = "") -> dict
                 "supplier_type": typ, "opening": float(op.get("opening_amount") or 0),
                 "current_due": 0.0, "current_paid": 0.0, "balance": 0.0,
                 "overdue_amount": 0.0, "oldest_due": "", "po_count": 0,
+                "aging": {"not_due": 0.0, "d1_30": 0.0, "d31_60": 0.0, "d60_plus": 0.0},
             }
         return by[code]
 
@@ -2817,8 +2835,20 @@ def _payable_by_supplier_data(conn: sqlite3.Connection, as_of: str = "") -> dict
             due_d = datetime.strptime(po["date"], "%Y-%m-%d").date() + timedelta(days=int(po.get("credit_days") or 0))
         except Exception:
             due_d = as_of_d
-        if pay["total_balance"] > 0.004 and due_d < today:
-            slot["overdue_amount"] += float(pay["total_balance"])
+        bal = float(pay["total_balance"] or 0)
+        if bal > 0.004:
+            if due_d >= today:
+                slot["aging"]["not_due"] += bal
+            else:
+                days_od = (today - due_d).days
+                if days_od <= 30:
+                    slot["aging"]["d1_30"] += bal
+                elif days_od <= 60:
+                    slot["aging"]["d31_60"] += bal
+                else:
+                    slot["aging"]["d60_plus"] += bal
+        if bal > 0.004 and due_d < today:
+            slot["overdue_amount"] += bal
             od = due_d.isoformat()
             if not slot["oldest_due"] or od < slot["oldest_due"]:
                 slot["oldest_due"] = od
@@ -2837,6 +2867,7 @@ def _payable_by_supplier_data(conn: sqlite3.Connection, as_of: str = "") -> dict
         slot["opening"] = round(slot["opening"], 2)
         slot["balance"] = round(slot["opening"] + slot["current_due"] - slot["current_paid"], 2)
         slot["overdue_amount"] = round(slot["overdue_amount"], 2)
+        slot["aging"] = {k: round(float(slot["aging"].get(k) or 0), 2) for k in ("not_due", "d1_30", "d31_60", "d60_plus")}
         rows_out.append(slot)
         totals["opening"] += slot["opening"]
         totals["current_due"] += slot["current_due"]
@@ -2857,6 +2888,11 @@ def _payable_by_supplier_data(conn: sqlite3.Connection, as_of: str = "") -> dict
             po_overdue += 1
     totals = {k: round(v, 2) if isinstance(v, float) else v for k, v in totals.items()}
     totals["overdue_count"] = po_overdue
+    aging_tot = {"not_due": 0.0, "d1_30": 0.0, "d31_60": 0.0, "d60_plus": 0.0}
+    for slot in rows_out:
+        for k in aging_tot:
+            aging_tot[k] += float((slot.get("aging") or {}).get(k) or 0)
+    totals["aging"] = {k: round(v, 2) for k, v in aging_tot.items()}
     rows_out.sort(key=lambda r: -r["balance"])
     return {"rows": rows_out, "totals": totals, "as_of": as_of}
 
@@ -2867,3 +2903,213 @@ def payable_by_supplier(as_of: str = "") -> dict:
         data = _payable_by_supplier_data(conn, as_of)
         t = data["totals"]
         return _ok(f"应付余额 ¥{t['balance']:,.0f} · 期初 ¥{t['opening']:,.0f}", data)
+
+
+YIELD_OFFCUT = "碎肉/边角料"
+YIELD_LEVEL_LABEL = {"green": "正常", "yellow": "关注", "orange": "预警", "red": "异常"}
+YIELD_LEVEL_RANK = {"red": 0, "orange": 1, "yellow": 2, "green": 3}
+
+
+def _yield_thresholds(conn: sqlite3.Connection) -> dict:
+    pm = {r["key"]: float(r["value"] or 0) for r in rows(conn, "SELECT key, value FROM ext_qsfin_params")}
+    return {
+        "green": float(pm.get("yield_var_green", 0.015)),
+        "yellow": float(pm.get("yield_var_yellow", 0.03)),
+        "red": float(pm.get("yield_var_red", 0.05)),
+        "min_kg": float(pm.get("yield_var_min_kg", 0.5)),
+    }
+
+
+def _yield_level(var_kg: float, var_rate: float, th: dict) -> str:
+    a = abs(float(var_kg or 0))
+    r = abs(float(var_rate or 0))
+    if a < float(th.get("min_kg") or 0):
+        return "green"
+    if r <= float(th.get("green") or 0):
+        return "green"
+    if r <= float(th.get("yellow") or 0):
+        return "yellow"
+    if r <= float(th.get("red") or 0):
+        return "orange"
+    return "red"
+
+
+def _yield_direction(var_kg: float, level: str) -> str:
+    if level == "green":
+        return ""
+    return "少出" if float(var_kg or 0) < 0 else "多出"
+
+
+def _yield_std(conn: sqlite3.Connection) -> tuple[dict, list[dict], dict]:
+    _meta, pm, _ch, cuts = _load_core(conn)
+    cow_w = float(pm.get("cow_weight_kg") or 65) or 65.0
+    meat_cuts = [c for c in cuts if c.get("name") != YIELD_OFFCUT and float(c.get("cow_kg") or 0) > 0]
+    std_cut = sum(float(c.get("cow_kg") or 0) for c in meat_cuts)
+    std_rate = std_cut / cow_w if cow_w else 0.0
+    offcuts = rows(conn, "SELECT * FROM ext_qsfin_offcuts ORDER BY sort")
+    wc = compute.whole_cow(pm, cuts, offcuts)
+    cost_map = {r["name"]: float(r.get("unit_cost_rel") or 0) for r in (wc.get("rows") or [])}
+    std = {"cow_weight_kg": cow_w, "std_cut_kg": round(std_cut, 2), "std_rate": round(std_rate, 4)}
+    return std, meat_cuts, cost_map
+
+
+def _yield_batch_row(batch: dict, cuts_out: dict, meat_cuts: list[dict], std: dict, cost_map: dict, th: dict) -> tuple[dict, list[dict]]:
+    carcass = float(batch.get("carcass_kg") or 0)
+    cow_w = float(std["cow_weight_kg"] or 65) or 65.0
+    theory = carcass * float(std["std_rate"] or 0)
+    actual = 0.0
+    amount = 0.0
+    cut_rows = []
+    for c in meat_cuts:
+        name = c["name"]
+        theory_cut = carcass * (float(c.get("cow_kg") or 0) / cow_w) if cow_w else 0.0
+        actual_cut = float(cuts_out.get(name) or 0)
+        var_cut = actual_cut - theory_cut
+        rate_cut = (var_cut / theory_cut) if theory_cut else 0.0
+        lvl = _yield_level(var_cut, rate_cut, th)
+        uc = float(cost_map.get(name) or 0)
+        impact = var_cut * uc
+        actual += actual_cut
+        amount += impact
+        cut_rows.append({
+            "cut": name, "theory_kg": round(theory_cut, 2), "actual_kg": round(actual_cut, 2),
+            "var_kg": round(var_cut, 2), "var_rate": round(rate_cut, 4),
+            "level": lvl, "level_label": YIELD_LEVEL_LABEL[lvl],
+            "unit_cost": round(uc, 2), "amount_impact": round(impact, 2),
+        })
+    var_kg = actual - theory
+    var_rate = (var_kg / theory) if theory else 0.0
+    level = _yield_level(var_kg, var_rate, th)
+    actual_rate = (actual / carcass) if carcass else 0.0
+    row = {
+        "batch_no": batch["batch_no"], "date": batch.get("date") or "",
+        "supplier": batch.get("supplier") or "", "supplier_code": batch.get("supplier_code") or "",
+        "po_no": batch.get("po_no") or "", "carcass_kg": round(carcass, 2),
+        "theory_kg": round(theory, 2), "actual_kg": round(actual, 2),
+        "var_kg": round(var_kg, 2), "var_rate": round(var_rate, 4),
+        "level": level, "level_label": YIELD_LEVEL_LABEL[level],
+        "direction": _yield_direction(var_kg, level),
+        "amount_impact": round(amount, 2),
+        "actual_rate": round(actual_rate, 4),
+        "offcut_kg": float(batch.get("offcut_kg") or 0),
+    }
+    cut_rows.sort(key=lambda x: x["var_kg"])
+    return row, cut_rows
+
+
+def _yield_variance_data(conn: sqlite3.Connection, date_from: str = "", date_to: str = "",
+                         level: str = "", batch_no: str = "") -> dict:
+    th = _yield_thresholds(conn)
+    std, meat_cuts, cost_map = _yield_std(conn)
+    sql = "SELECT * FROM ext_qsfin_sc_purchases WHERE 1=1"
+    args: list[Any] = []
+    if date_from:
+        sql += " AND date>=?"
+        args.append(date_from)
+    if date_to:
+        sql += " AND date<=?"
+        args.append(date_to)
+    if batch_no:
+        sql += " AND batch_no=?"
+        args.append(batch_no)
+    batches = rows(conn, sql, args)
+    out_rows = rows(conn, "SELECT batch_no, cut, kg FROM ext_qsfin_sc_cut_output")
+    by_batch: dict[str, dict[str, float]] = {}
+    for r in out_rows:
+        by_batch.setdefault(r["batch_no"], {})[r["cut"]] = float(r["kg"] or 0)
+
+    all_rows = []
+    cut_acc: dict[str, dict] = {c["name"]: {"theory": 0.0, "actual": 0.0, "impact": 0.0} for c in meat_cuts}
+    for b in batches:
+        row, cut_rows = _yield_batch_row(b, by_batch.get(b["batch_no"]) or {}, meat_cuts, std, cost_map, th)
+        all_rows.append(row)
+        for cr in cut_rows:
+            acc = cut_acc[cr["cut"]]
+            acc["theory"] += cr["theory_kg"]
+            acc["actual"] += cr["actual_kg"]
+            acc["impact"] += cr["amount_impact"]
+
+    level = (level or "").strip().lower()
+    filtered = [r for r in all_rows if (not level or r["level"] == level)]
+    filtered.sort(key=lambda r: (YIELD_LEVEL_RANK.get(r["level"], 9), -abs(r["var_kg"])))
+    counts = {"green": 0, "yellow": 0, "orange": 0, "red": 0}
+    for r in all_rows:
+        counts[r["level"]] = counts.get(r["level"], 0) + 1
+    theory_kg = sum(r["theory_kg"] for r in all_rows)
+    actual_kg = sum(r["actual_kg"] for r in all_rows)
+    carcass_kg = sum(r["carcass_kg"] for r in all_rows)
+    var_kg = actual_kg - theory_kg
+    var_rate = (var_kg / theory_kg) if theory_kg else 0.0
+    actual_rate = (actual_kg / carcass_kg) if carcass_kg else 0.0
+    amount_impact = sum(r["amount_impact"] for r in all_rows)
+    worst = sorted(all_rows, key=lambda r: r["var_kg"])[:5]
+    cut_summary = []
+    for c in meat_cuts:
+        acc = cut_acc[c["name"]]
+        t, a = acc["theory"], acc["actual"]
+        vk = a - t
+        vr = (vk / t) if t else 0.0
+        lvl = _yield_level(vk, vr, th)
+        cut_summary.append({
+            "cut": c["name"], "theory_kg": round(t, 2), "actual_kg": round(a, 2),
+            "var_kg": round(vk, 2), "var_rate": round(vr, 4),
+            "level": lvl, "level_label": YIELD_LEVEL_LABEL[lvl],
+            "amount_impact": round(acc["impact"], 2),
+        })
+    cut_summary.sort(key=lambda x: x["amount_impact"])
+    summary = {
+        "batches": len(all_rows), "carcass_kg": round(carcass_kg, 2),
+        "theory_kg": round(theory_kg, 2), "actual_kg": round(actual_kg, 2),
+        "var_kg": round(var_kg, 2), "var_rate": round(var_rate, 4),
+        "std_rate": std["std_rate"], "actual_rate": round(actual_rate, 4),
+        "rate_gap_pp": round((actual_rate - float(std["std_rate"])) * 100, 1),
+        "amount_impact": round(amount_impact, 2),
+        "counts": counts,
+        "worst": [{k: w[k] for k in ("batch_no", "date", "var_kg", "var_rate", "level", "amount_impact")} for w in worst],
+    }
+    return {
+        "thresholds": th, "std": std, "summary": summary,
+        "rows": filtered[:300], "rows_total": len(filtered),
+        "cut_summary": cut_summary,
+    }
+
+
+def yield_variance(date_from: str = "", date_to: str = "", level: str = "", batch_no: str = "") -> dict:
+    with write_connection() as conn:
+        _ensure_seed(conn)
+        data = _yield_variance_data(conn, date_from, date_to, level, batch_no)
+        s = data["summary"]
+        c = s["counts"]
+        text = (
+            f"出肉量差异 · {s['batches']} 批 · 差异 {s['var_kg']:+.1f}kg（{s['var_rate']:+.1%}）"
+            f" · 红 {c.get('red', 0)} / 橙 {c.get('orange', 0)} · 金额影响 {s['amount_impact']:+,.0f} 元"
+        )
+        return _ok(text, data)
+
+
+def yield_variance_detail(batch_no: str = "") -> dict:
+    batch_no = (batch_no or "").strip()
+    if not batch_no:
+        return _err("请提供 batch_no")
+    with write_connection() as conn:
+        _ensure_seed(conn)
+        b = conn.execute("SELECT * FROM ext_qsfin_sc_purchases WHERE batch_no=?", (batch_no,)).fetchone()
+        if not b:
+            return _err(f"未找到批次：{batch_no}", "not_found")
+        th = _yield_thresholds(conn)
+        std, meat_cuts, cost_map = _yield_std(conn)
+        cuts_out = {r["cut"]: float(r["kg"] or 0) for r in rows(conn, "SELECT cut, kg FROM ext_qsfin_sc_cut_output WHERE batch_no=?", (batch_no,))}
+        row, cut_rows = _yield_batch_row(dict(b), cuts_out, meat_cuts, std, cost_map, th)
+        carcass = float(b["carcass_kg"] or 0)
+        cow_w = float(std["cow_weight_kg"] or 65) or 65.0
+        off_std = 4.2 * carcass / cow_w
+        off_row = conn.execute("SELECT cow_kg FROM ext_qsfin_cuts WHERE name=?", (YIELD_OFFCUT,)).fetchone()
+        if off_row:
+            off_std = float(off_row[0] or 4.2) * carcass / cow_w
+        off_act = float(b["offcut_kg"] or 0)
+        byproduct = {"std_kg": round(off_std, 2), "actual_kg": round(off_act, 2), "var_kg": round(off_act - off_std, 2)}
+        text = (
+            f"{batch_no} · 理论 {row['theory_kg']}kg / 实际 {row['actual_kg']}kg · "
+            f"差异 {row['var_kg']:+.2f}kg（{row['var_rate']:+.1%}）· {row['level_label']}"
+        )
+        return _ok(text, {"batch": row, "cuts": cut_rows, "byproduct": byproduct, "thresholds": th, "std": std})

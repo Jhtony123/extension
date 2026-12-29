@@ -28,6 +28,7 @@ description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/�
 - **供应商主数据（采购 · #/suppliers，v0.5）**：`list_suppliers`（全部类型：屠宰分割/牛肉批发/蔬菜/酒水/包材/冷链/设备/物业/系统服务…，含采购台账统计）、`upsert_supplier`（code 留空自动 S0xx）、`delete_supplier`（被采购引用时拒绝）；采购日录入的「供应商」下拉来自这里且**只列屠宰分割类**（整牛采购口径统一，其他类型供应商不能用于整牛批次），`upsert_purchase` 可传 `supplier_code`、`processing_rate`（加工费 元/kg 胴体，留空取集团参数 sc_processing_rate）。**批次成本 = total_cost（胴体×单价）+ processing_fee（胴体×加工费）**；采购设计文档见 `docs/PRD-采购模块.md`
 - **采购闭环 P1（v0.2.0，不做审批/权限）**：`procurement_cockpit` 看在途/待宰/在屠/在库/应付/超期 KPI 与红灯清单；`po_list` / `po_get` / `po_upsert` / `po_delete` 维护买牛订单（供应商限活牛养殖/活牛批发/牛肉批发）；`receive_upsert` 验收过磅并回写金额与活重差异；`slaughter_upsert` 登记送宰（屠宰场须屠宰分割类）；`payment_list` / `payment_upsert` 登记定金/尾款/加工费/运费（必须挂单、不得超应付余额，状态仅已付/已冲销）
 - **采购首页 P2（v0.3.0）**：`procurement_cockpit` 返回 hero / 4 卡 / pipeline / payable；`procurement_pipeline` 7 节点完成与卡住；`payable_by_supplier` = 期初 + 本期应付 − 已付；`opening_list` / `opening_upsert` 维护期初（仅活牛类与屠宰分割）；`inventory_balance` 派生结存（出成 − 三配）；`upsert_purchase` 可传 `po_no` / `slaughter_no`，不传则自动匹配送宰单
+- **出肉量差异 P3（v0.4.0）**：`yield_variance` 按批次比较理论出肉 vs 实际分割，四级灯（正常/关注/预警/异常）；`yield_variance_detail` 看分部位。阈值 `yield_var_green/yellow/red/min_kg` 可用 `set_param` 改。`payable_by_supplier` 每行带 aging 四档
 
 ## 常用查询
 - 总览：`quanshi_finance__overview`（月营收/边际贡献率/三种 BEP/安全边际/日清灯号/红灯）
@@ -43,6 +44,7 @@ description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/�
 - 供应链视角：`quanshi_finance__sc_overview`（采购/出成/三配/内部结算损益，支持 date_from/date_to）、`sc_batches`（date_from/date_to/limit）、`sc_deliveries`（date_from/date_to/store_code/slot/cut）
 - 采购闭环：`quanshi_finance__procurement_cockpit`、`po_list` / `po_get` / `po_upsert`、`receive_upsert`、`slaughter_upsert`、`payment_list` / `payment_upsert`
 - 采购 P2：`procurement_pipeline`、`payable_by_supplier`、`opening_list` / `opening_upsert`、`inventory_balance`
+- 采购 P3：`yield_variance`、`yield_variance_detail`
 - 多门店视角：`quanshi_finance__list_stores`（各店接货/BEP/牛肉成本率，支持 date_from/date_to）、`store_detail`（store_code 必填，支持 date_from/date_to）
 - 期间过滤约定：以上工具统一以 `date_from` / `date_to`（`YYYY-MM-DD`，闭区间，空串不限）过滤；按「年」时传 `YYYY-01-01`~`YYYY-12-31`，按「月」传 `YYYY-MM-01`~`YYYY-MM-31`，按「日」传同日
 - 尽调：`quanshi_finance__get_dd` / `update_dd`

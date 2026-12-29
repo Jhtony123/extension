@@ -268,6 +268,7 @@ def seed_supply(conn: sqlite3.Connection, days: int = 75, start: date | None = N
                     )
                     n_deliv += 1
 
+    inject_yield_variance(conn)
     proc = seed_procurement(conn)
     n_open = seed_payable_opening(conn)
     return {"stores": len(STORES), "batches": n_batch, "deliveries": n_deliv, "store_daily": n_daily, "cows": total_cows, "openings": n_open, **proc}
@@ -441,4 +442,50 @@ def seed_payable_opening(conn: sqlite3.Connection) -> int:
             (code, name, amt, od, note, now),
         )
         n += cur.rowcount or 0
+    return n
+
+
+def inject_yield_variance(conn: sqlite3.Connection) -> int:
+    """最近 12 批按 2 红 / 3 橙 / 4 黄缩放吊龙+嫩肉出成，只改 sc_cut_output。"""
+    batches = conn.execute(
+        "SELECT batch_no FROM ext_qsfin_sc_purchases ORDER BY date DESC, batch_no DESC LIMIT 12"
+    ).fetchall()
+    scales = [0.80, 0.80, 0.93, 0.93, 0.93, 0.965, 0.965, 0.965, 0.965]
+    n = 0
+    day_delta: dict[tuple[str, str], float] = {}
+    for i, row in enumerate(batches):
+        if i >= len(scales):
+            break
+        batch_no = row[0]
+        ds_row = conn.execute("SELECT date FROM ext_qsfin_sc_purchases WHERE batch_no=?", (batch_no,)).fetchone()
+        ds = ds_row[0] if ds_row else ""
+        for cut in ("吊龙", "嫩肉"):
+            old_row = conn.execute(
+                "SELECT kg FROM ext_qsfin_sc_cut_output WHERE batch_no=? AND cut=?", (batch_no, cut)
+            ).fetchone()
+            if not old_row:
+                continue
+            old = float(old_row[0] or 0)
+            new = round(old * scales[i], 2)
+            conn.execute(
+                "UPDATE ext_qsfin_sc_cut_output SET kg=? WHERE batch_no=? AND cut=?",
+                (new, batch_no, cut),
+            )
+            n += 1
+            if ds:
+                day_delta[(ds, cut)] = day_delta.get((ds, cut), 0.0) + (old - new)
+    # 出成减少后同步下调当日该部位配送，避免派生结存为负（P2 口径：结存 = 出成 − 三配）
+    for (ds, cut), delta in day_delta.items():
+        left = delta
+        drows = conn.execute(
+            "SELECT id, kg FROM ext_qsfin_deliveries WHERE date=? AND cut=? ORDER BY id DESC",
+            (ds, cut),
+        ).fetchall()
+        for dr in drows:
+            if left <= 0.001:
+                break
+            kg = float(dr[1] or 0)
+            take = min(kg, left)
+            conn.execute("UPDATE ext_qsfin_deliveries SET kg=? WHERE id=?", (round(kg - take, 2), dr[0]))
+            left -= take
     return n

@@ -1,9 +1,13 @@
 # Chat instruction index · quanshi_finance / 采购闭环
 
 - Workspace: `D:\DesktopAgent\extensions\user\quanshi_finance`
-- Status: implementing（T006 write · P2：首页重做 + 管线 + 自动串联 + 应付期初）
-- Current focus: P2 —— 老板视角首页（结论条/4卡/7节点管线）、数据自动串联、供应商应付期初可维护
+- Status: P2 已上线（67f9aba / 远程 b2816e0）；T007 write · P3 实施中
+- Current focus: P3 —— 胴体出肉量差异预警（理论 vs 实际、四级灯、阈值可维护）+ 应付账龄分档
 - Mode next: write → 验收 review
+
+## P3 文档
+- chat/04-prd-p3-yield.md（设计稿：口径 / 阈值 / 工具 / 前端 / 验收）
+- chat/turns/T007-write.md（本轮索引包）
 
 ## P2 文档
 - chat/02-prd-p2-cockpit.md（需求全文：A 首页 / B 管线 / C 自动串联 / D 期初 / E 验收 / F 返回结构）

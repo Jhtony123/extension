@@ -1645,18 +1645,20 @@ async function loadCockpit() {
     $("ck-pipeline-note").textContent = u ? `另有 ${u} 批历史屠宰批次未挂 PO` : "";
   }
 
+  renderYieldPanel(d.yield || {});
+
   const pay = d.payable || {};
   const prs = pay.rows || [];
   const tot = pay.totals || {};
   $("ck-payable").innerHTML = prs.length ? `<table class="pe-table"><thead><tr>
-      <th class="text">供应商</th><th class="text">类型</th><th>期初</th><th>本期应付</th><th>已付</th><th>余额</th><th>超期金额</th><th class="text">最早期</th>
+      <th class="text">供应商</th><th class="text">类型</th><th>期初</th><th>本期应付</th><th>已付</th><th>余额</th><th>超期金额</th><th class="text">账龄</th>
     </tr></thead><tbody>${prs.map((r) => `<tr>
       <td class="text">${esc(r.supplier_name)}</td><td class="text">${esc(r.supplier_type)}</td>
       <td>${money(r.opening)}</td><td>${money(r.current_due)}</td><td>${money(r.current_paid)}</td>
-      <td><b>${money(r.balance)}</b></td><td>${money(r.overdue_amount)}</td><td class="text">${esc(r.oldest_due || "—")}</td>
+      <td><b>${money(r.balance)}</b></td><td>${money(r.overdue_amount)}</td><td class="text" title="${esc(r.oldest_due || "")}">${fmtAging(r.aging)}</td>
     </tr>`).join("")}</tbody>
     <tfoot><tr><td class="text" colspan="2">合计</td><td>${money(tot.opening)}</td><td>${money(tot.current_due)}</td><td>${money(tot.current_paid)}</td>
-      <td>${money(tot.balance)}</td><td>${money(tot.overdue_amount)}</td><td></td></tr></tfoot></table>`
+      <td>${money(tot.balance)}</td><td>${money(tot.overdue_amount)}</td><td class="text">${fmtAging(tot.aging)}</td></tr></tfoot></table>`
     : '<p class="muted">暂无应付</p>';
 
   const alerts = d.alerts || [];
@@ -1685,6 +1687,142 @@ async function loadCockpit() {
     $("btn-op-save").addEventListener("click", saveOpeningDrawer);
     opReady = true;
   }
+  if (!yvReady && $("btn-yv-open")) {
+    $("btn-yv-open").addEventListener("click", () => openYieldThresholdDrawer());
+    if ($("btn-yv-list")) $("btn-yv-list").addEventListener("click", () => goPurchaseSub("purchase-entry"));
+    $("btn-yv-close").addEventListener("click", closeYieldDrawer);
+    $("yv-drawer-mask").addEventListener("click", closeYieldDrawer);
+    yvReady = true;
+  }
+}
+
+let yvReady = false;
+
+function yvTag(level, label) {
+  return `<span class="yv-tag is-${esc(level || "green")}">${esc(label || level || "")}</span>`;
+}
+
+function fmtAging(ag) { return agingText(ag); }
+
+function agingText(ag) {
+  const a = ag || {};
+  const parts = [];
+  if (Number(a.not_due) > 0.004) parts.push(`未到期 ${money(a.not_due)}`);
+  if (Number(a.d1_30) > 0.004) parts.push(`1-30 ${money(a.d1_30)}`);
+  if (Number(a.d31_60) > 0.004) parts.push(`31-60 ${money(a.d31_60)}`);
+  if (Number(a.d60_plus) > 0.004) parts.push(`<span class="aging-hot">60+ ${money(a.d60_plus)}</span>`);
+  return parts.length ? parts.join(" · ") : "—";
+}
+
+function closeYieldDrawer() {
+  if ($("yv-drawer")) $("yv-drawer").hidden = true;
+  if ($("yv-drawer-mask")) $("yv-drawer-mask").hidden = true;
+  setStatus("yv-status", "", "");
+}
+
+function renderYieldPanel(yv) {
+  const s = yv.summary || {};
+  const std = yv.std || {};
+  const counts = s.counts || {};
+  if (!$("ck-yield-chips")) return;
+  if (!(s.batches > 0)) {
+    $("ck-yield-chips").innerHTML = "";
+    $("ck-yield-counts").innerHTML = "";
+    $("ck-yield-cuts").innerHTML = '<p class="muted">暂无出肉数据</p>';
+    $("ck-yield-rows").innerHTML = "";
+    return;
+  }
+  $("ck-yield-chips").innerHTML =
+    `<span class="chip">理论出成率<b>${pct(std.std_rate)}</b></span>` +
+    `<span class="chip">实际出成率<b>${pct(s.actual_rate)}</b>（${num(s.rate_gap_pp, 1)}pp）</span>` +
+    `<span class="chip">差异<b class="${(s.var_kg || 0) < 0 ? "yv-neg" : ""}">${num(s.var_kg, 1)} kg（${pct(s.var_rate)}）</b></span>` +
+    `<span class="chip">金额影响<b>${money(s.amount_impact)}</b></span>`;
+  $("ck-yield-counts").innerHTML =
+    `<span class="chip">正常<b>${counts.green || 0}</b></span>` +
+    `<span class="chip chip--warn">关注<b>${counts.yellow || 0}</b></span>` +
+    `<span class="chip chip--warn">预警<b>${counts.orange || 0}</b></span>` +
+    `<span class="chip chip--danger">异常<b>${counts.red || 0}</b></span>`;
+  const cuts = (yv.cut_summary || []).slice(0, 6);
+  $("ck-yield-cuts").innerHTML = cuts.length ? `<table class="pe-table"><thead><tr>
+      <th class="text">部位</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+    </tr></thead><tbody>${cuts.map((c) => `<tr>
+      <td class="text">${esc(c.cut)}</td><td>${num(c.theory_kg, 1)}</td><td>${num(c.actual_kg, 1)}</td>
+      <td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 1)}</td><td>${pct(c.var_rate)}</td>
+      <td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td>
+    </tr>`).join("")}</tbody></table>` : "";
+  const rows = (yv.rows || []).slice(0, 15);
+  $("ck-yield-rows").innerHTML = rows.length ? `<table class="pe-table"><thead><tr>
+      <th class="text">批次</th><th class="text">日期</th><th>胴体kg</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th>
+    </tr></thead><tbody>${rows.map((r) => `<tr class="pe-row" data-yv-batch="${esc(r.batch_no)}" title="点击查看分部位">
+      <td class="text">${esc(r.batch_no)}</td><td class="text">${esc(r.date)}</td><td>${num(r.carcass_kg, 1)}</td>
+      <td>${num(r.theory_kg, 1)}</td><td>${num(r.actual_kg, 1)}</td>
+      <td class="${r.var_kg < 0 ? "yv-neg" : ""}">${num(r.var_kg, 1)}</td><td>${pct(r.var_rate)}</td>
+      <td class="text">${yvTag(r.level, r.level_label)}</td><td>${money(r.amount_impact)}</td>
+    </tr>`).join("")}</tbody></table>` : "";
+  $("ck-yield-rows").querySelectorAll("[data-yv-batch]").forEach((tr) => {
+    tr.addEventListener("click", () => openYieldDetail(tr.getAttribute("data-yv-batch")));
+  });
+}
+
+async function openYieldDetail(batchNo) {
+  try {
+    const d = await callTool("yield_variance_detail", { batch_no: batchNo });
+    const b = d.batch || {};
+    $("yv-drawer-title").textContent = `出肉差异 · ${b.batch_no || batchNo}`;
+    $("yv-drawer-sub").textContent = `${b.date || ""} · 胴体 ${num(b.carcass_kg, 1)} kg · 理论 ${num(b.theory_kg, 1)} / 实际 ${num(b.actual_kg, 1)} · 差异 ${num(b.var_kg, 2)} kg`;
+    const cuts = d.cuts || [];
+    const bp = d.byproduct || {};
+    $("yv-drawer-body").innerHTML =
+      `<div class="strip"><span class="chip">等级<b>${yvTag(b.level, b.level_label)}</b></span>` +
+      `<span class="chip">差异率<b>${pct(b.var_rate)}</b></span>` +
+      `<span class="chip">金额影响<b>${money(b.amount_impact)}</b></span></div>` +
+      `<table class="pe-table"><thead><tr><th class="text">部位</th><th>理论kg</th><th>实际kg</th><th>差异kg</th><th>差异率</th><th class="text">等级</th><th>金额影响</th></tr></thead><tbody>` +
+      cuts.map((c) => `<tr><td class="text">${esc(c.cut)}</td><td>${num(c.theory_kg, 2)}</td><td>${num(c.actual_kg, 2)}</td>` +
+        `<td class="${c.var_kg < 0 ? "yv-neg" : ""}">${num(c.var_kg, 2)}</td><td>${pct(c.var_rate)}</td>` +
+        `<td class="text">${yvTag(c.level, c.level_label)}</td><td>${money(c.amount_impact)}</td></tr>`).join("") +
+      `</tbody></table>` +
+      `<p class="muted" style="margin-top:10px">边角料/制丸（不参与等级）：标准 ${num(bp.std_kg, 2)} kg · 实际 ${num(bp.actual_kg, 2)} kg · 差异 ${num(bp.var_kg, 2)} kg</p>`;
+    $("yv-drawer-foot").innerHTML = `<button type="button" class="btn btn--ghost" id="btn-yv-cancel">关闭</button>`;
+    $("btn-yv-cancel").addEventListener("click", closeYieldDrawer);
+    setStatus("yv-status", "", "");
+    $("yv-drawer-mask").hidden = false;
+    $("yv-drawer").hidden = false;
+  } catch (err) { setStatus("yv-status", String(err.message || err), "err"); }
+}
+
+async function openYieldThresholdDrawer() {
+  const gp = await callTool("get_params", {});
+  const pm = {};
+  (gp.params || []).forEach((x) => { pm[x.key] = x.value; });
+  $("yv-drawer-title").textContent = "出肉差异阈值";
+  $("yv-drawer-sub").textContent = "|差异率| ≤ 绿灯上限 正常；≤ 黄灯上限 关注；≤ 红灯下限 预警；否则 异常；差异 < 最小计量 kg 视为正常";
+  $("yv-drawer-body").innerHTML = `
+    <div class="pe-line">
+      <label class="pe-f"><span>绿灯上限（差异率）</span><input id="yv-th-green" class="input input--num" type="number" step="0.001" value="${esc(pm.yield_var_green ?? 0.015)}" /></label>
+      <label class="pe-f"><span>黄灯上限（差异率）</span><input id="yv-th-yellow" class="input input--num" type="number" step="0.001" value="${esc(pm.yield_var_yellow ?? 0.03)}" /></label>
+    </div>
+    <div class="pe-line">
+      <label class="pe-f"><span>红灯下限（差异率）</span><input id="yv-th-red" class="input input--num" type="number" step="0.001" value="${esc(pm.yield_var_red ?? 0.05)}" /></label>
+      <label class="pe-f"><span>最小计量 kg</span><input id="yv-th-min" class="input input--num" type="number" step="0.1" value="${esc(pm.yield_var_min_kg ?? 0.5)}" /></label>
+    </div>`;
+  $("yv-drawer-foot").innerHTML = `<button type="button" class="btn btn--ghost" id="btn-yv-cancel">取消</button><button type="button" class="btn btn--primary" id="btn-yv-save">保存</button>`;
+  $("btn-yv-cancel").addEventListener("click", closeYieldDrawer);
+  $("btn-yv-save").addEventListener("click", saveYieldThresholds);
+  setStatus("yv-status", "", "");
+  $("yv-drawer-mask").hidden = false;
+  $("yv-drawer").hidden = false;
+}
+
+async function saveYieldThresholds() {
+  try {
+    setStatus("yv-status", "保存中…", "");
+    await callTool("set_param", { key: "yield_var_green", value: $("yv-th-green").value });
+    await callTool("set_param", { key: "yield_var_yellow", value: $("yv-th-yellow").value });
+    await callTool("set_param", { key: "yield_var_red", value: $("yv-th-red").value });
+    await callTool("set_param", { key: "yield_var_min_kg", value: $("yv-th-min").value });
+    closeYieldDrawer();
+    await loadCockpit();
+  } catch (err) { setStatus("yv-status", String(err.message || err), "err"); }
 }
 
 /* ================= 采购订单（列表优先 + 抽屉） ================= */
@@ -2113,7 +2251,8 @@ async function loadPayments() {
 /* Esc 关闭任一打开的抽屉（采购订单 / 付款 / 采购日录入） */
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
-  const poD = $("po-drawer"), payD = $("pay-drawer"), peD = $("pe-drawer"), opD = $("op-drawer");
+  const poD = $("po-drawer"), payD = $("pay-drawer"), peD = $("pe-drawer"), opD = $("op-drawer"), yvD = $("yv-drawer");
+  if (yvD && !yvD.hidden) { closeYieldDrawer(); return; }
   if (opD && !opD.hidden) { closeOpeningDrawer(); return; }
   if (poD && !poD.hidden) { closePoDrawer(); return; }
   if (payD && !payD.hidden) { closePayDrawer(); return; }
