@@ -255,3 +255,25 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .atlas-edit.pe-cuts input { width: 72px; }
 .pe-actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .pe-status { margin: 0; min-height: 0; }
+
+/* ---------- 采购日录入：列表优先 + 抽屉式单据编辑 ---------- */
+.pe-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.pe-toolbar .pe-count { margin-left: auto; font-size: 12px; }
+.pe-table tbody tr.pe-row { cursor: pointer; }
+.pe-table tbody tr.pe-row:hover td { background: rgba(232, 255, 74, 0.06); }
+.pe-drawer-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 60; }
+.pe-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(680px, 96vw); background: var(--surface); border-left: 1px solid var(--line); z-index: 61; display: flex; flex-direction: column; box-shadow: -12px 0 32px rgba(0, 0, 0, 0.5); }
+.pe-drawer[hidden] { display: none; }
+.pe-drawer__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+.pe-drawer__head h3 { margin: 0 0 2px; color: var(--acid); font-family: var(--font-display); font-size: 15px; }
+.pe-drawer__head .muted { font-size: 12px; }
+.pe-drawer__body { flex: 1; overflow-y: auto; padding: 14px 16px; }
+.pe-drawer__foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.pe-foot-btns { display: flex; gap: 8px; }
+.pe-drawer .pe-line { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; margin-bottom: 10px; }
+.pe-drawer .pe-f { flex: 1 1 140px; }
+.pe-drawer .pe-f .input { width: 100%; min-width: 0; }
+.pe-drawer .pe-note { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.pe-drawer .pe-total-box { margin-bottom: 8px; }
+.pe-drawer .pe-sub { margin-bottom: 10px; }
+.pe-drawer .pe-cuts-head { margin-top: 6px; }

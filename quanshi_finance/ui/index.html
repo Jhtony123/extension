@@ -107,36 +107,55 @@
           </div>
 
           <div class="subpage" data-subpage-panel="purchase-entry" hidden>
-            <div class="panel pe-panel">
-              <h3>采购日录入 <span class="muted">· 一车一整牛，一次录完</span></h3>
-              <div class="pe-line">
-                <label class="pe-f"><span>日期</span><input id="pe-date" class="input" type="date" /></label>
-                <label class="pe-f"><span>供应商</span><select id="pe-supplier" class="input" title="整牛采购供应商（屠宰分割类）"></select></label>
-                <label class="pe-f"><span>胴体重 kg</span><input id="pe-carcass" class="input input--num" type="number" step="0.1" min="0" /></label>
-                <label class="pe-f"><span>单价 元/kg</span><input id="pe-price" class="input input--num" type="number" step="0.1" min="0" /></label>
-                <label class="pe-f"><span>加工费 元/kg</span><input id="pe-proc" class="input input--num" type="number" step="0.1" min="0" title="屠宰分割加工费（元/kg 胴体），默认取集团参数「屠宰分割加工费」，本批次可单独改" /></label>
-                <div class="pe-total-box"><span class="muted">批次成本</span><b id="pe-total">—</b></div>
+            <div class="strip" id="pe-summary-strip"></div>
+            <p id="pe-summary-status" class="status"></p>
+            <div class="panel pe-list-panel">
+              <div class="pe-toolbar">
+                <button type="button" id="btn-pe-new" class="btn btn--primary">＋ 新增采购批次</button>
+                <select id="pe-filter-supplier" class="input" title="按供应商筛选"></select>
+                <input id="pe-filter-q" class="input" placeholder="搜索批次号 / 备注" />
+                <span class="muted pe-count" id="pe-count"></span>
               </div>
-              <div class="pe-sub" id="pe-calc"></div>
-              <div class="pe-batchline">
-                <input id="pe-batch" class="input" placeholder="批次号（可留空，自动生成）" />
-                <input id="pe-note" class="input" placeholder="备注（可留空）" />
-              </div>
-              <div class="pe-cuts-head">
-                <b>分割出成（kg）</b>
-                <span class="muted">不填的部位按 0 计；各部位 + 边角料合计不超过胴体重</span>
-                <button type="button" class="btn btn--sm btn--ghost pe-clear" id="btn-pe-clear">清空</button>
-              </div>
-              <div class="atlas-edit pe-cuts" id="pe-cuts"></div>
-              <div class="pe-actions">
-                <button type="button" id="btn-pe-save" class="btn btn--primary">保存本批次</button>
-                <span id="pe-status" class="status pe-status"></span>
-              </div>
-            </div>
-            <div class="panel">
-              <h3>采购台账</h3>
               <div id="pe-list" class="table-wrap"></div>
             </div>
+            <div class="pe-drawer-mask" id="pe-drawer-mask" hidden></div>
+            <aside class="pe-drawer" id="pe-drawer" hidden aria-label="采购批次详情">
+              <header class="pe-drawer__head">
+                <div>
+                  <h3 id="pe-drawer-title">新增采购批次</h3>
+                  <span class="muted" id="pe-drawer-sub"></span>
+                </div>
+                <button type="button" class="btn btn--sm btn--ghost" id="btn-pe-close">关闭</button>
+              </header>
+              <div class="pe-drawer__body">
+                <div class="pe-line">
+                  <label class="pe-f"><span>日期</span><input id="pe-date" class="input" type="date" /></label>
+                  <label class="pe-f"><span>供应商</span><select id="pe-supplier" class="input" title="整牛采购供应商（屠宰分割类）"></select></label>
+                  <label class="pe-f"><span>批次号</span><input id="pe-batch" class="input" placeholder="留空自动生成" /></label>
+                </div>
+                <div class="pe-line">
+                  <label class="pe-f"><span>胴体重 kg</span><input id="pe-carcass" class="input input--num" type="number" step="0.1" min="0" /></label>
+                  <label class="pe-f"><span>单价 元/kg</span><input id="pe-price" class="input input--num" type="number" step="0.1" min="0" /></label>
+                  <label class="pe-f"><span>加工费 元/kg</span><input id="pe-proc" class="input input--num" type="number" step="0.1" min="0" title="屠宰分割加工费（元/kg 胴体），默认取集团参数「屠宰分割加工费」，本批次可单独改" /></label>
+                </div>
+                <div class="pe-total-box"><span class="muted">批次成本 = 采购价 + 加工费</span><b id="pe-total">—</b></div>
+                <div class="pe-sub" id="pe-calc"></div>
+                <label class="pe-f pe-note"><span>备注</span><input id="pe-note" class="input" placeholder="可留空" /></label>
+                <div class="pe-cuts-head">
+                  <b>分割出成（kg）</b>
+                  <span class="muted">不填按 0 计；合计不超过胴体重</span>
+                  <button type="button" class="btn btn--sm btn--ghost pe-clear" id="btn-pe-clear">清空</button>
+                </div>
+                <div class="atlas-edit pe-cuts" id="pe-cuts"></div>
+              </div>
+              <footer class="pe-drawer__foot">
+                <span id="pe-status" class="status pe-status"></span>
+                <span class="pe-foot-btns">
+                  <button type="button" class="btn btn--ghost" id="btn-pe-cancel">取消</button>
+                  <button type="button" id="btn-pe-save" class="btn btn--primary">保存</button>
+                </span>
+              </footer>
+            </aside>
           </div>
 
           <div class="subpage" data-subpage-panel="suppliers" hidden>
