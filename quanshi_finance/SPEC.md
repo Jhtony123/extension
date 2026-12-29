@@ -53,7 +53,7 @@ get_params(store_code) / set_store_param（v0.6 新增；v0.7 改为门店独立
 procurement_cockpit / po_list / po_get / po_upsert / po_delete / receive_upsert / slaughter_upsert / payment_list / payment_upsert（v0.2.0 P1 采购闭环：驾驶舱、PO、验收、送宰、付款；不做审批）
 procurement_pipeline / payable_by_supplier / opening_list / opening_upsert / inventory_balance（v0.3.0 P2：管线、按供应商应付、期初维护、派生库存）
 yield_variance / yield_variance_detail（v0.4.0 P3：胴体出肉量差异，理论 = 胴体 × Σ部位cow_kg/cow_weight_kg，实际 = Σ cut_output；四级灯 green/yellow/orange/red）
-P4（v0.5.0）：批次归属 source_code / source_name / slaughter_house_code（sc_purchases 新列）；yield_variance 增 by_source / by_channel / by_slaughter 三段与 rows 归属字段、detail attribution；upsert_purchase 追加可选 source_code、slaughter_house_code；`#/cockpit` 拆 4 板块 tab（总览 / 采购管线 / 出肉差异 / 应付与账龄），出肉差异内按 分部位 / 牛源供应商 / 渠道类型 / 屠宰场 切换
+P4（v0.5.0）：批次归属 source_code / source_name / slaughter_house_code（sc_purchases 新列）；yield_variance 增 by_source / by_channel / by_slaughter 三段与 rows 归属字段、detail attribution；upsert_purchase 追加可选 source_code、slaughter_house_code；`#/cockpit` 拆 3 板块 tab（总览 / 出肉差异 / 应付与账龄；v0.13.0 P13 移除「采购管线」tab：7 节点进度条拆入总览「采购进度」紧凑 7 格，卡住节点拆入红灯清单「管线挂起」类），出肉差异内按 分部位 / 牛源供应商 / 渠道类型 / 屠宰场 切换
 
 add_cut：补录图谱参考部位（脖仁/三花趾/牛尾/牛骨/牛油）到 ext_qsfin_cuts，status=【图谱补录·待实测】。
 

@@ -311,6 +311,17 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .pipe-arrow { align-self: center; color: var(--fg-muted); font-size: 16px; padding: 0 2px; }
 @media (max-width: 1100px) { .pipe-arrow { display: none; } }
 
+/* 采购进度（原「采购管线」tab 拆入总览）：紧凑 7 格，一行排开，窄屏自动换行 */
+.pipe--compact { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 1400px) { .pipe--compact { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .pipe--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pipe-node--sm { padding: 7px 8px 6px; min-width: 0; flex: none; }
+.pipe-node--sm .pipe-node__top { display: flex; align-items: center; gap: 4px; }
+.pipe-node--sm .n { width: 16px; height: 16px; font-size: 10px; }
+.pipe-node--sm .lbl { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pipe-node--sm .meta { font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pipe-node--sm .stuck { font-size: 10.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 100%; }
+
 /* ---------- P3 出肉量差异 ---------- */
 :root { --orange: #fb923c; }
 .yv-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); }
@@ -375,7 +386,8 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
     align-items: start;
   }
   .ck-pane[data-ck-pane="overview"] > #ck-hero,
-  .ck-pane[data-ck-pane="overview"] > #ck-kpis { grid-column: 1 / -1; }
+  .ck-pane[data-ck-pane="overview"] > #ck-kpis,
+  .ck-pane[data-ck-pane="overview"] > .ck-pipe-panel { grid-column: 1 / -1; }
   .ck-pane[data-ck-pane="overview"] > #ck-kpis { margin-bottom: 14px; }
   .ck-pane[data-ck-pane="overview"] > .panel { margin-bottom: 14px; }
 }

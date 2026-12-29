@@ -86,18 +86,15 @@
             <div class="strip" id="ck-range"></div>
             <div class="ck-tabs" id="ck-tabs">
               <button type="button" class="ck-tab is-on" data-ck-tab="overview">总览</button>
-              <button type="button" class="ck-tab" data-ck-tab="pipeline">采购管线</button>
               <button type="button" class="ck-tab" data-ck-tab="yield">出肉差异</button>
               <button type="button" class="ck-tab" data-ck-tab="payable">应付与账龄</button>
             </div>
             <div class="ck-pane" data-ck-pane="overview">
               <div class="ck-hero" id="ck-hero"></div>
               <div class="stat-grid stat-grid--4" id="ck-kpis"></div>
+              <div class="panel ck-pipe-panel"><h3>采购进度 <span class="muted">· 买牛 → 验收 → 送宰 → 分割 → 加工费 → 入库 → 结算</span></h3><div class="pipe pipe--compact" id="ck-pipeline"></div><p class="muted" id="ck-pipeline-note" style="margin:6px 0 0"></p></div>
               <div class="panel"><h3>红灯清单 <span class="muted">· 只看例外</span></h3><div id="ck-alerts"></div></div>
               <div class="panel"><h3>近 30 天单头成本构成</h3><div id="ck-mix"></div></div>
-            </div>
-            <div class="ck-pane" data-ck-pane="pipeline" hidden>
-              <div class="panel"><h3>采购管线</h3><div class="pipe" id="ck-pipeline"></div><p class="muted" id="ck-pipeline-note"></p></div>
             </div>
             <div class="ck-pane" data-ck-pane="yield" hidden>
               <div class="panel" id="ck-yield">

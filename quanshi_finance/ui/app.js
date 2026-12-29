@@ -1630,7 +1630,8 @@ function alertRowHtml(a) {
     meta = esc(a.party || a.message || "");
     right = a.rate !== undefined && a.rate !== null ? `<span class="alt-delta">${pct(Math.abs(Number(a.rate)))}</span>` : "";
   }
-  return `<div class="alt-row is-${lv}"${kind === "出肉异常" ? ` data-alt-batch="${doc}" style="cursor:pointer"` : ""} title="${esc(a.message || "")}${kind === "出肉异常" ? " · 点击查看该批分部位" : ""}">
+  const pipeAttr = kind === "管线挂起" ? ` data-alt-pipe="${esc(a.go || "po")}" style="cursor:pointer"` : "";
+  return `<div class="alt-row is-${lv}"${kind === "出肉异常" ? ` data-alt-batch="${doc}" style="cursor:pointer"` : ""}${pipeAttr} title="${esc(a.message || "")}${kind === "出肉异常" ? " · 点击查看该批分部位" : (kind === "管线挂起" ? " · 点击前往相关页面" : "")}">
     <span class="alt-sev">${alertSevLabel(a)}</span>
     <b class="alt-doc">${doc}</b>
     <span class="alt-meta">${meta}</span>
@@ -1701,6 +1702,9 @@ function renderAlerts() {
   el.querySelectorAll("[data-alt-go]").forEach((b) => b.addEventListener("click", () => {
     switchCkTab(b.getAttribute("data-alt-go"));
   }));
+  el.querySelectorAll("[data-alt-pipe]").forEach((row) => row.addEventListener("click", () => {
+    goPurchaseSub(row.getAttribute("data-alt-pipe"));
+  }));
   el.querySelectorAll("[data-alt-batch]").forEach((row) => row.addEventListener("click", () => {
     switchCkTab("yield");
     openYieldDetail(row.getAttribute("data-alt-batch"));
@@ -1766,12 +1770,11 @@ async function loadCockpit() {
   const nodes = pipe.nodes || [];
   $("ck-pipeline").innerHTML = nodes.map((n, i) => {
     const stuck = Number(n.stuck) || 0;
-    const arrow = i < nodes.length - 1 ? '<span class="pipe-arrow">→</span>' : "";
-    return `<div class="pipe-node ${stuck > 0 ? "has-stuck" : ""}" data-pipe-go="${esc(n.go || "po")}" title="${esc(n.hint || n.label)}">
-      <div><span class="n">${i + 1}</span><span class="lbl">${esc(n.label)}</span></div>
-      <div class="meta">已进入 ${num(n.done, 0)} 批 · ${money(n.amount)}</div>
+    return `<div class="pipe-node pipe-node--sm ${stuck > 0 ? "has-stuck" : ""}" data-pipe-go="${esc(n.go || "po")}" title="点击前往相关页面${n.hint ? " · " + esc(n.hint) : ""}">
+      <div class="pipe-node__top"><span class="n">${i + 1}</span><span class="lbl">${esc(n.label)}</span></div>
+      <div class="meta">${num(n.done, 0)} 批 · ${money(n.amount)}</div>
       ${stuck > 0 ? `<div class="stuck">卡 ${stuck}${n.hint ? " · " + esc(n.hint) : ""}</div>` : ""}
-    </div>${arrow}`;
+    </div>`;
   }).join("") || '<p class="muted">暂无管线数据</p>';
   $("ck-pipeline").querySelectorAll("[data-pipe-go]").forEach((el) => {
     el.addEventListener("click", () => goPurchaseSub(el.getAttribute("data-pipe-go")));
@@ -1780,6 +1783,19 @@ async function loadCockpit() {
     const u = pipe.unlinked_batches || 0;
     $("ck-pipeline-note").textContent = u ? `另有 ${u} 批历史屠宰批次未挂 PO` : "";
   }
+  // 管线卡住项 → 并入红灯清单（只看例外）
+  const pipeStuck = nodes.filter((n) => (Number(n.stuck) || 0) > 0);
+  const pipeGroup = pipeStuck.length ? {
+    kind: "管线挂起",
+    count: pipeStuck.length,
+    danger: 0,
+    warn: pipeStuck.length,
+    amount: 0,
+    items: pipeStuck.map((n) => ({
+      level: "warn", kind: "管线挂起", doc_no: n.label, party: n.hint || "",
+      message: n.hint || "", go: n.go || "po", rate: null,
+    })),
+  } : null;
 
   lastYield = d.yield || {};
   yvFilter = null;   // 期间/数据刷新后清空联动筛选，避免筛选条件与统计口径不一致
@@ -1799,9 +1815,19 @@ async function loadCockpit() {
       <td>${money(tot.balance)}</td><td>${money(tot.overdue_amount)}</td><td class="text">${fmtAging(tot.aging)}</td></tr></tfoot></table>`
     : '<p class="muted">暂无应付</p>';
 
-  lastAlertGroups = d.alert_groups || [];
+  lastAlertGroups = (d.alert_groups || []).slice();
   lastAlertSummary = d.alert_summary || {};
   lastAlertsFlat = d.alerts || [];
+  if (pipeGroup) {
+    lastAlertGroups.push(pipeGroup);
+    lastAlertSummary = {
+      ...lastAlertSummary,
+      warn: (Number(lastAlertSummary.warn) || 0) + pipeGroup.warn,
+      total: (Number(lastAlertSummary.total) || 0) + pipeGroup.warn,
+      kinds: (Number(lastAlertSummary.kinds) || 0) + 1,
+    };
+    if (!lastAlertsFlat.length) lastAlertsFlat = pipeGroup.items.slice();
+  }
   renderAlerts();
 
   const mix = d.cost_mix || {};
