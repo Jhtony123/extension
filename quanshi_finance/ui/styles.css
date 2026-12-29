@@ -219,3 +219,17 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .form-section h4 { margin: 0 0 8px; font-size: 13px; color: var(--fg); font-family: var(--font-display); }
 .form-row { display: grid; grid-template-columns: 120px 1fr; gap: 8px; align-items: center; margin-bottom: 7px; font-size: 12.5px; color: var(--fg-muted); }
 .form-row .input { width: 100%; }
+
+/* ---------- 集团参数页 ---------- */
+.fbtn { background: var(--s2); border: 1px solid var(--line); color: var(--fg-muted); padding: 4px 12px; border-radius: 999px; font-size: 12px; cursor: pointer; }
+.fbtn:hover { border-color: var(--acid); color: var(--fg); }
+.fbtn.is-on { background: var(--acid); color: var(--acid-ink); border-color: var(--acid); font-weight: 600; }
+.param-panel { padding-bottom: 6px; }
+.param-panel--cyan::before { background: var(--cyan); }
+.param-panel--warn::before { background: var(--warn); }
+.param-panel > p.muted { margin: 0 0 8px; font-size: 12.5px; }
+.param-sub { margin: 12px 0 4px; font-size: 12.5px; color: var(--fg); font-weight: 600; letter-spacing: .3px; }
+.param-subgroup:first-of-type .param-sub { margin-top: 6px; }
+.param-panel .param-row { grid-template-columns: 230px 170px 1fr; }
+.param-panel .param-row .st { color: inherit; }
+.param-panel .param-row .note .tag { margin-left: 4px; vertical-align: 1px; }

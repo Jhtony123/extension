@@ -359,9 +359,20 @@
 
           <div class="subpage" data-subpage-panel="params" hidden>
             <p class="muted">集团统一参数（供应链 / 整牛分割 / 日清阈值与渠道基数），所有门店共用：改一个数，集团模型与各门店模型自动重算。带【待实测校准】的数值未替换前只能做结构演示，不能对外报数。门店自己的经营参数请到「门店档案」按门店维护。</p>
-            <div class="strip" id="params-store-strip"></div>
-            <div class="strip" id="params-model"></div>
+            <div class="panel">
+              <h3>集团模型 <span class="muted">· 各门店模型加总</span></h3>
+              <div class="stat-grid" id="params-kpis"></div>
+              <p class="muted">营收 / 固定费用 / 现金流按门店相加，边际贡献率按营收加权；各门店独立参数（收入 / 固定 / 变动 / 现金流）在「门店档案」维护。</p>
+            </div>
+            <div class="toolbar">
+              <span class="muted">筛选</span>
+              <button type="button" class="fbtn is-on" data-pfilter="all">全部参数</button>
+              <button type="button" class="fbtn" data-pfilter="pending">仅看待校准</button>
+              <span class="muted" id="params-pending-note"></span>
+            </div>
+            <p id="params-note" class="status"></p>
             <div id="params-root"></div>
+            <div id="params-stores"></div>
           </div>
 
           <div class="subpage" data-subpage-panel="data" hidden>

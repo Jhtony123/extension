@@ -189,10 +189,57 @@ const STORE_PARAM_GROUPS = [
   ["cashflow", "四、现金流调整项（元/月，非损益但需现金支出）"],
 ];
 const GROUP_PARAM_GROUPS = [
-  ["supply", "一、供应链参数（集团统一：屠宰加工 / 冷链配送 / 内部结算加价 / 标准胴体价）"],
-  ["wholecow", "二、整牛分割参数（集团统一）"],
-  ["threshold", "三、日清阈值与渠道基数（集团统一；填小数：1.5% 填 0.015）"],
+  ["supply", "一、供应链参数"],
+  ["wholecow", "二、整牛分割参数"],
+  ["threshold", "三、日清阈值与渠道基数"],
 ];
+const GROUP_PARAM_META = {
+  supply: { title: "一、供应链参数", desc: "屠宰分割加工费 / 冷链配送 / 内部结算加价率 / 标准胴体采购单价，用于供应链成本与价差核算。所有门店共用。", tone: "acid" },
+  wholecow: { title: "二、整牛分割参数", desc: "整牛采购总成本与胴体重，用于整牛分割分摊（相对售价法 ∥ 经验系数法）。所有门店共用。", tone: "cyan" },
+  threshold: { title: "三、日清阈值与渠道基数", desc: "日清红黄绿灯判定阈值与渠道穿透食材率基数。比例类填小数（1.5% 填 0.015）。所有门店共用。", tone: "warn" },
+};
+const THRESHOLD_SUBGROUPS = [
+  ["cash", "资金日清阈值"],
+  ["beef", "牛肉食材日清阈值"],
+  ["yield", "出成偏差阈值"],
+  ["channel", "渠道穿透基数"],
+];
+const paramsFilter = { pending: false };
+function thresholdGroupOf(key) {
+  if (key.startsWith("cash_")) return "cash";
+  if (key.startsWith("beef_")) return "beef";
+  if (key.startsWith("yield_")) return "yield";
+  if (key.startsWith("channel_")) return "channel";
+  return "";
+}
+function paramStatusTag(status) {
+  const s = String(status || "");
+  if (!s) return "";
+  if (s.includes("待实测校准")) return `<span class="tag tag--warn">待实测校准</span>`;
+  if (s.includes("建议缺口")) return `<span class="tag tag--muted">建议缺口对齐</span>`;
+  return `<span class="tag tag--muted">${esc(s)}</span>`;
+}
+function paramKpiCards(m) {
+  const cards = [
+    { l: "集团月营收", v: money(m.base.monthly_revenue), h: "各门店营收合计" },
+    { l: "月固定费用", v: money(m.fixed_total), h: "含折旧摊销" },
+    { l: "变动成本率", v: pct(m.variable_total), h: "占含税实收营收" },
+    { l: "边际贡献率", v: pct(m.cm_rate), h: "1 − 变动成本率", cls: "stat--acid" },
+    { l: "会计 BEP 月营收", v: money(m.bep_accounting.monthly_revenue), h: "固定费用 ÷ 边际贡献率" },
+    { l: "现金流 BEP 月营收", v: money(m.bep_cash.monthly_revenue), h: "含本息 / 分期 / 补缴" },
+    { l: "预估月利润", v: money(m.profit), h: "营收 × 边际贡献 − 固定费用", cls: m.profit >= 0 ? "stat--ok" : "stat--danger" },
+    { l: "安全边际率", v: pct(m.safety_margin), h: "（营收 − BEP）÷ 营收", cls: m.safety_margin >= 0.2 ? "stat--ok" : "stat--warn" },
+  ];
+  return cards.map((c) => `<div class="stat ${c.cls || ""}"><div class="stat__label">${esc(c.l)}</div><div class="stat__num">${c.v}</div><div class="stat__hint">${esc(c.h)}</div></div>`).join("");
+}
+function renderGroupParamRow(p) {
+  const step = Math.abs(p.value) < 10 && p.value !== 0 ? "0.01" : "1";
+  return `<div class="param-row">
+    <div><div>${esc(p.label)}</div></div>
+    <div><input class="input input--num" type="number" step="${step}" value="${p.value}" data-key="${esc(p.key)}" /> <span class="muted">${esc(p.unit)}</span></div>
+    <div class="note">${esc(p.note)} <span class="st">${paramStatusTag(p.status)}</span></div>
+  </div>`;
+}
 function paramModelStrip(m) {
   return `<span class="chip">月营收<b>${money(m.base.monthly_revenue)}</b></span>
     <span class="chip">固定费用<b>${money(m.fixed_total)}</b></span>
@@ -203,51 +250,70 @@ function paramModelStrip(m) {
     <span class="chip chip--ok">预估月利润<b>${money(m.profit)}</b></span>
     <span class="chip">安全边际率<b>${pct(m.safety_margin)}</b></span>`;
 }
-async function loadParams() {
-  const d = await callTool("get_params", {});
-  $("params-model").innerHTML = `<span class="chip">集团参数（所有门店共用）</span>` + paramModelStrip(d.model);
-  $("params-store-strip").innerHTML =
-    `<span class="chip">集团参数<b>${(d.params || []).length} 项</b></span>` +
-    `<span class="chip muted">集团模型 = 各门店模型加总（营收 / 固定费用 / 现金流相加，边际贡献率按营收加权）</span>` +
-    `<span class="chip muted">门店独立参数（收入 / 固定 / 变动 / 现金流）请到「门店档案」按门店维护</span>`;
-
-  const by = {};
-  (d.params || []).forEach((p) => { (by[p.group_name] = by[p.group_name] || []).push(p); });
-  $("params-root").innerHTML = GROUP_PARAM_GROUPS.map(([g, title]) => {
-    const list = by[g] || []; if (!list.length) return "";
-    return `<div class="param-group"><h3>${title}</h3>${list.map((p) => {
-      const step = Math.abs(p.value) < 10 && p.value !== 0 ? "0.01" : "1";
-      return `<div class="param-row">
-        <div><div>${esc(p.label)}</div></div>
-        <div><input class="input input--num" type="number" step="${step}" value="${p.value}" data-key="${esc(p.key)}" /> <span class="muted">${esc(p.unit)}</span></div>
-        <div class="note">${esc(p.note)} <span class="st">${esc(p.status)}</span></div>
-      </div>`;
-    }).join("")}</div>`;
-  }).join("");
-
-  // 集团汇总：各门店模型一览（每行可跳转到该门店档案）
-  if (d.stores_summary) {
-    $("params-root").insertAdjacentHTML("beforeend",
-      `<div class="param-group"><h3>各门店独立参数模型（集团汇总依据）</h3>
-        <div class="table-wrap"><table><thead><tr><th class="text">门店</th><th>月营收</th><th>月固定费用</th><th>边际贡献率</th><th>会计 BEP</th><th>预估月利润</th><th class="text">操作</th></tr></thead>
-        <tbody>${d.stores_summary.map((x) => `<tr><td class="text">${esc(x.name)} <span class="muted">${esc(x.code || "")}</span></td><td>${money(x.monthly_revenue)}</td><td>${money(x.fixed_total)}</td><td>${pct(x.cm_rate)}</td><td>${money(x.bep_accounting)}</td><td>${money(x.profit)}</td><td class="text"><button type="button" class="btn btn--sm btn--ghost" data-open-store="${esc(x.code || "")}">门店档案</button></td></tr>`).join("")}</tbody></table></div>
-        <p class="muted">点击「门店档案」进入该店，在同一页维护门店信息与独立经营参数；集团参数由本页统一维护。</p></div>`);
-  }
-  $("params-root").querySelectorAll("[data-open-store]").forEach((b) => {
+function renderThresholdGroup(list) {
+  return THRESHOLD_SUBGROUPS.map(([sg, title]) => {
+    const items = list.filter((p) => thresholdGroupOf(p.key) === sg);
+    if (!items.length) return "";
+    return `<div class="param-subgroup"><h4 class="param-sub">${esc(title)}</h4>${items.map(renderGroupParamRow).join("")}</div>`;
+  }).join("") + list.filter((p) => !thresholdGroupOf(p.key)).map(renderGroupParamRow).join("");
+}
+function renderGroupStores(summary) {
+  const box = $("params-stores");
+  if (!summary || !summary.length) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="panel"><h3>各门店独立参数模型 <span class="muted">· 集团汇总依据</span></h3>
+    <div class="table-wrap"><table><thead><tr><th class="text">门店</th><th>月营收</th><th>月固定费用</th><th>边际贡献率</th><th>会计 BEP</th><th>预估月利润</th><th class="text">操作</th></tr></thead>
+    <tbody>${summary.map((x) => `<tr><td class="text">${esc(x.name)} <span class="muted">${esc(x.code || "")}</span></td><td>${money(x.monthly_revenue)}</td><td>${money(x.fixed_total)}</td><td>${pct(x.cm_rate)}</td><td>${money(x.bep_accounting)}</td><td>${money(x.profit)}</td><td class="text"><button type="button" class="btn btn--sm btn--ghost" data-open-store="${esc(x.code || "")}">门店档案</button></td></tr>`).join("")}</tbody></table></div>
+    <p class="muted">点击「门店档案」进入该店，在同一页维护门店信息与独立经营参数；集团参数由本页统一维护。</p></div>`;
+  box.querySelectorAll("[data-open-store]").forEach((b) => {
     b.addEventListener("click", () => {
       baseStoreState.code = b.getAttribute("data-open-store");
       try { history.replaceState(null, "", "#/base-stores"); } catch { /* ignore */ }
       showGroup("base", "base-stores");
     });
   });
+}
+async function loadParams() {
+  const d = await callTool("get_params", {});
+  const ps = d.params || [];
+  $("params-kpis").innerHTML = paramKpiCards(d.model);
+
+  const pendingN = ps.filter((p) => String(p.status || "").includes("待实测校准")).length;
+  $("params-pending-note").textContent = `共 ${ps.length} 项 · 待实测校准 ${pendingN} 项 · 其余 ${ps.length - pendingN} 项`;
+  document.querySelectorAll("[data-pfilter]").forEach((b) => {
+    b.classList.toggle("is-on", (b.getAttribute("data-pfilter") === "pending") === paramsFilter.pending);
+    if (!b.dataset.bound) {
+      b.dataset.bound = "1";
+      b.addEventListener("click", () => {
+        paramsFilter.pending = b.getAttribute("data-pfilter") === "pending";
+        void loadParams();
+      });
+    }
+  });
+
+  const by = {};
+  ps.forEach((p) => { (by[p.group_name] = by[p.group_name] || []).push(p); });
+  $("params-root").innerHTML = GROUP_PARAM_GROUPS.map(([g]) => {
+    const meta = GROUP_PARAM_META[g] || { title: g, desc: "" };
+    let list = by[g] || [];
+    if (paramsFilter.pending) list = list.filter((p) => String(p.status || "").includes("待实测校准"));
+    if (!list.length) return "";
+    const body = g === "threshold" ? renderThresholdGroup(list) : list.map(renderGroupParamRow).join("");
+    return `<div class="panel param-panel param-panel--${meta.tone || "acid"}">
+      <h3>${esc(meta.title)} <span class="muted">· ${list.length} 项</span></h3>
+      <p class="muted">${esc(meta.desc)}</p>
+      ${body}
+    </div>`;
+  }).join("") || '<p class="muted">当前筛选条件下没有参数。</p>';
+
+  renderGroupStores(d.stores_summary);
 
   $("params-root").querySelectorAll("input[data-key]").forEach((inp) => {
     inp.addEventListener("change", async () => {
       try {
         const r = await callTool("set_param", { key: inp.getAttribute("data-key"), value: inp.value });
-        $("params-model").innerHTML = `<span class="chip">集团参数（所有门店共用）</span>` + paramModelStrip(r.model);
         inp.style.borderColor = "#34d399";
         setTimeout(() => { inp.style.borderColor = ""; }, 900);
+        setStatus("params-note", r.summary || "已保存并重算集团模型", "ok");
         await loadParams();
       } catch (err) { alert(String(err.message || err)); }
     });
