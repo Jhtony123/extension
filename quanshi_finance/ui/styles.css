@@ -551,3 +551,9 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .an-st--SLAUGHTER { color: #c98bff; border-color: #c98bff; }
 .an-st--CUT { color: var(--acid); border-color: var(--acid); }
 .an-st--STOCK { color: var(--ok); border-color: var(--ok); }
+
+/* ---- P20 采购订单只读详情：信息栅格 ---- */
+.po-kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 14px; }
+.po-kv { display: flex; flex-direction: column; gap: 1px; font-size: 12px; }
+.po-kv__l { color: var(--fg-muted); }
+.po-kv__v { color: var(--fg); font-variant-numeric: tabular-nums; word-break: break-all; }

@@ -13,7 +13,7 @@
         <div class="head__brand">
           <p class="eyebrow">鲜切牛肉火锅 · 供应链 + 多门店财务经营驾驶舱</p>
           <h1>泉市财务管理</h1>
-          <p class="sub">基础数据（门店 / 菜单 BOM / 参数）为底 · 总览（年 / 月 / 日）· 采购与门店日维度录入</p>
+          <p class="sub">基础数据（门店 / 菜单 BOM / 参数）为底 · 总览（年 / 月 / 日）· 采购与门店日维度看板（数据由同步 / 导入 / agent 录入）</p>
         </div>
         <div class="head__actions">
           <span class="pill pill--warn" id="mock-flag">演示数据</span>
@@ -99,7 +99,6 @@
                 <div class="pe-toolbar">
                   <h3 style="margin:0">出肉量差异 · 理论 vs 实际</h3>
                   <button type="button" id="btn-yv-open" class="btn btn--sm">阈值</button>
-                  <button type="button" id="btn-yv-add" class="btn btn--sm btn--ghost" title="无采购订单的历史批次 / 补录分割出成">＋ 补录批次</button>
                 </div>
                 <div class="yv-chips-row">
                   <div class="strip" id="ck-yield-chips"></div>
@@ -172,7 +171,6 @@
             <p id="po-summary-status" class="status"></p>
             <div class="panel pe-list-panel">
               <div class="pe-toolbar">
-                <button type="button" id="btn-po-new" class="btn btn--primary">＋ 新建采购订单</button>
                 <select id="po-filter-status" class="input" title="按状态筛选">
                   <option value="">全部状态</option>
                   <option value="ORDERED">已下单</option>
@@ -193,7 +191,7 @@
             <aside class="pe-drawer" id="po-drawer" hidden aria-label="采购订单详情">
               <header class="pe-drawer__head">
                 <div>
-                  <h3 id="po-drawer-title">新建采购订单</h3>
+                  <h3 id="po-drawer-title">采购订单详情</h3>
                   <span class="muted" id="po-drawer-sub"></span>
                 </div>
                 <button type="button" class="btn btn--sm btn--ghost" id="btn-po-close">关闭</button>
@@ -211,7 +209,6 @@
             <p id="pay-summary-status" class="status"></p>
             <div class="panel pe-list-panel">
               <div class="pe-toolbar">
-                <button type="button" id="btn-pay-new" class="btn btn--primary">＋ 登记付款</button>
                 <select id="pay-filter-kind" class="input" title="按类型筛选">
                   <option value="">全部类型</option>
                   <option value="DEPOSIT">定金</option>
@@ -236,56 +233,7 @@
               </div>
               <div id="pay-list" class="table-wrap"></div>
             </div>
-            <div class="pe-drawer-mask" id="pay-drawer-mask" hidden></div>
-            <aside class="pe-drawer" id="pay-drawer" hidden aria-label="登记付款">
-              <header class="pe-drawer__head">
-                <div>
-                  <h3 id="pay-drawer-title">登记付款</h3>
-                  <span class="muted" id="pay-drawer-sub">必须挂采购订单；金额不得超过应付余额</span>
-                </div>
-                <button type="button" class="btn btn--sm btn--ghost" id="btn-pay-close">关闭</button>
-              </header>
-              <div class="pe-drawer__body">
-                <div class="pe-line">
-                  <label class="pe-f"><span>日期</span><input id="pay-date" class="input" type="date" /></label>
-                  <label class="pe-f"><span>收款方类型</span>
-                    <select id="pay-payee-type" class="input">
-                      <option value="supplier">供应商</option>
-                      <option value="slaughter">屠宰场</option>
-                      <option value="logistics">物流</option>
-                    </select>
-                  </label>
-                  <label class="pe-f"><span>关联采购订单</span><select id="pay-doc" class="input"></select></label>
-                </div>
-                <div class="pe-line">
-                  <label class="pe-f"><span>类型</span>
-                    <select id="pay-kind" class="input">
-                      <option value="DEPOSIT">定金</option>
-                      <option value="BALANCE">尾款</option>
-                      <option value="PROC">加工费</option>
-                      <option value="FREIGHT">运费</option>
-                      <option value="OTHER">其他</option>
-                    </select>
-                  </label>
-                  <label class="pe-f"><span>金额</span><input id="pay-amount" class="input input--num" type="number" step="0.01" min="0" /></label>
-                  <label class="pe-f"><span>方式</span><input id="pay-method" class="input" value="银行转账" /></label>
-                </div>
-                <div class="pe-line">
-                  <label class="pe-f"><span>流水号</span><input id="pay-bank" class="input" placeholder="可留空" /></label>
-                  <label class="pe-f"><span>登记人</span><input id="pay-operator" class="input" placeholder="可留空" /></label>
-                </div>
-                <label class="pe-f pe-note"><span>备注</span><input id="pay-note" class="input" placeholder="可留空" /></label>
-                <div class="pe-sub" id="pay-balance-hint"></div>
-              </div>
-              <footer class="pe-drawer__foot">
-                <span id="pay-status" class="status pe-status"></span>
-                <span class="pe-foot-btns">
-                  <button type="button" class="btn btn--ghost" id="btn-pay-cancel">取消</button>
-                  <button type="button" id="btn-pay-save" class="btn btn--primary">保存</button>
-                </span>
-              </footer>
-            </aside>
-          </div>
+                      </div>
 
           <div class="subpage" data-subpage-panel="supply" hidden>
             <div class="stat-grid" id="sc-kpis"></div>
@@ -314,51 +262,8 @@
             </div>
           </div>
 
-          <div class="pe-drawer-mask" id="pe-drawer-mask" hidden></div>
-            <aside class="pe-drawer" id="pe-drawer" hidden aria-label="采购批次详情">
-              <header class="pe-drawer__head">
-                <div>
-                  <h3 id="pe-drawer-title">新增采购批次</h3>
-                  <span class="muted" id="pe-drawer-sub"></span>
-                </div>
-                <button type="button" class="btn btn--sm btn--ghost" id="btn-pe-close">关闭</button>
-              </header>
-              <div class="pe-drawer__body">
-                <div class="pe-line">
-                  <label class="pe-f"><span>关联采购订单</span><select id="pe-po" class="input" title="留空则按送宰单自动匹配"></select></label>
-                  <span class="muted" id="pe-po-hint">未关联（独立批次）</span>
-                </div>
-                <div class="pe-line">
-                  <label class="pe-f"><span>日期</span><input id="pe-date" class="input" type="date" /></label>
-                  <label class="pe-f"><span>供应商</span><select id="pe-supplier" class="input" title="整牛采购供应商（屠宰分割类）"></select></label>
-                  <label class="pe-f"><span>批次号</span><input id="pe-batch" class="input" placeholder="留空自动生成" /></label>
-                </div>
-                <div class="pe-line">
-                  <label class="pe-f"><span>胴体重 kg</span><input id="pe-carcass" class="input input--num" type="number" step="0.1" min="0" /></label>
-                  <label class="pe-f"><span>单价 元/kg</span><input id="pe-price" class="input input--num" type="number" step="0.1" min="0" /></label>
-                  <label class="pe-f"><span>加工费 元/kg</span><input id="pe-proc" class="input input--num" type="number" step="0.1" min="0" title="屠宰分割加工费（元/kg 胴体），默认取集团参数「屠宰分割加工费」，本批次可单独改" /></label>
-                </div>
-                <div class="pe-total-box"><span class="muted">批次成本 = 采购价 + 加工费</span><b id="pe-total">—</b></div>
-                <div class="pe-sub" id="pe-calc"></div>
-                <label class="pe-f pe-note"><span>备注</span><input id="pe-note" class="input" placeholder="可留空" /></label>
-                <div class="pe-cuts-head">
-                  <b>分割出成（kg）</b>
-                  <span class="muted">不填按 0 计；合计不超过胴体重</span>
-                  <button type="button" class="btn btn--sm btn--ghost pe-clear" id="btn-pe-clear">清空</button>
-                </div>
-                <div class="atlas-edit pe-cuts" id="pe-cuts"></div>
-              </div>
-              <footer class="pe-drawer__foot">
-                <span id="pe-status" class="status pe-status"></span>
-                <span class="pe-foot-btns">
-                  <button type="button" class="btn btn--ghost" id="btn-pe-cancel">取消</button>
-                  <button type="button" id="btn-pe-save" class="btn btn--primary">保存</button>
-                </span>
-              </footer>
-            </aside>
-
           <div class="subpage" data-subpage-panel="suppliers" hidden>
-            <p class="muted">供应商主数据（全部类型：屠宰分割 / 牛肉批发 / 蔬菜配送 / 调味干货 / 酒水饮料 / 包材耗材 / 冷链物流 / 设备维修 / 布草洗涤 / 物业服务 / 系统服务 …）。分割批次录入的「供应商」下拉即来自这里；后续接入 POS / 采购台账 / 对账单时，以供应商编码作为主数据键。</p>
+            <p class="muted">供应商主数据（全部类型：屠宰分割 / 牛肉批发 / 蔬菜配送 / 调味干货 / 酒水饮料 / 包材耗材 / 冷链物流 / 设备维修 / 布草洗涤 / 物业服务 / 系统服务 …）。供应商主数据；后续接入 POS / 采购台账 / 对账单时，以供应商编码作为主数据键。</p>
             <div class="strip" id="sup-strip"></div>
             <div class="panel">
               <h3>供应商清单（改字段自动保存）</h3>
@@ -392,11 +297,10 @@
         <section data-group="store" hidden>
           <div class="page-head">
             <h2>门店</h2>
-            <p class="muted">多门店经营视角：门店日录入（营业额/客流）、各店接货与 BEP、日清对账、渠道穿透与 BEP 模型。</p>
+            <p class="muted">多门店经营视角：各店接货与 BEP、日清对账、渠道穿透与 BEP 模型。</p>
           </div>
           <div class="subtabs">
             <button type="button" class="subtab is-on" data-subpage="stores">多门店</button>
-            <button type="button" class="subtab" data-subpage="store-entry">门店日录入</button>
             <button type="button" class="subtab" data-subpage="daily">日清对账</button>
             <button type="button" class="subtab" data-subpage="channels">渠道穿透</button>
             <button type="button" class="subtab" data-subpage="bep">BEP 模型</button>
@@ -409,26 +313,6 @@
               <div id="stores-table" class="table-wrap"></div>
             </div>
             <div id="store-detail"></div>
-          </div>
-
-          <div class="subpage" data-subpage-panel="store-entry" hidden>
-            <div class="panel">
-              <h3>门店日录入（营业额 / 客流）</h3>
-              <p class="muted">按「日期 + 门店」写入或覆盖门店日报；客流留空时按客单价 105 元自动折算。</p>
-              <div class="toolbar">
-                <select id="se-store" class="input"></select>
-                <input id="se-date" class="input" type="date" />
-                <input id="se-revenue" class="input input--num" type="number" step="10" placeholder="营业额(元)" />
-                <input id="se-guests" class="input input--num" type="number" step="1" placeholder="客流(人次，可空)" />
-                <input id="se-note" class="input" placeholder="备注" />
-                <button type="button" id="btn-se-save" class="btn btn--primary">保存门店日报</button>
-              </div>
-              <p id="se-status" class="status"></p>
-            </div>
-            <div class="panel">
-              <h3>门店日报（最近 40 条）</h3>
-              <div id="se-list" class="table-wrap"></div>
-            </div>
           </div>
 
           <div class="subpage" data-subpage-panel="daily" hidden>
@@ -489,16 +373,7 @@
             </div>
             <div class="panel">
               <h3>③ 非销售耗用剥离（员工福利 / 招待 / 报损）</h3>
-              <p class="muted">登记后自动从「异常损耗」中扣除，剩余部分列为「待归因」，用于区分管理性耗用与真实漏损。</p>
-              <div class="toolbar">
-                <input id="ns-date" class="input" type="date" />
-                <select id="ns-cut" class="input"></select>
-                <select id="ns-kind" class="input"><option>员工福利</option><option>招待</option><option>报损</option><option>其他</option></select>
-                <input id="ns-kg" class="input input--num" type="number" step="0.1" placeholder="kg" />
-                <input id="ns-note" class="input" placeholder="备注（如：员工餐 / 团餐招待）" />
-                <button type="button" id="btn-ns-add" class="btn btn--primary">登记</button>
-              </div>
-              <p id="ns-status" class="status"></p>
+              <p class="muted">已登记的非销售耗用自动从「异常损耗」中扣除，剩余部分列为「待归因」，用于区分管理性耗用与真实漏损。数据由同步 / 表格导入 / agent 录入。</p>
               <div id="ns-list" class="table-wrap"></div>
             </div>
             <div class="panel">
@@ -652,7 +527,7 @@
               <li><b>基础数据</b>（底层）：门店档案（每家门店一套：门店信息 + 独立经营参数）、菜单与 BOM、部位参数与图谱、整牛分割、集团参数（供应链 / 整牛 / 阈值，所有门店共用）</li>
               <li><b>总览</b>：年 / 月 / 日维度汇总集团营业、供应链、门店对比</li>
               <li><b>采购</b>：采购驾驶舱（总览 / 出肉差异 / 应付账龄）+ 采购订单（下单→验收→送宰→分割出成→付款，一条链路）+ 付款台账 + 供应商管理 + 供应链总览；配送按日 × 时段 × 门店</li>
-              <li><b>门店</b>：多门店对比 + 门店日录入（营业额 / 客流）+ 日清对账 + 渠道穿透 + BEP 模型</li>
+              <li><b>门店</b>：多门店对比 + 日清对账 + 渠道穿透 + BEP 模型</li>
             </ul>
           </div>
           <div class="panel">
@@ -703,7 +578,7 @@
             <ul class="doc-list">
               <li><span class="tag tag--warn">【待实测校准】</span> 行业假设或调研推算值，须用本店账套 / 过磅 / POS 替换，未替换前不得对外报数</li>
               <li><span class="tag tag--ok">【实测】</span> 来自本店原始单据或系统导出并已复核</li>
-              <li>当前库内为演示数据（mock）：2026-10-01 至 2026-12-14 共 75 天，可通过「基础数据 · 数据对接」的录入表单或 CSV 导入替换</li>
+              <li>当前库内为演示数据（mock）：2026-10-01 至 2026-12-14 共 75 天，可通过「基础数据 · 数据对接」的 CSV 导入或让 agent 用工具导入替换</li>
             </ul>
           </div>
         </section>

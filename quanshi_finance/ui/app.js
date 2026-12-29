@@ -3,7 +3,7 @@ const PLUGIN = "quanshi_finance";
 const GROUPS = [
   { id: "overview", title: "总览", hash: "#/overview", default: true, subs: ["overview"] },
   { id: "purchase", title: "采购驾驶舱", hash: "#/purchase", subs: ["cockpit", "po", "payments", "suppliers", "supply"] },
-  { id: "store", title: "门店", hash: "#/store", subs: ["stores", "store-entry", "daily", "channels", "bep", "tier"] },
+  { id: "store", title: "门店", hash: "#/store", subs: ["stores", "daily", "channels", "bep", "tier"] },
   { id: "base", title: "基础数据", hash: "#/base", subs: ["base-stores", "bom", "atlas", "wholecow", "params", "data"] },
   { id: "guide", title: "口径说明", hash: "#/guide", subs: ["guide"] },
 ];
@@ -122,7 +122,6 @@ const loaders = {
   payments: loadPayments,
   suppliers: loadSuppliers,
   stores: loadStores,
-  "store-entry": loadStoreEntry,
   daily: loadDaily,
   channels: loadChannels,
   bep: loadBep,
@@ -976,229 +975,6 @@ async function loadOverview() {
     <tbody>${st.map((s) => `<tr><td class="text"><b>${esc(s.name)}</b></td><td class="text">${esc(s.status)}</td><td>${s.seats}</td><td>${num(s.area_m2, 0)}</td><td>${money(s.revenue)}</td><td>${num(s.guests, 0)}</td><td>¥${num(s.avg_ticket, 2)}</td><td>${money(s.daily_revenue)}</td><td>${num(s.kg, 1)}</td><td>${money(s.settlement)}</td><td>${pct(s.beef_cost_ratio)}</td><td>${money(s.fixed)}</td><td>${money(s.bep)}</td><td>${pct(s.safety_margin)}</td></tr>`).join("")}</tbody></table>`;
 }
 
-/* ================= 采购日录入（列表优先 + 抽屉式单据编辑） ================= */
-/* 现代业务系统范式：台账为主视图（筛选/汇总/行点击）；新增与编辑都在右侧抽屉完成，不再使用「上方录入 + 载入回填」 */
-const PE_OFFCUT = "碎肉/边角料";
-const PE_SUPPLIER_TYPES = ["屠宰分割"];
-let peEditing = null;      // null = 新增；对象 = 编辑该批次
-let peDefaultRate = 0;
-let peFromPo = "";         // 从采购订单抽屉进来时记住 PO，保存后回到该 PO 抽屉
-let peFormReady = false;
-
-function peCollectOutputs() {
-  const outputs = {};
-  $("pe-cuts").querySelectorAll("input[data-pe-cut]").forEach((el) => {
-    const v = Number(el.value || 0);
-    if (v > 0) outputs[el.getAttribute("data-pe-cut")] = v;
-  });
-  return outputs;
-}
-
-function peRecalc() {
-  const ck = Number($("pe-carcass").value || 0);
-  const up = Number($("pe-price").value || 0);
-  const rate = Number($("pe-proc").value || 0);
-  const outputs = peCollectOutputs();
-  let parts = 0, offcut = 0;
-  Object.keys(outputs).forEach((k) => { if (k === PE_OFFCUT) offcut = outputs[k]; else parts += outputs[k]; });
-  const all = parts + offcut;
-  const buy = ck * up, fee = ck * rate, total = buy + fee;
-  const yld = ck > 0 ? parts / ck : 0;
-  const over = ck > 0 && all > ck + 0.001;
-  $("pe-total").textContent = ck > 0 && up > 0 ? money(total) : "—";
-  $("pe-calc").innerHTML =
-    `<span class="chip">采购价<b>${ck > 0 && up > 0 ? money(buy) : "—"}</b></span>` +
-    `<span class="chip">+ 加工费<b>${ck > 0 && rate > 0 ? money(fee) : "—"}</b>${ck > 0 ? `（${num(ck, 1)}kg × ¥${num(rate, 2)}）` : ""}</span>` +
-    `<span class="chip">= 批次成本<b>${ck > 0 && up > 0 ? money(total) : "—"}</b></span>` +
-    `<span class="chip">部位出成<b>${num(parts, 2)} kg</b></span>` +
-    `<span class="chip">边角料<b>${num(offcut, 2)} kg</b></span>` +
-    `<span class="chip${over ? " chip--danger" : ""}">出成率<b>${ck > 0 ? pct(yld) : "—"}${over ? " ⚠ 出成合计 " + num(all, 2) + "kg 超胴体" : ""}</b></span>`;
-  return { ck, up, rate, outputs, parts, offcut, all, buy, fee, total, yld, over };
-}
-
-/* 「分割批次 · 出成」录入抽屉（原「采购日录入」页并入采购订单抽屉 / 出肉差异页「补录批次」） */
-async function ensurePeFormReady() {
-  if (peFormReady) return;
-  const box = $("pe-cuts");
-  const ata = await callTool("cut_atlas", {});
-  box.innerHTML = (ata.cuts || []).map((c) => `<label>${esc(c.name)}<input class="input" type="number" step="0.1" min="0" data-pe-cut="${esc(c.name)}" /></label>`).join("");
-  box.querySelectorAll("input").forEach((el) => el.addEventListener("input", peRecalc));
-  ["pe-carcass", "pe-price", "pe-proc"].forEach((id) => $(id).addEventListener("input", peRecalc));
-  $("btn-pe-save").addEventListener("click", savePurchaseEntry);
-  $("btn-pe-cancel").addEventListener("click", closePurchaseDrawer);
-  $("btn-pe-close").addEventListener("click", closePurchaseDrawer);
-  $("pe-drawer-mask").addEventListener("click", closePurchaseDrawer);
-  $("btn-pe-clear").addEventListener("click", () => { box.querySelectorAll("input").forEach((el) => { el.value = ""; }); peRecalc(); });
-  if ($("pe-po")) $("pe-po").addEventListener("change", () => {
-    const hint = $("pe-po-hint");
-    if (!hint) return;
-    hint.textContent = $("pe-po").value ? `关联采购订单：${$("pe-po").value}` : "未关联（保存时按送宰单自动匹配 / 独立批次）";
-  });
-  try {
-    const gp = await callTool("get_params", {});
-    const row = (gp.params || []).find((x) => x.key === "sc_processing_rate");
-    peDefaultRate = row ? Number(row.value) || 0 : 0;
-  } catch { peDefaultRate = 0; }
-  // 供应商下拉：只列「屠宰分割」类（整牛采购口径统一）
-  try {
-    const sel = $("pe-supplier");
-    const d = await callTool("list_suppliers", {});
-    const opts = (d.suppliers || []).filter((x) => PE_SUPPLIER_TYPES.includes(x.supplier_type) && x.status !== "淘汰" && x.status !== "暂停");
-    opts.sort((a, b) => (a.status === "合作中" ? 0 : 1) - (b.status === "合作中" ? 0 : 1) || String(a.code).localeCompare(String(b.code)));
-    sel.innerHTML = opts.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}（${esc(x.status)}）</option>`).join("");
-    sel.dataset.ready = "1";
-  } catch (err) { console.warn("ensurePeFormReady suppliers", err); }
-  peFormReady = true;
-}
-
-async function fillPurchasePoOptions(selected) {
-  const sel = $("pe-po");
-  if (!sel) return;
-  try {
-    const d = await callTool("po_list", {});
-    const pos = (d.pos || []).filter((p) => p.status !== "CLOSED");
-    sel.innerHTML = `<option value="">自动匹配 / 不关联</option>` + pos.map((p) => `<option value="${esc(p.po_no)}" ${p.po_no === selected ? "selected" : ""}>${esc(p.po_no)} · ${esc(p.supplier)} · ${esc(p.status_label || p.status)}</option>`).join("");
-    if (selected && [...sel.options].some((o) => o.value === selected)) sel.value = selected;
-  } catch (err) { console.warn("fillPurchasePoOptions", err); }
-  const hint = $("pe-po-hint");
-  if (hint) {
-    hint.textContent = sel.value ? `关联采购订单：${sel.value}` : "未关联（保存时按送宰单自动匹配 / 独立批次）";
-  }
-}
-
-/* b = 编辑已有批次（对象）；prefill = 从采购订单抽屉新建时传 {po_no, supplier_code, date} */
-async function openPurchaseDrawer(b, prefill) {
-  await ensurePeFormReady();
-  peEditing = b || null;
-  const pf = prefill || {};
-  peFromPo = pf.po_no || (b && b.po_no) || "";
-  const box = $("pe-cuts");
-  await fillPurchasePoOptions(peFromPo);
-  const poSel = $("pe-po");
-  if (poSel) { poSel.disabled = !!peFromPo; if (peFromPo) poSel.value = peFromPo; }
-  const sel = $("pe-supplier");
-  if (b) {
-    $("pe-drawer-title").textContent = `编辑分割批次 · ${b.batch_no}`;
-    $("pe-drawer-sub").textContent = `${b.date} · ${b.supplier}${b.po_no ? " · " + b.po_no : ""}`;
-    $("pe-date").value = b.date || "";
-    $("pe-batch").value = b.batch_no || "";
-    if (sel && b.supplier_code && [...sel.options].some((o) => o.value === b.supplier_code)) sel.value = b.supplier_code;
-    $("pe-carcass").value = b.carcass_kg ?? "";
-    $("pe-price").value = b.unit_price ?? "";
-    $("pe-proc").value = b.processing_rate ?? peDefaultRate;
-    $("pe-note").value = b.note || "";
-    const map = {};
-    (b.outputs || []).forEach((o) => { map[o.cut] = o.kg; });
-    if (Number(b.offcut_kg) > 0 && map[PE_OFFCUT] === undefined) map[PE_OFFCUT] = b.offcut_kg;
-    box.querySelectorAll("input[data-pe-cut]").forEach((el) => {
-      const v = map[el.getAttribute("data-pe-cut")];
-      el.value = v !== undefined ? v : "";
-    });
-  } else {
-    $("pe-drawer-title").textContent = peFromPo ? `录入分割批次 · ${peFromPo}` : "补录分割批次";
-    $("pe-drawer-sub").textContent = `默认加工费 ¥${num(peDefaultRate, 2)}/kg（集团参数「屠宰分割加工费」，本批次可改）`;
-    $("pe-date").value = pf.date || gDefaultDate();
-    $("pe-batch").value = "";
-    if (sel) {
-      const want = pf.supplier_code || "";
-      if (want && [...sel.options].some((o) => o.value === want)) sel.value = want;
-      else if (sel.options.length) sel.selectedIndex = 0;
-    }
-    $("pe-carcass").value = "";
-    $("pe-price").value = "";
-    $("pe-proc").value = peDefaultRate;
-    $("pe-note").value = "";
-    box.querySelectorAll("input[data-pe-cut]").forEach((el) => { el.value = ""; });
-  }
-  setStatus("pe-status", "", "");
-  $("pe-drawer-mask").hidden = false;
-  $("pe-drawer").hidden = false;
-  peRecalc();
-  setTimeout(() => { try { $("pe-carcass").focus(); } catch { /* ignore */ } }, 50);
-}
-
-function closePurchaseDrawer() {
-  $("pe-drawer").hidden = true;
-  $("pe-drawer-mask").hidden = true;
-  peEditing = null;
-  setStatus("pe-status", "", "");
-}
-
-async function savePurchaseEntry() {
-  const r = peRecalc();
-  if (!(r.ck > 0)) return setStatus("pe-status", "请填写胴体重（kg）", "err");
-  if (!(r.up > 0)) return setStatus("pe-status", "请填写采购单价（元/kg）", "err");
-  if (r.rate < 0) return setStatus("pe-status", "加工费不能为负数", "err");
-  if (!(r.all > 0)) return setStatus("pe-status", "请至少填写一个部位的出成 kg", "err");
-  if (r.over) return setStatus("pe-status", `出成合计 ${num(r.all, 2)} kg 超过胴体重 ${num(r.ck, 1)} kg，请核对`, "err");
-  const payload = {
-    batch_no: $("pe-batch").value.trim(),
-    date: $("pe-date").value,
-    supplier_code: $("pe-supplier").value || "",
-    carcass_kg: $("pe-carcass").value,
-    unit_price: $("pe-price").value,
-    processing_rate: $("pe-proc").value,
-    outputs: JSON.stringify(r.outputs),
-    note: $("pe-note").value.trim(),
-    po_no: peFromPo || ($("pe-po") && $("pe-po").value) || "",
-  };
-  try {
-    setStatus("pe-status", "保存中…", "");
-    const out = await callTool("upsert_purchase", payload);
-    const back = peFromPo;
-    closePurchaseDrawer();
-    if (back) {
-      if (currentSub === "po") await openPoDrawer(back);
-      setStatus("po-status", out.summary || "已保存分割批次", "ok");
-    } else if (currentSub === "cockpit") {
-      ckTab = "yield";
-      await loadCockpit();
-    }
-  } catch (err) { setStatus("pe-status", String(err.message || err), "err"); }
-}
-
-
-/* ================= 门店日录入 ================= */
-async function loadStoreEntry() {
-  const sel = $("se-store");
-  if (!sel.dataset.ready) {
-    const d = await callTool("list_stores", {});
-    sel.innerHTML = (d.stores || []).map((s) => `<option value="${esc(s.code)}">${esc(s.name)}</option>`).join("");
-    $("se-date").value = gDefaultDate();
-    $("btn-se-save").addEventListener("click", saveStoreEntry);
-    sel.addEventListener("change", () => void loadStoreDailyList());
-    sel.dataset.ready = "1";
-  } else {
-    $("se-date").value = gDefaultDate();
-  }
-  await loadStoreDailyList();
-}
-
-async function saveStoreEntry() {
-  const payload = {
-    store_code: $("se-store").value,
-    date: $("se-date").value,
-    revenue: $("se-revenue").value,
-    guests: $("se-guests").value,
-    note: $("se-note").value,
-  };
-  try {
-    setStatus("se-status", "保存中…", "");
-    const out = await callTool("upsert_store_daily", payload);
-    setStatus("se-status", out.summary || "已保存", "ok");
-    await loadStoreDailyList();
-  } catch (err) { setStatus("se-status", String(err.message || err), "err"); }
-}
-
-async function loadStoreDailyList() {
-  const rg = gRange();
-  const d = await callTool("get_store_daily", { date_from: rg.date_from, date_to: rg.date_to, store_code: $("se-store").value || "", limit: 60 });
-  const rs = d.rows || [];
-  $("se-list").innerHTML = `<div class="strip"><span class="chip">期间（全局）<b>${esc(gLabel())}</b></span><span class="chip">日报<b>${rs.length}</b></span></div>` + (rs.length ? `<table><thead><tr><th class="text">日期</th><th class="text">门店</th><th>营业额</th><th>客流</th><th>客单价</th><th class="text">备注</th></tr></thead>
-    <tbody>${rs.map((r) => `<tr><td class="text">${esc(r.date)}</td><td class="text">${esc(r.store_name || r.store_code)}</td><td>${money(r.revenue)}</td><td>${num(r.guests, 0)}</td><td>¥${num(r.guests ? r.revenue / r.guests : 0, 2)}</td><td class="text muted">${esc(r.note)}</td></tr>`).join("")}</tbody></table>`
-    : '<p class="muted">该期间暂无门店日报</p>');
-}
-
 /* ================= 门店档案（一家门店 = 一套完整资料：门店信息 + 经营参数） ================= */
 const baseStoreState = { code: "" };
 const BS_INFO_GROUPS = [
@@ -1351,33 +1127,12 @@ async function loadTier() {
     <tfoot><tr><td>合计</td><td>—</td><td>—</td><td>—</td><td>—</td><td>${signedMoney(sto.yield_impact_total)}</td><td>—</td><td>—</td><td>${num(sto.abnormal_kg_total, 2)}</td><td>${signedMoney(sto.abnormal_impact_total)}</td><td>—</td><td>${num(sto.pending_kg_total, 2)}</td><td>${signedMoney(sto.pending_impact_total)}</td></tr></tfoot></table>`;
   $("br-notes").innerHTML = (br.notes || []).map((n) => `· ${esc(n)}`).join("<br>");
 
-  // ③ 非销售耗用
-  const cutOpts = (sto.rows || []).map((r) => `<option>${esc(r.cut)}</option>`).join("");
-  const nsSel = $("ns-cut");
-  if (nsSel && nsSel.dataset.ready !== cutOpts) { nsSel.innerHTML = cutOpts; nsSel.dataset.ready = cutOpts; }
-  const nsDate = $("ns-date");
-  if (nsDate && !nsDate.value) nsDate.value = gDefaultDate();
+  // ③ 非销售耗用（只读清单；登记走 agent 工具 / 表格导入）
   const ns = br.non_sales || [];
   $("ns-list").innerHTML = ns.length
-    ? `<table><thead><tr><th class="text">日期</th><th class="text">部位</th><th class="text">类别</th><th>kg</th><th class="text">备注</th><th></th></tr></thead>
-       <tbody>${ns.map((r) => `<tr><td class="text">${esc(r.date)}</td><td class="text">${esc(r.cut)}</td><td class="text">${esc(r.kind)}</td><td>${num(r.kg, 2)}</td><td class="text muted">${esc(r.note)}</td>
-         <td><button type="button" class="btn btn--sm btn--ghost" data-ns-del="${r.id}">删除</button></td></tr>`).join("")}</tbody></table>`
-    : '<p class="muted">该期间尚未登记非销售耗用（全部异常损耗列为待归因）</p>';
-  $("ns-list").querySelectorAll("[data-ns-del]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      try { await callTool("delete_non_sales", { id: Number(b.getAttribute("data-ns-del")) }); await loadTier(); }
-      catch (err) { setStatus("ns-status", String(err.message || err), "err"); }
-    });
-  });
-  $("btn-ns-add").onclick = async () => {
-    try {
-      setStatus("ns-status", "保存中…", "");
-      const out = await callTool("add_non_sales", { date: $("ns-date").value, cut: $("ns-cut").value, kind: $("ns-kind").value, kg: $("ns-kg").value, note: $("ns-note").value });
-      setStatus("ns-status", out.summary || "已登记", "ok");
-      $("ns-kg").value = ""; $("ns-note").value = "";
-      await loadTier();
-    } catch (err) { setStatus("ns-status", String(err.message || err), "err"); }
-  };
+    ? `<table><thead><tr><th class="text">日期</th><th class="text">部位</th><th class="text">类别</th><th>kg</th><th class="text">备注</th></tr></thead>
+       <tbody>${ns.map((r) => `<tr><td class="text">${esc(r.date)}</td><td class="text">${esc(r.cut)}</td><td class="text">${esc(r.kind)}</td><td>${num(r.kg, 2)}</td><td class="text muted">${esc(r.note)}</td></tr>`).join("")}</tbody></table>`
+    : '<p class="muted">该期间暂无已登记非销售耗用（全部异常损耗列为待归因）</p>';
 
   // ④ A-D 梯队
   $("tier-basis").textContent = tu.basis || "";
@@ -1863,7 +1618,6 @@ async function loadCockpit() {
   }
   if (!yvReady && $("btn-yv-open")) {
     $("btn-yv-open").addEventListener("click", () => openYieldThresholdDrawer());
-    if ($("btn-yv-add")) $("btn-yv-add").addEventListener("click", () => openPurchaseDrawer(null));
     $("btn-yv-close").addEventListener("click", closeYieldDrawer);
     $("yv-drawer-mask").addEventListener("click", closeYieldDrawer);
     yvReady = true;
@@ -2175,10 +1929,8 @@ async function saveYieldThresholds() {
   } catch (err) { setStatus("yv-status", String(err.message || err), "err"); }
 }
 
-/* ================= 采购订单（列表优先 + 抽屉） ================= */
+/* ================= 采购订单（只读详情抽屉；数据来自同步/导入/agent 录入） ================= */
 let poReady = false;
-let poCurrent = null;
-let poSuppliers = [];
 
 function stageDots(stage) {
   const keys = ["ordered", "received", "at_slaughter", "cut_done", "in_stock", "settled"];
@@ -2190,202 +1942,29 @@ function stageDots(stage) {
   }).join("")}</span>`;
 }
 
-let poFormType = "LIVE";
-
-function poItemRowHtml(it) {
-  const it2 = it || {};
-  const amt = (Number(it2.qty) || 0) * (Number(it2.unit_price) || 0);
-  return `<tr data-pi-row>
-    <td><input class="input pi-item" value="${esc(it2.item || "")}" placeholder="物料名称，如 沙茶酱" /></td>
-    <td><input class="input pi-spec" value="${esc(it2.spec || "")}" placeholder="规格" /></td>
-    <td><input class="input pi-unit" value="${esc(it2.unit || "kg")}" /></td>
-    <td><input class="input input--num pi-qty" type="number" min="0" step="0.001" value="${esc(it2.qty ?? "")}" /></td>
-    <td><input class="input input--num pi-price" type="number" min="0" step="0.01" value="${esc(it2.unit_price ?? "")}" /></td>
-    <td class="text pi-amt">${amt > 0 ? money(amt) : "—"}</td>
-    <td><button type="button" class="btn btn--sm btn--ghost pi-del" title="删除该行">删</button></td>
-  </tr>`;
-}
-
-function poItemsHtml(items) {
-  const rows = (items && items.length ? items : [{ item: "", spec: "", unit: "kg", qty: "", unit_price: "" }]);
-  return `<table class="pe-table po-items"><thead><tr>
-      <th class="text">物料</th><th class="text">规格</th><th class="text">单位</th><th>数量</th><th>单价</th><th>金额</th><th></th>
-    </tr></thead><tbody>${rows.map(poItemRowHtml).join("")}</tbody></table>`;
-}
-
-function poItemsCollect() {
-  const rows = [...$("po-drawer-body").querySelectorAll("[data-pi-row]")];
-  return rows.map((tr) => ({
-    item: tr.querySelector(".pi-item").value.trim(),
-    spec: tr.querySelector(".pi-spec").value.trim(),
-    unit: tr.querySelector(".pi-unit").value.trim() || "kg",
-    qty: tr.querySelector(".pi-qty").value,
-    unit_price: tr.querySelector(".pi-price").value,
-  })).filter((r) => r.item || Number(r.qty) || Number(r.unit_price));
-}
-
-function poFormHtml(po, ptypeArg, items) {
-  const p = po || {};
-  const ptype = ptypeArg || p.po_type || poFormType || "LIVE";
-  poFormType = ptype;
-  const isMat = ptype === "MATERIAL";
-  const supOpts = poSuppliers.filter((x) => x.status !== "淘汰" && x.status !== "暂停" &&
-    (isMat ? !LIVE_SUPPLIER_TYPES.includes(x.supplier_type) : LIVE_SUPPLIER_TYPES.includes(x.supplier_type)));
-  const houseOpts = poSuppliers.filter((x) => x.supplier_type === "屠宰分割" && x.status !== "淘汰" && x.status !== "暂停");
-  const typeSel = p.po_no
-    ? `<div class="pe-line"><span class="chip">订单类型<b>${isMat ? "物料采购" : "活牛采购"}</b></span></div>`
-    : `<div class="pe-line">
-        <label class="pe-f"><span>订单类型</span><select id="po-type" class="input">
-          <option value="LIVE"${isMat ? "" : " selected"}>活牛采购（验收→送宰→分割→入库→结算）</option>
-          <option value="MATERIAL"${isMat ? " selected" : ""}>物料采购（配菜 / 酱料 / 包材…）</option>
-        </select></label>
-      </div>`;
-  const head = `
-    <div class="pe-line">
-      <label class="pe-f"><span>日期</span><input id="po-date" class="input" type="date" value="${esc(p.date || gDefaultDate())}" /></label>
-      <label class="pe-f"><span>供应商${isMat ? "（非活牛类）" : ""}</span><select id="po-supplier" class="input">${supOpts.map((x) => `<option value="${esc(x.code)}" ${x.code === p.supplier_code ? "selected" : ""}>${esc(x.name)} · ${esc(x.supplier_type)}</option>`).join("")}</select></label>
-      ${isMat ? "" : `<label class="pe-f"><span>头数</span><input id="po-heads" class="input input--num" type="number" min="1" step="1" value="${esc(p.head_count || "")}" /></label>`}
-    </div>`;
-  if (isMat) {
-    return `${typeSel}${head}
-      <div class="po-items-head"><span class="muted">物料明细（金额 = Σ 数量 × 单价）</span><button type="button" class="btn btn--sm" id="btn-po-item-add">＋ 加一行</button></div>
-      <div id="po-items-box">${poItemsHtml(items)}</div>
-      <div class="pe-line">
-        <label class="pe-f"><span>账期（天）</span><input id="po-credit" class="input input--num" type="number" min="0" step="1" value="${esc(p.credit_days ?? 7)}" /></label>
-        <label class="pe-f"><span>定金比例</span><input id="po-deposit" class="input input--num" type="number" min="0" max="1" step="0.05" value="${esc(p.deposit_ratio ?? 0.3)}" /></label>
-      </div>
-      <label class="pe-f pe-note"><span>备注</span><input id="po-note" class="input" value="${esc(p.note || "")}" /></label>
-      <div class="pe-total-box"><span class="muted" id="po-amount-hint">订单金额 = Σ 明细金额</span><b id="po-amount">—</b></div>`;
-  }
-  return `${typeSel}
-    ${head}
-    <div class="pe-line">
-      <label class="pe-f"><span>预估活重 kg</span><input id="po-est" class="input input--num" type="number" min="0" step="0.1" value="${esc(p.est_weight_kg || "")}" /></label>
-      <label class="pe-f"><span>计价方式</span><select id="po-mode" class="input"><option value="per_kg_live" ${p.pricing_mode !== "per_head" ? "selected" : ""}>按活重</option><option value="per_head" ${p.pricing_mode === "per_head" ? "selected" : ""}>按头</option></select></label>
-      <label class="pe-f"><span>单价</span><input id="po-price" class="input input--num" type="number" min="0" step="0.1" value="${esc(p.price || "")}" /></label>
-    </div>
-    <div class="pe-line">
-      <label class="pe-f"><span>约定屠宰场</span><select id="po-house" class="input"><option value="">未指定</option>${houseOpts.map((x) => `<option value="${esc(x.code)}" ${x.code === p.slaughter_house_code ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
-      <label class="pe-f"><span>约定加工费 元/kg</span><input id="po-rate" class="input input--num" type="number" min="0" step="0.1" value="${esc(p.agreed_proc_rate ?? 2.5)}" /></label>
-      <label class="pe-f"><span>定金比例</span><input id="po-deposit" class="input input--num" type="number" min="0" max="1" step="0.05" value="${esc(p.deposit_ratio ?? 0.3)}" /></label>
-    </div>
-    <div class="pe-line">
-      <label class="pe-f"><span>账期（天）</span><input id="po-credit" class="input input--num" type="number" min="0" step="1" value="${esc(p.credit_days ?? 7)}" /></label>
-      <label class="pe-f"><span>运费承担</span><select id="po-freight" class="input"><option ${p.freight_bearer === "供方" ? "" : "selected"}>我方</option><option ${p.freight_bearer === "供方" ? "selected" : ""}>供方</option><option ${p.freight_bearer === "各半" ? "selected" : ""}>各半</option></select></label>
-    </div>
-    <label class="pe-f pe-note"><span>备注</span><input id="po-note" class="input" value="${esc(p.note || "")}" /></label>
-    <div class="pe-total-box"><span class="muted" id="po-amount-hint">订单金额</span><b id="po-amount">—</b></div>`;
-}
-
-function poRecalcAmount() {
-  if (poFormType === "MATERIAL") {
-    let amt = 0;
-    $("po-drawer-body").querySelectorAll("[data-pi-row]").forEach((tr) => {
-      const q = Number(tr.querySelector(".pi-qty").value || 0);
-      const u = Number(tr.querySelector(".pi-price").value || 0);
-      const a = q * u;
-      amt += a;
-      const c = tr.querySelector(".pi-amt");
-      if (c) c.textContent = a > 0 ? money(a) : "—";
-    });
-    if ($("po-amount")) $("po-amount").textContent = amt > 0 ? money(amt) : "—";
-    if ($("po-amount-hint")) $("po-amount-hint").textContent = "订单金额 = Σ 明细金额";
-    return amt;
-  }
-  const heads = Number(($("po-heads") && $("po-heads").value) || 0);
-  const est = Number(($("po-est") && $("po-est").value) || 0);
-  const price = Number(($("po-price") && $("po-price").value) || 0);
-  const mode = ($("po-mode") && $("po-mode").value) || "per_kg_live";
-  const amt = mode === "per_head" ? heads * price : est * price;
-  if ($("po-amount")) $("po-amount").textContent = amt > 0 ? money(amt) : "—";
-  if ($("po-amount-hint")) $("po-amount-hint").textContent = mode === "per_head" ? "订单金额 = 头数 × 单价" : "订单金额 = 预估活重 × 单价";
-  return amt;
-}
-
-function bindPoForm() {
-  ["po-heads", "po-est", "po-price", "po-mode"].forEach((id) => {
-    const el = $(id);
-    if (el) el.addEventListener("input", poRecalcAmount);
-    if (el) el.addEventListener("change", poRecalcAmount);
-  });
-  const typeSel = $("po-type");
-  if (typeSel) {
-    typeSel.addEventListener("change", () => {
-      poFormType = typeSel.value;
-      const footnote = $("po-drawer-foot").innerHTML;
-      $("po-drawer-body").innerHTML = poFormHtml(null, poFormType);
-      $("po-drawer-sub").textContent = poFormType === "MATERIAL"
-        ? "物料采购：配菜 / 酱料 / 包材 / 酒水等，按明细行计价，不进入活牛验收送宰链路"
-        : "活牛采购：供应商限活牛养殖 / 活牛批发 / 牛肉批发，走验收→送宰→分割→入库→结算";
-      $("po-drawer-foot").innerHTML = footnote;
-      rebindPoFoot();
-      bindPoForm();
-    });
-  }
-  ["po-items-box", "po-drawer-body"].forEach(() => {
-    const box = $("po-items-box");
-    if (!box) return;
-    box.querySelectorAll("[data-pi-row] input").forEach((el) => el.addEventListener("input", poRecalcAmount));
-    box.querySelectorAll(".pi-del").forEach((b) => b.addEventListener("click", () => {
-      const rows = box.querySelectorAll("[data-pi-row]");
-      if (rows.length <= 1) return;
-      b.closest("[data-pi-row]").remove();
-      poRecalcAmount();
-    }));
-  });
-  const add = $("btn-po-item-add");
-  if (add) add.addEventListener("click", () => {
-    $("po-items-box").querySelector("tbody").insertAdjacentHTML("beforeend",
-      poItemRowHtml({ item: "", spec: "", unit: "kg", qty: "", unit_price: "" }));
-    const last = $("po-items-box").querySelector("[data-pi-row]:last-child");
-    last.querySelectorAll("input").forEach((el) => el.addEventListener("input", poRecalcAmount));
-    last.querySelector(".pi-del").addEventListener("click", () => { last.remove(); poRecalcAmount(); });
-  });
-  poRecalcAmount();
-}
-
-function rebindPoFoot() {
-  const cancel = $("btn-po-cancel"); if (cancel) cancel.addEventListener("click", closePoDrawer);
-  const save = $("btn-po-save"); if (save) save.addEventListener("click", savePoForm);
-  const del = $("btn-po-del"); if (del) del.addEventListener("click", deleteCurrentPo);
-}
-
 function closePoDrawer() {
   $("po-drawer").hidden = true;
   $("po-drawer-mask").hidden = true;
-  poCurrent = null;
   setStatus("po-status", "", "");
 }
 
-async function ensurePoSuppliers() {
-  if (poSuppliers.length) return;
-  const d = await callTool("list_suppliers", {});
-  poSuppliers = d.suppliers || [];
+function poKv(label, value) {
+  return `<div class="po-kv"><span class="po-kv__l">${esc(label)}</span><span class="po-kv__v">${value}</span></div>`;
 }
 
+/* 采购订单详情：只读（信息 / 阶段 / 牛只台账 / 验收 / 送宰 / 分割批次 / 付款） */
 async function openPoDrawer(poNo) {
-  await ensurePoSuppliers();
+  if (!poNo) return;
   $("po-drawer-mask").hidden = false;
   $("po-drawer").hidden = false;
-  setStatus("po-status", "", "");
-  if (!poNo) {
-    poCurrent = null;
-    poFormType = "LIVE";
-    $("po-drawer-title").textContent = "新建采购订单";
-    $("po-drawer-sub").textContent = "活牛采购：供应商限活牛养殖 / 活牛批发 / 牛肉批发；配菜/酱料/包材请切「物料采购」";
-    $("po-drawer-body").innerHTML = poFormHtml(null, "LIVE");
-    $("po-drawer-foot").innerHTML = `<button type="button" class="btn btn--ghost" id="btn-po-cancel">取消</button><button type="button" class="btn btn--primary" id="btn-po-save">保存</button>`;
-    rebindPoFoot();
-    bindPoForm();
-    return;
-  }
-  const d = await callTool("po_get", { po_no: poNo });
-  poCurrent = d;
+  setStatus("po-status", "加载中…", "");
+  let d;
+  try { d = await callTool("po_get", { po_no: poNo }); }
+  catch (err) { setStatus("po-status", String(err.message || err), "err"); return; }
   const po = d.po || {};
-  poFormType = po.po_type || "LIVE";
-  const isMat = poFormType === "MATERIAL";
+  const isMat = (po.po_type || "LIVE") === "MATERIAL";
   $("po-drawer-title").textContent = `采购订单 · ${po.po_no}`;
-  $("po-drawer-sub").textContent = `${po.po_type_label || "活牛"} · ${po.supplier || ""} · ${po.date || ""} · ${po.status_text || po.status_label || ""}`;
+  $("po-drawer-sub").textContent = `${po.po_type_label || (isMat ? "物料采购" : "活牛采购")} · ${po.supplier || ""} · ${po.date || ""} · ${po.status_text || po.status_label || ""}`;
   const recs = d.receives || [];
   const sls = d.slaughter_orders || [];
   const pays = d.payments || [];
@@ -2393,20 +1972,12 @@ async function openPoDrawer(poNo) {
   const items = d.items || [];
   const houses = d.houses || [];
   const pay = d.payable || {};
-  const payBlock = `
+  const payHtml = `
     <div class="po-mini">
       <h4>付款记录</h4>
-      ${pays.length ? pays.map((p) => `<p class="muted">${esc(p.pay_no)} · ${esc(PAY_KIND_LABEL[p.kind] || p.kind)} · ${money(p.amount)} · ${esc(p.status)}</p>`).join("") : '<p class="muted">尚无付款</p>'}
-      <button type="button" class="btn btn--sm" id="btn-po-pay">登记付款</button>
-      <div id="po-pay-form" hidden>
-        <div class="pe-line">
-          <label class="pe-f"><span>类型</span><select id="po-pay-kind" class="input"><option value="DEPOSIT">定金</option><option value="BALANCE">尾款</option><option value="OTHER">其他</option><option value="PROC">加工费</option><option value="FREIGHT">运费</option></select></label>
-          <label class="pe-f"><span>金额</span><input id="po-pay-amt" class="input input--num" type="number" min="0" step="0.01" /></label>
-          <label class="pe-f"><span>方式</span><input id="po-pay-method" class="input" value="银行转账" /></label>
-          <label class="pe-f"><span>流水号</span><input id="po-pay-bank" class="input" /></label>
-        </div>
-        <button type="button" class="btn btn--primary btn--sm" id="btn-po-pay-save">保存付款</button>
-      </div>
+      ${pays.length ? `<table class="pe-table"><thead><tr><th class="text">付款单</th><th class="text">日期</th><th class="text">类型</th><th>金额</th><th class="text">状态</th></tr></thead><tbody>
+        ${pays.map((py) => `<tr><td class="text">${esc(py.pay_no)}</td><td class="text">${esc(py.date || "")}</td><td class="text">${esc(PAY_KIND_LABEL[py.kind] || py.kind)}</td><td>${money(py.amount)}</td><td class="text">${esc(py.status)}</td></tr>`).join("")}
+      </tbody></table>` : '<p class="muted">尚无付款</p>'}
     </div>`;
   if (isMat) {
     $("po-drawer-body").innerHTML = `
@@ -2417,19 +1988,24 @@ async function openPoDrawer(poNo) {
         <span class="chip">未付<b>${money(pay.balance ?? pay.total_balance)}</b></span>
         <span class="chip">明细<b>${items.length} 行</b></span>
       </div>
-      ${poFormHtml(po, "MATERIAL", items)}
+      <div class="po-mini">
+        <h4>订单信息</h4>
+        <div class="po-kv-grid">
+          ${poKv("日期", esc(po.date || ""))}${poKv("供应商", esc(po.supplier || ""))}
+          ${poKv("账期（天）", esc(po.credit_days ?? "—"))}${poKv("定金比例", po.deposit_ratio != null ? pct(po.deposit_ratio, 0) : "—")}
+          ${poKv("备注", esc(po.note || "—"))}
+        </div>
+      </div>
       <div class="po-mini">
         <h4>物料明细</h4>
         ${items.length ? `<table class="pe-table"><thead><tr><th class="text">物料</th><th class="text">规格</th><th class="text">单位</th><th>数量</th><th>单价</th><th>金额</th></tr></thead><tbody>${items.map((it) => `<tr><td class="text">${esc(it.item)}</td><td class="text">${esc(it.spec || "—")}</td><td class="text">${esc(it.unit)}</td><td>${num(it.qty, 2)}</td><td>${money(it.unit_price)}</td><td>${money(it.amount)}</td></tr>`).join("")}</tbody></table>`
         : '<p class="muted">无明细</p>'}
         <p class="muted">物料采购订单只走「已下单 → 已结算（付清）」，不进入活牛验收 / 送宰 / 分割 / 入库 链路。</p>
       </div>
-      ${payBlock}`;
-    $("po-drawer-foot").innerHTML = `<button type="button" class="btn btn--ghost" id="btn-po-del">删除</button><button type="button" class="btn btn--ghost" id="btn-po-cancel">取消</button><button type="button" class="btn btn--primary" id="btn-po-save">保存订单</button>`;
-    rebindPoFoot();
-    $("btn-po-pay").addEventListener("click", () => { $("po-pay-form").hidden = false; });
-    $("btn-po-pay-save").addEventListener("click", savePoPayment);
-    bindPoForm();
+      ${payHtml}`;
+    $("po-drawer-foot").innerHTML = `<button type="button" class="btn btn--ghost" id="btn-po-cancel">关闭</button>`;
+    $("btn-po-cancel").addEventListener("click", closePoDrawer);
+    setStatus("po-status", "", "");
     return;
   }
   const prog = po.progress || {};
@@ -2439,8 +2015,9 @@ async function openPoDrawer(poNo) {
     { ok: recs.length > 0, t: recs.length ? `验收 ${recs.map((r) => `${r.recv_no} ${r.head_count}头/${num(r.live_weight_kg, 1)}kg`).join("；")}` : "验收（未做）" },
     { ok: sls.length > 0, t: sls.length ? `送宰 ${sls.map((s) => `${s.slaughter_no} ${s.head_count}头 → ${esc((houses.find((h) => h.code === s.slaughter_house_code) || {}).name || s.slaughter_house_code || "")}`).join("；")}` : "送宰（未做）" },
     { ok: bats.length > 0, t: bats.length ? `屠宰批次 ${bats.map((b) => b.batch_no).join("、")}` : "屠宰批次（未做）" },
-    { ok: pays.length > 0, t: pays.length ? `付款 ${pays.map((p) => `${PAY_KIND_LABEL[p.kind] || p.kind} ${money(p.amount)}`).join("；")}` : "付款（未做）" },
+    { ok: pays.length > 0, t: pays.length ? `付款 ${pays.map((py) => `${PAY_KIND_LABEL[py.kind] || py.kind} ${money(py.amount)}`).join("；")}` : "付款（未做）" },
   ];
+  const modeTxt = po.pricing_mode === "per_head" ? "按头" : "按活重";
   $("po-drawer-body").innerHTML = `
     <ol class="timeline">${tl.map((x, i) => `<li class="${x.ok ? "is-done" : ""} ${i === tl.findIndex((y) => !y.ok) ? "is-cur" : ""}">${esc(x.t)}</li>`).join("")}</ol>
     <div class="strip">
@@ -2453,7 +2030,20 @@ async function openPoDrawer(poNo) {
     </div>
     <div class="po-stages">${pStages.map((s) => `<span class="po-stage ${s.done ? "is-done" : s.partial ? "is-partial" : s.started ? "is-started" : ""}" title="${esc(s.label)}">${esc(s.label)}<b>${num(s.heads, 0)}${s.ordered ? "/" + num(s.ordered, 0) : ""}</b></span>`).join("<span class='po-stage__arrow'>→</span>")}</div>
     ${houses.length > 1 ? `<p class="muted" style="margin:2px 0 8px">分送屠宰场：${houses.map((h) => `${esc(h.name)} ${h.heads} 头（${h.orders} 单）`).join("；")}</p>` : ""}
-    ${poFormHtml(po, "LIVE")}
+    <div class="po-mini">
+      <h4>订单信息</h4>
+      <div class="po-kv-grid">
+        ${poKv("日期", esc(po.date || ""))}${poKv("供应商", esc(po.supplier || ""))}
+        ${poKv("头数", `${num(po.head_count, 0)} 头`)}${poKv("预估活重", `${num(po.est_weight_kg, 1)} kg`)}
+        ${poKv("计价方式", esc(modeTxt))}${poKv("单价", `¥${num(po.price, 2)}`)}
+        ${poKv("约定屠宰场", esc(po.slaughter_house_code || "—"))}
+        ${poKv("约定加工费", `¥${num(po.agreed_proc_rate, 2)}/kg`)}
+        ${poKv("定金比例", po.deposit_ratio != null ? pct(po.deposit_ratio, 0) : "—")}
+        ${poKv("账期（天）", esc(po.credit_days ?? "—"))}
+        ${poKv("运费承担", esc(po.freight_bearer || "—"))}
+        ${poKv("备注", esc(po.note || "—"))}
+      </div>
+    </div>
     ${(() => {
       const ans = d.animals || [];
       if (!ans.length) return "";
@@ -2461,188 +2051,30 @@ async function openPoDrawer(poNo) {
         <table class="pe-table"><thead><tr><th class="text">编号 / 耳标</th><th class="text">状态</th><th>活重 kg</th><th class="text">验收单</th><th class="text">送宰单</th><th class="text">批次</th><th>胴体 kg</th></tr></thead><tbody>
         ${ans.map((a) => `<tr><td class="text"><b>${esc(a.ear_tag || a.animal_no)}</b>${a.ear_tag ? `<div class="muted">${esc(a.animal_no)}</div>` : ""}</td><td class="text"><span class="an-st an-st--${esc(a.status)}">${esc(a.status_label || a.status)}</span></td><td>${num(a.live_weight_kg, 1)}</td><td class="text">${esc(a.recv_no || "—")}</td><td class="text">${esc(a.slaughter_no || "—")}</td><td class="text">${esc(a.batch_no || "—")}</td><td>${num(a.carcass_kg, 1)}</td></tr>`).join("")}
         </tbody></table>
-        <p class="muted">耳标可在验收时逐头登记；不填则用占位编号（PO 号-序号），活重按头数平均分。分割录入时按批挂牛只（默认一批 1 头），出肉差异的「牛只数」由这里驱动。</p>
       </div>`;
     })()}
-    <div class="po-mini" id="po-recv-box">
+    <div class="po-mini">
       <h4>验收记录</h4>
-      ${recs.length ? recs.map((r) => `<p class="muted">${esc(r.recv_no)} · ${esc(r.date)} · ${r.head_count} 头 · ${num(r.live_weight_kg, 1)} kg · ${money(r.amount)} · 差异 ${pct(r.weight_diff_rate)}</p>`).join("") : '<p class="muted">尚无验收单</p>'}
-      <button type="button" class="btn btn--sm" id="btn-po-recv">录入验收</button>
-      <div id="po-recv-form" hidden>
-        <div class="pe-line">
-          <label class="pe-f"><span>日期</span><input id="recv-date" class="input" type="date" value="${esc(gDefaultDate())}" /></label>
-          <label class="pe-f"><span>头数</span><input id="recv-heads" class="input input--num" type="number" min="1" /></label>
-          <label class="pe-f"><span>活重 kg</span><input id="recv-kg" class="input input--num" type="number" min="0" step="0.1" /></label>
-          <label class="pe-f"><span>检疫证号</span><input id="recv-jy" class="input" /></label>
-        </div>
-        <label class="pe-f" style="display:block;margin:6px 0 2px"><span>逐头登记（可选）— 每行「耳标号 活重kg」；不填则自动占位编号 + 活重平均分</span>
-          <textarea id="recv-animals" class="input" rows="3" placeholder="浙A001 505&#10;浙A002 506"></textarea></label>
-        <button type="button" class="btn btn--primary btn--sm" id="btn-recv-save">保存验收</button>
-      </div>
+      ${recs.length ? `<table class="pe-table"><thead><tr><th class="text">验收单</th><th class="text">日期</th><th>头数</th><th>活重 kg</th><th>金额</th><th>活重差异</th><th class="text">检疫证</th></tr></thead><tbody>
+        ${recs.map((r) => `<tr><td class="text">${esc(r.recv_no)}</td><td class="text">${esc(r.date)}</td><td>${r.head_count}</td><td>${num(r.live_weight_kg, 1)}</td><td>${money(r.amount)}</td><td>${pct(r.weight_diff_rate)}</td><td class="text">${esc(r.quarantine_no || "—")}</td></tr>`).join("")}
+      </tbody></table>` : '<p class="muted">尚无验收单</p>'}
     </div>
     <div class="po-mini">
       <h4>送宰记录</h4>
-      ${sls.length ? sls.map((s) => `<p class="muted">${esc(s.slaughter_no)} · ${esc(s.date)} · ${s.head_count} 头 · 运费 ${money(s.freight)}</p>`).join("") : '<p class="muted">尚无送宰单</p>'}
-      <button type="button" class="btn btn--sm" id="btn-po-sl">登记送宰</button>
-      <div id="po-sl-form" hidden>
-        <div class="pe-line">
-          <label class="pe-f"><span>日期</span><input id="sl-date" class="input" type="date" value="${esc(gDefaultDate())}" /></label>
-          <label class="pe-f"><span>头数</span><input id="sl-heads" class="input input--num" type="number" min="1" /></label>
-          <label class="pe-f"><span>屠宰场</span><select id="sl-house" class="input">${poSuppliers.filter((x) => x.supplier_type === "屠宰分割").map((x) => `<option value="${esc(x.code)}" ${x.code === (po.slaughter_house_code || "S001") ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
-          <label class="pe-f"><span>承运</span><input id="sl-carrier" class="input" /></label>
-          <label class="pe-f"><span>运费</span><input id="sl-freight" class="input input--num" type="number" min="0" step="1" value="0" /></label>
-        </div>
-        <button type="button" class="btn btn--primary btn--sm" id="btn-sl-save">保存送宰</button>
-      </div>
-    </div>
-    <div class="po-mini" id="po-batch-box">
-      <h4>分割批次 · 出成</h4>
-      ${bats.length ? `<table class="pe-table"><thead><tr><th class="text">批次号</th><th class="text">日期</th><th>胴体 kg</th><th>单价</th><th>加工费</th><th>出成率</th><th></th></tr></thead><tbody>
-        ${bats.map((b) => `<tr><td class="text">${esc(b.batch_no)}</td><td class="text">${esc(b.date || "")}</td><td>${num(b.carcass_kg, 1)}</td><td>${num(b.unit_price, 1)}</td><td>${num(b.processing_rate, 2)}/kg</td><td>${pct(b.yield_rate)}</td>
-          <td class="text"><button type="button" class="link-btn" data-po-batch="${esc(b.batch_no)}">编辑</button></td></tr>`).join("")}
-      </tbody></table>` : '<p class="muted">尚无分割批次（分割后录出成，出肉差异与 BOM 穿透才有的算）</p>'}
-      <button type="button" class="btn btn--sm" id="btn-po-batch">＋ 录入分割批次</button>
+      ${sls.length ? `<table class="pe-table"><thead><tr><th class="text">送宰单</th><th class="text">日期</th><th>头数</th><th class="text">屠宰场</th><th>运费</th></tr></thead><tbody>
+        ${sls.map((s) => `<tr><td class="text">${esc(s.slaughter_no)}</td><td class="text">${esc(s.date)}</td><td>${s.head_count}</td><td class="text">${esc((houses.find((h) => h.code === s.slaughter_house_code) || {}).name || s.slaughter_house_code || "—")}</td><td>${money(s.freight)}</td></tr>`).join("")}
+      </tbody></table>` : '<p class="muted">尚无送宰单</p>'}
     </div>
     <div class="po-mini">
-      <h4>付款记录</h4>
-      ${pays.length ? pays.map((p) => `<p class="muted">${esc(p.pay_no)} · ${esc(PAY_KIND_LABEL[p.kind] || p.kind)} · ${money(p.amount)} · ${esc(p.status)}</p>`).join("") : '<p class="muted">尚无付款</p>'}
-      <button type="button" class="btn btn--sm" id="btn-po-pay">登记付款</button>
-      <div id="po-pay-form" hidden>
-        <div class="pe-line">
-          <label class="pe-f"><span>类型</span><select id="po-pay-kind" class="input"><option value="DEPOSIT">定金</option><option value="BALANCE">尾款</option><option value="PROC">加工费</option><option value="FREIGHT">运费</option><option value="OTHER">其他</option></select></label>
-          <label class="pe-f"><span>金额</span><input id="po-pay-amt" class="input input--num" type="number" min="0" step="0.01" /></label>
-          <label class="pe-f"><span>方式</span><input id="po-pay-method" class="input" value="银行转账" /></label>
-          <label class="pe-f"><span>流水号</span><input id="po-pay-bank" class="input" /></label>
-        </div>
-        <button type="button" class="btn btn--primary btn--sm" id="btn-po-pay-save">保存付款</button>
-      </div>
-    </div>`;
-  $("po-drawer-foot").innerHTML = `<button type="button" class="btn btn--ghost" id="btn-po-del">删除</button><button type="button" class="btn btn--ghost" id="btn-po-cancel">取消</button><button type="button" class="btn btn--primary" id="btn-po-save">保存订单</button>`;
-  rebindPoFoot();
-  $("btn-po-recv").addEventListener("click", () => { $("po-recv-form").hidden = false; });
-  $("btn-po-sl").addEventListener("click", () => { $("po-sl-form").hidden = false; });
-  $("btn-po-pay").addEventListener("click", () => { $("po-pay-form").hidden = false; });
-  $("btn-recv-save").addEventListener("click", savePoReceive);
-  $("btn-sl-save").addEventListener("click", savePoSlaughter);
-  $("btn-po-pay-save").addEventListener("click", savePoPayment);
-  $("btn-po-batch").addEventListener("click", () => openPurchaseDrawer(null, {
-    po_no: po.po_no,
-    supplier_code: (houses[0] && houses[0].code) || po.slaughter_house_code || "",
-    date: gDefaultDate(),
-  }));
-  $("po-drawer-body").querySelectorAll("[data-po-batch]").forEach((el) => {
-    el.addEventListener("click", () => editBatch(el.getAttribute("data-po-batch")));
-  });
-  bindPoForm();
-}
-
-/* 编辑某分割批次：按批次号取完整批次（含各部位出成）再开抽屉 */
-async function editBatch(batchNo) {
-  try {
-    const d = await callTool("sc_batches", { limit: 500 });
-    const b = (d.batches || []).find((x) => x.batch_no === batchNo);
-    if (!b) return setStatus("po-status", `未找到批次 ${batchNo}`, "err");
-    await openPurchaseDrawer(b);
-  } catch (err) { setStatus("po-status", String(err.message || err), "err"); }
-}
-
-async function savePoForm() {
-  const payload = {
-    po_no: poCurrent && poCurrent.po ? poCurrent.po.po_no : "",
-    po_type: poFormType,
-    date: $("po-date").value,
-    supplier_code: $("po-supplier").value,
-    deposit_ratio: $("po-deposit") ? $("po-deposit").value : 0.3,
-    credit_days: $("po-credit") ? $("po-credit").value : 7,
-    note: $("po-note").value.trim(),
-  };
-  if (poFormType === "MATERIAL") {
-    const items = poItemsCollect();
-    if (!items.length) { setStatus("po-status", "请至少填 1 行物料明细", "err"); return; }
-    payload.items = JSON.stringify(items);
-  } else {
-    Object.assign(payload, {
-      head_count: $("po-heads").value,
-      est_weight_kg: $("po-est").value,
-      pricing_mode: $("po-mode").value,
-      price: $("po-price").value,
-      slaughter_house_code: $("po-house").value,
-      agreed_proc_rate: $("po-rate").value,
-      freight_bearer: $("po-freight").value,
-    });
-  }
-  try {
-    setStatus("po-status", "保存中…", "");
-    await callTool("po_upsert", payload);
-    closePoDrawer();
-    await loadPoList();
-    setStatus("po-summary-status", "已保存采购订单", "ok");
-  } catch (err) { setStatus("po-status", String(err.message || err), "err"); }
-}
-
-async function deleteCurrentPo() {
-  if (!poCurrent || !poCurrent.po) return;
-  try {
-    await callTool("po_delete", { po_no: poCurrent.po.po_no });
-    closePoDrawer();
-    await loadPoList();
-    setStatus("po-summary-status", "已删除采购订单", "ok");
-  } catch (err) { setStatus("po-status", String(err.message || err), "err"); }
-}
-
-async function savePoReceive() {
-  if (!poCurrent || !poCurrent.po) return;
-  try {
-    const payload = {
-      po_no: poCurrent.po.po_no,
-      date: $("recv-date").value,
-      head_count: $("recv-heads").value,
-      live_weight_kg: $("recv-kg").value,
-      quarantine_no: $("recv-jy").value.trim(),
-    };
-    const anTxt = ($("recv-animals") && $("recv-animals").value || "").trim();
-    if (anTxt) payload.animals = anTxt;
-    await callTool("receive_upsert", payload);
-    await loadPoList();
-    await openPoDrawer(poCurrent.po.po_no);
-    setStatus("po-status", "已录入验收", "ok");
-  } catch (err) { setStatus("po-status", String(err.message || err), "err"); }
-}
-
-async function savePoSlaughter() {
-  if (!poCurrent || !poCurrent.po) return;
-  try {
-    await callTool("slaughter_upsert", {
-      po_no: poCurrent.po.po_no,
-      date: $("sl-date").value,
-      head_count: $("sl-heads").value,
-      slaughter_house_code: $("sl-house").value,
-      carrier: $("sl-carrier").value.trim(),
-      freight: $("sl-freight").value,
-    });
-    await loadPoList();
-    await openPoDrawer(poCurrent.po.po_no);
-    setStatus("po-status", "已登记送宰", "ok");
-  } catch (err) { setStatus("po-status", String(err.message || err), "err"); }
-}
-
-async function savePoPayment() {
-  if (!poCurrent || !poCurrent.po) return;
-  const kind = $("po-pay-kind").value;
-  try {
-    await callTool("payment_upsert", {
-      date: gDefaultDate(),
-      payee_type: kind === "PROC" ? "slaughter" : kind === "FREIGHT" ? "logistics" : "supplier",
-      kind,
-      doc_no: poCurrent.po.po_no,
-      amount: $("po-pay-amt").value,
-      method: $("po-pay-method").value.trim() || "银行转账",
-      bank_ref: $("po-pay-bank").value.trim(),
-    });
-    await loadPoList();
-    await openPoDrawer(poCurrent.po.po_no);
-    setStatus("po-status", "已登记付款", "ok");
-  } catch (err) { setStatus("po-status", String(err.message || err), "err"); }
+      <h4>分割批次 · 出成</h4>
+      ${bats.length ? `<table class="pe-table"><thead><tr><th class="text">批次号</th><th class="text">日期</th><th>胴体 kg</th><th>出成 kg</th><th>出成率</th><th>单价</th><th>加工费</th></tr></thead><tbody>
+        ${bats.map((b) => `<tr><td class="text">${esc(b.batch_no)}</td><td class="text">${esc(b.date || "")}</td><td>${num(b.carcass_kg, 1)}</td><td>${num(b.parts_kg, 2)}</td><td>${pct(b.yield_rate)}</td><td>${num(b.unit_price, 1)}</td><td>${num(b.processing_rate, 2)}/kg</td></tr>`).join("")}
+      </tbody></table>` : '<p class="muted">尚无分割批次</p>'}
+    </div>
+    ${payHtml}`;
+  $("po-drawer-foot").innerHTML = `<button type="button" class="btn btn--ghost" id="btn-po-cancel">关闭</button>`;
+  $("btn-po-cancel").addEventListener("click", closePoDrawer);
+  setStatus("po-status", "", "");
 }
 
 async function loadPoList() {
@@ -2666,22 +2098,22 @@ async function loadPoList() {
   $("po-list").innerHTML = pos.length ? `<table class="pe-table"><thead><tr>
       <th class="text">PO 号</th><th class="text">类型</th><th class="text">日期</th><th class="text">供应商</th><th>头数</th><th>预估活重</th>
       <th>金额</th><th>已付</th><th>未付</th><th class="text">阶段</th><th class="text">状态</th>
-    </tr></thead><tbody>${pos.map((p) => {
-      const isMat = p.po_type === "MATERIAL";
-      const houseTxt = (p.houses || []).length > 1 ? ` · 分送 ${p.houses.length} 家屠宰场` : "";
-      const stCls = p.is_partial ? "po-partial" : "";
-      const stTxt = p.status_text || p.status_label || PO_STATUS_LABEL[p.status] || p.status;
-      return `<tr class="pe-row" data-po-open="${esc(p.po_no)}" title="点击查看${houseTxt}">
-      <td class="text">${esc(p.po_no)}</td>
-      <td class="text"><span class="po-type po-type--${isMat ? "mat" : "live"}">${esc(p.po_type_label || (isMat ? "物料" : "活牛"))}</span></td>
-      <td class="text">${esc(p.date)}</td><td class="text">${esc(p.supplier)}</td>
-      <td>${isMat ? "—" : num(p.head_count, 0)}</td><td>${isMat ? "—" : num(p.est_weight_kg, 1)}</td>
-      <td>${money(p.amount)}</td><td>${money(p.paid_amount)}</td><td>${money(p.payable_balance)}</td>
-      <td class="text">${isMat ? '<span class="muted">下单 → 结算</span>' : stageDots(p.stage)}${houseTxt ? `<span class="muted po-house-hint">${esc(houseTxt)}</span>` : ""}</td>
+    </tr></thead><tbody>${pos.map((it) => {
+      const isMat = it.po_type === "MATERIAL";
+      const houseTxt = (it.houses || []).length > 1 ? ` · 分送 ${it.houses.length} 家屠宰场` : "";
+      const stCls = it.is_partial ? "po-partial" : "";
+      const stTxt = it.status_text || it.status_label || PO_STATUS_LABEL[it.status] || it.status;
+      return `<tr class="pe-row" data-po-open="${esc(it.po_no)}" title="点击查看${houseTxt}">
+      <td class="text">${esc(it.po_no)}</td>
+      <td class="text"><span class="po-type po-type--${isMat ? "mat" : "live"}">${esc(it.po_type_label || (isMat ? "物料" : "活牛"))}</span></td>
+      <td class="text">${esc(it.date)}</td><td class="text">${esc(it.supplier)}</td>
+      <td>${isMat ? "—" : num(it.head_count, 0)}</td><td>${isMat ? "—" : num(it.est_weight_kg, 1)}</td>
+      <td>${money(it.amount)}</td><td>${money(it.paid_amount)}</td><td>${money(it.payable_balance)}</td>
+      <td class="text">${isMat ? '<span class="muted">下单 → 结算</span>' : stageDots(it.stage)}${houseTxt ? `<span class="muted po-house-hint">${esc(houseTxt)}</span>` : ""}</td>
       <td class="text"><span class="${stCls}">${esc(stTxt)}</span></td>
     </tr>`;
     }).join("")}</tbody></table>`
-    : '<p class="muted">该期间暂无采购订单，点「＋ 新建采购订单」开始录入</p>';
+    : '<p class="muted">该期间暂无采购订单</p>';
   $("po-list").querySelectorAll("[data-po-open]").forEach((tr) => {
     tr.addEventListener("click", () => openPoDrawer(tr.getAttribute("data-po-open")));
   });
@@ -2689,76 +2121,17 @@ async function loadPoList() {
 
 async function loadPo() {
   if (!poReady) {
-    $("btn-po-new").addEventListener("click", () => openPoDrawer(null));
     $("btn-po-close").addEventListener("click", closePoDrawer);
     $("po-drawer-mask").addEventListener("click", closePoDrawer);
     $("po-filter-status").addEventListener("change", () => loadPoList());
     $("po-filter-q").addEventListener("input", () => loadPoList());
     poReady = true;
   }
-  await ensurePoSuppliers();
   await loadPoList();
 }
 
 /* ================= 付款台账 ================= */
 let payReady = false;
-let payPoOptions = [];
-
-function closePayDrawer() {
-  $("pay-drawer").hidden = true;
-  $("pay-drawer-mask").hidden = true;
-  setStatus("pay-status", "", "");
-}
-
-async function fillPayPoOptions() {
-  const d = await callTool("po_list", {});
-  payPoOptions = d.pos || [];
-  const sel = $("pay-doc");
-  const cur = sel.value;
-  sel.innerHTML = payPoOptions.map((p) => `<option value="${esc(p.po_no)}">${esc(p.po_no)} · ${esc(p.supplier)} · 未付 ${money(p.payable_balance)}</option>`).join("");
-  if (cur && payPoOptions.some((p) => p.po_no === cur)) sel.value = cur;
-  updatePayBalanceHint();
-}
-
-function updatePayBalanceHint() {
-  const po = payPoOptions.find((p) => p.po_no === $("pay-doc").value);
-  $("pay-balance-hint").innerHTML = po
-    ? `<span class="chip">应付余额<b>${money(po.payable_balance)}</b></span><span class="chip">已付<b>${money(po.paid_amount)}</b></span>`
-    : "";
-}
-
-async function openPayDrawer() {
-  await fillPayPoOptions();
-  $("pay-date").value = gDefaultDate();
-  $("pay-amount").value = "";
-  $("pay-bank").value = "";
-  $("pay-note").value = "";
-  $("pay-method").value = "银行转账";
-  setStatus("pay-status", "", "");
-  $("pay-drawer-mask").hidden = false;
-  $("pay-drawer").hidden = false;
-}
-
-async function savePayForm() {
-  const payload = {
-    date: $("pay-date").value,
-    payee_type: $("pay-payee-type").value,
-    kind: $("pay-kind").value,
-    doc_no: $("pay-doc").value,
-    amount: $("pay-amount").value,
-    method: $("pay-method").value.trim() || "银行转账",
-    bank_ref: $("pay-bank").value.trim(),
-    operator: $("pay-operator").value.trim(),
-    note: $("pay-note").value.trim(),
-  };
-  try {
-    setStatus("pay-status", "保存中…", "");
-    await callTool("payment_upsert", payload);
-    closePayDrawer();
-    await loadPayList();
-    setStatus("pay-summary-status", "已登记付款", "ok");
-  } catch (err) { setStatus("pay-status", String(err.message || err), "err"); }
-}
 
 async function loadPayList() {
   const rg = gRange();
@@ -2802,12 +2175,6 @@ async function loadPayList() {
 
 async function loadPayments() {
   if (!payReady) {
-    $("btn-pay-new").addEventListener("click", () => openPayDrawer());
-    $("btn-pay-close").addEventListener("click", closePayDrawer);
-    $("btn-pay-cancel").addEventListener("click", closePayDrawer);
-    $("pay-drawer-mask").addEventListener("click", closePayDrawer);
-    $("btn-pay-save").addEventListener("click", savePayForm);
-    $("pay-doc").addEventListener("change", updatePayBalanceHint);
     ["pay-filter-kind", "pay-filter-status", "pay-filter-payee"].forEach((id) => $(id).addEventListener("change", () => loadPayList()));
     $("pay-filter-q").addEventListener("input", () => loadPayList());
     payReady = true;
@@ -2819,12 +2186,10 @@ async function loadPayments() {
 /* Esc 关闭任一打开的抽屉（采购订单 / 付款 / 采购日录入） */
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
-  const poD = $("po-drawer"), payD = $("pay-drawer"), peD = $("pe-drawer"), opD = $("op-drawer"), yvD = $("yv-drawer");
+  const poD = $("po-drawer"), opD = $("op-drawer"), yvD = $("yv-drawer");
   if (yvD && !yvD.hidden) { closeYieldDrawer(); return; }
   if (opD && !opD.hidden) { closeOpeningDrawer(); return; }
   if (poD && !poD.hidden) { closePoDrawer(); return; }
-  if (payD && !payD.hidden) { closePayDrawer(); return; }
-  if (peD && !peD.hidden) { closePurchaseDrawer(); return; }
 });
 initDailyTabs();
 (async () => {

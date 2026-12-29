@@ -61,7 +61,8 @@ update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘
 
 ## 5. 管理页（ui.mode=custom · 五入口 + 子页 subtabs，v0.3 信息架构）
 顶层入口（ui.pages）：`#/overview` 总览 · `#/purchase` 采购 · `#/store` 门店 · `#/base` 基础数据 · `#/guide` 口径说明
-子页（hash 可直达）：overview | cockpit, po, payments, suppliers, supply | stores, store-entry, daily, channels, bep, tier | base-stores, bom, atlas, wholecow, params, data | guide
+子页（hash 可直达）：overview | cockpit, po, payments, suppliers, supply | stores, daily, channels, bep, tier | base-stores, bom, atlas, wholecow, params, data | guide
+（v0.20.0 起 `store-entry` 页已撤：UI 不再提供任何「录入 / 登记」界面，数据走系统同步 / CSV 导入 / agent 工具；`upsert_store_daily` 等工具保留）
 （v0.19.0 起 `purchase-entry` 页已撤：分割批次录入改为采购订单抽屉内的「分割批次 · 出成」小节，无 PO 的补录走 出肉差异页「＋ 补录批次」按钮；`upsert_purchase` 工具与后端不变）
 
 ### 5.1 全局年 / 月 / 日 维度（顶栏筛选条）
@@ -178,3 +179,6 @@ P18（v0.18.0）：牛只台账（逐头）。新增表 `ext_qsfin_animal(animal
 
 
 P19（v0.19.0）：撤掉「采购日录入」标签，分割批次并入采购订单链路。① `GROUPS.purchase.subs` 去掉 `purchase-entry`（6→5），移除 `loaders.purchase-entry` / `loadPurchaseEntry` / `loadPurchaseList` / `peBatches`；`#pe-list`、`#pe-summary-strip`、`#pe-filter-*`、`#btn-pe-new` 随面板一起删；`#pe-drawer` 从 subpage 面板移到 section 顶层常驻。② 采购订单抽屉新增「分割批次 · 出成」小节（`#po-batch-box`）：列出该 PO 的 `batches`（批次号/日期/胴体/单价/加工费/出成率），行内「编辑」→ `editBatch(batchNo)`（`sc_batches` 取含 outputs 的完整批次再开抽屉），「＋ 录入分割批次」→ `openPurchaseDrawer(null, {po_no, supplier_code, date})`，`#pe-po` 自动填当前 PO 并禁用（`peFromPo`），保存后回到该 PO 抽屉并刷新；从出肉差异页「＋ 补录批次」（`#btn-yv-add`，原 `#btn-yv-list` 跳转已删）进入时 `peFromPo` 为空，可自由选 PO 或留空自动匹配。③ `PIPE_NODES` 的 cut / fee 节点 `go` 由 `purchase-entry` 改为 `po`。④ 采购订单抽屉内的验收/送宰/分割/付款四段对外不变，工具签名与后端零改动。
+
+
+P20（v0.20.0）：撤掉全部人工录入 / 登记记录界面。① 采购订单抽屉改纯只读：`openPoDrawer(poNo)` 只接受已有 PO；新增 `poKv()` + `.po-kv-grid` 订单信息栅格；验收/送宰/分割批次/付款四段改只读表（分割批次新增 出成kg / 出成率 列）；底部只剩「关闭」。删除 `poFormHtml` / `bindPoForm` / `rebindPoForm` / `poItemsHtml` / `poItemsCollect` / `poItemRowHtml` / `poRecalcAmount` / `savePoForm` / `deleteCurrentPo` / `savePoReceive` / `savePoSlaughter` / `savePoPayment` / `editBatch` / `ensurePoSuppliers`，`po_upsert` / `po_delete` / `receive_upsert` / `slaughter_upsert` / `payment_upsert` 工具保留给 agent。② 付款台账删「＋ 登记付款」按钮与 `#pay-drawer`（连同 `closePayDrawer` / `fillPayPoOptions` / `updatePayBalanceHint` / `openPayDrawer` / `savePayForm`）。③ 出肉差异删「＋ 补录批次」按钮，分割批次录入抽屉 `#pe-drawer` 与 `ensurePeFormReady` / `openPurchaseDrawer` / `closePurchaseDrawer` / `savePurchaseEntry` / `peRecalc` 等一并移除。④ 删「门店日录入」子页（`store-entry`：subtab、面板、`loadStoreEntry` / `saveStoreEntry` / `loadStoreDailyList`、loaders 条目、`GROUPS.store.subs`）；「门店日报」列表随之撤（`get_store_daily` 工具保留）。⑤ 梯队与穿透「③ 非销售耗用剥离」只留只读清单（去 toolbar / `btn-ns-add` / 删除按钮）；`add_non_sales` / `delete_non_sales` 工具保留。⑥ Esc 抽屉栈只剩 yv → op → po。保留：经营参数/门店档案/渠道/部位/阈值编辑、供应商新增、应付期初维护、CSV 导入。工具签名与表结构零改动（仍 58 个工具）。
