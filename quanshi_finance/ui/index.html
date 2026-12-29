@@ -71,7 +71,7 @@
         <section data-group="purchase" hidden>
           <div class="page-head">
             <h2>采购</h2>
-            <p class="muted">买牛下单 → 活牛验收 → 送宰 → 屠宰分割 → 付款。驾驶舱看例外；采购订单与付款台账按「列表优先 + 抽屉」录入。单据录进来即生效，只做数据校验。</p>
+            <p class="muted">本模块是数据汇总看板：采购数据来自同步其他系统与线下表格（采购订单、活牛验收、送宰、屠宰分割、付款台账），汇总后看 KPI 与红灯；驾驶舱只看例外（成本缺口、应付超期、活重差异、屠宰率）。不做审批，不做业务流程流转。</p>
           </div>
           <div class="subtabs">
             <button type="button" class="subtab is-on" data-subpage="cockpit">采购驾驶舱</button>
@@ -85,10 +85,7 @@
           <div class="subpage" data-subpage-panel="cockpit">
             <div class="strip" id="ck-range"></div>
             <div class="stat-grid" id="ck-kpis"></div>
-            <div class="grid-2">
-              <div class="panel"><h3>今日待办</h3><div id="ck-todos"></div></div>
-              <div class="panel"><h3>红灯清单</h3><div id="ck-alerts"></div></div>
-            </div>
+            <div class="panel"><h3>红灯清单 <span class="muted">· 只看例外</span></h3><div id="ck-alerts"></div></div>
             <div class="panel"><h3>近 30 天单头成本构成</h3><div id="ck-mix"></div></div>
           </div>
 

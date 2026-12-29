@@ -568,7 +568,7 @@
     },
     {
       "name": "quanshi_finance__procurement_cockpit",
-      "description": "采购驾驶舱：在途/待宰/在屠/在库/应付/超期 KPI + 今日待办 + 红灯清单 + 近30天单头成本构成。",
+      "description": "采购驾驶舱（汇总看板）：在途/待宰/在屠/在库/应付/超期 KPI + 红灯清单 + 近30天单头成本构成。",
       "permission": "action",
       "action": "procurement_cockpit",
       "params": [],

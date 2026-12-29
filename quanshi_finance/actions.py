@@ -2363,7 +2363,6 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
         today = date.today()
         in_transit = waiting = at_sl = overdue_n = 0
         payable_total = 0.0
-        todos: list[dict] = []
         alerts: list[dict] = []
         for raw in pos:
             st = _po_status(conn, raw)
@@ -2374,32 +2373,10 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
             payable_total += pay["total_balance"]
             if st == "ORDERED":
                 in_transit += int(raw["head_count"] or 0)
-                todos.append({
-                    "type": "receive", "label": "待验收", "doc_no": po_no, "party": raw["supplier"],
-                    "amount": float(raw["amount"] or 0), "due_date": raw["date"], "action_hint": "录入验收",
-                    "heads": int(raw["head_count"] or 0),
-                })
             if rec_h:
                 waiting += max(rec_h - sl_h, 0)
-            if st == "RECEIVED":
-                todos.append({
-                    "type": "slaughter", "label": "待送宰", "doc_no": po_no, "party": raw["supplier"],
-                    "amount": float(raw["amount"] or 0), "due_date": raw["date"], "action_hint": "登记送宰",
-                    "heads": rec_h,
-                })
             if st == "AT_SLAUGHTER":
                 at_sl += sl_h
-                todos.append({
-                    "type": "cut", "label": "待分割", "doc_no": po_no, "party": raw["supplier"],
-                    "amount": float(raw["amount"] or 0), "due_date": raw["date"], "action_hint": "采购日录入",
-                    "heads": sl_h,
-                })
-            if rec_h and pay["total_balance"] > 0.004:
-                todos.append({
-                    "type": "pay", "label": "待付款", "doc_no": po_no, "party": raw["supplier"],
-                    "amount": pay["total_balance"], "due_date": raw["date"], "action_hint": "登记付款",
-                    "heads": rec_h,
-                })
             try:
                 due = datetime.strptime(raw["date"], "%Y-%m-%d").date() + timedelta(days=int(raw["credit_days"] or 0))
             except Exception:
@@ -2469,5 +2446,5 @@ def procurement_cockpit(date_from: str = "", date_to: str = "") -> dict:
         }
         return _ok(
             f"采购驾驶舱 · 在途 {in_transit} 头 · 应付 ¥{payable_total:,.0f} · 超期 {overdue_n} 笔",
-            {"kpis": kpis, "todos": todos, "alerts": alerts_out, "cost_mix": cost_mix},
+            {"kpis": kpis, "alerts": alerts_out, "cost_mix": cost_mix},
         )

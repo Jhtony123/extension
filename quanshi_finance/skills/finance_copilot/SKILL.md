@@ -26,7 +26,7 @@ description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/�
 - **对照案例**：`get_wholecow` 的 `case` 字段（1 头活牛 24,000 元 / 240 斤净肉 → 200 元/kg，逐部位对比基线）
 - **账务铁律**：总账不设「材料成本差异」科目；价差/量差只在管理报表层拆解，不回写总账
 - **供应商主数据（采购 · #/suppliers，v0.5）**：`list_suppliers`（全部类型：屠宰分割/牛肉批发/蔬菜/酒水/包材/冷链/设备/物业/系统服务…，含采购台账统计）、`upsert_supplier`（code 留空自动 S0xx）、`delete_supplier`（被采购引用时拒绝）；采购日录入的「供应商」下拉来自这里且**只列屠宰分割类**（整牛采购口径统一，其他类型供应商不能用于整牛批次），`upsert_purchase` 可传 `supplier_code`、`processing_rate`（加工费 元/kg 胴体，留空取集团参数 sc_processing_rate）。**批次成本 = total_cost（胴体×单价）+ processing_fee（胴体×加工费）**；采购设计文档见 `docs/PRD-采购模块.md`
-- **采购闭环 P1（v0.2.0，不做审批/权限）**：`procurement_cockpit` 看在途/待宰/在屠/在库/应付/超期与待办红灯；`po_list` / `po_get` / `po_upsert` / `po_delete` 维护买牛订单（供应商限活牛养殖/活牛批发/牛肉批发）；`receive_upsert` 验收过磅并回写金额与活重差异；`slaughter_upsert` 登记送宰（屠宰场须屠宰分割类）；`payment_list` / `payment_upsert` 登记定金/尾款/加工费/运费（必须挂单、不得超应付余额，状态仅已付/已冲销）
+- **采购闭环 P1（v0.2.0，不做审批/权限）**：`procurement_cockpit` 看在途/待宰/在屠/在库/应付/超期 KPI 与红灯清单；`po_list` / `po_get` / `po_upsert` / `po_delete` 维护买牛订单（供应商限活牛养殖/活牛批发/牛肉批发）；`receive_upsert` 验收过磅并回写金额与活重差异；`slaughter_upsert` 登记送宰（屠宰场须屠宰分割类）；`payment_list` / `payment_upsert` 登记定金/尾款/加工费/运费（必须挂单、不得超应付余额，状态仅已付/已冲销）
 
 ## 常用查询
 - 总览：`quanshi_finance__overview`（月营收/边际贡献率/三种 BEP/安全边际/日清灯号/红灯）

@@ -291,7 +291,5 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .timeline li.is-cur::before { background: var(--acid); }
 .po-mini { margin: 10px 0; padding: 10px; border: 1px dashed var(--line); border-radius: var(--radius-md); background: var(--s2); }
 .po-mini h4 { margin: 0 0 8px; font-size: 13px; color: var(--acid); }
-.ck-todo { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px; }
-.ck-todo:last-child { border-bottom: none; }
 .warn-item { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--radius-md); padding: 8px 12px; margin-bottom: 8px; background: var(--s2); font-size: 12.5px; }
 .warn-item b { color: var(--warn); }

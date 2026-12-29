@@ -1535,11 +1535,6 @@ const PAY_KIND_LABEL = { DEPOSIT: "定金", BALANCE: "尾款", PROC: "加工费"
 const PAYEE_LABEL = { supplier: "供应商", slaughter: "屠宰场", logistics: "物流" };
 const LIVE_SUPPLIER_TYPES = ["活牛养殖", "活牛批发", "牛肉批发"];
 
-function goPurchaseSub(sub) {
-  try { history.replaceState(null, "", `#/${sub}`); } catch { /* ignore */ }
-  activateSub("purchase", sub);
-}
-
 async function loadCockpit() {
   const rg = gRange();
   const d = await callTool("procurement_cockpit", { date_from: rg.date_from, date_to: rg.date_to });
@@ -1556,21 +1551,6 @@ async function loadCockpit() {
     { l: "超期", v: `${num(k.overdue_count, 0)} 笔`, h: "过账期仍有余额", cls: (k.overdue_count || 0) > 0 ? "stat--danger" : "stat--ok" },
   ];
   $("ck-kpis").innerHTML = cards.map((c) => `<div class="stat ${c.cls || ""}"><div class="stat__label">${esc(c.l)}</div><div class="stat__num">${c.v}</div><div class="stat__hint">${esc(c.h)}</div></div>`).join("");
-
-  const todos = d.todos || [];
-  $("ck-todos").innerHTML = todos.length
-    ? todos.map((t) => `<div class="ck-todo"><div><span class="tag tag--warn">${esc(t.label || t.type)}</span> <b>${esc(t.doc_no)}</b> · ${esc(t.party || "")} · ${t.heads ? `${num(t.heads, 0)} 头 · ` : ""}${money(t.amount)}</div><button type="button" class="btn btn--sm" data-ck-todo="${esc(t.type)}" data-ck-doc="${esc(t.doc_no)}">${esc(t.action_hint || "处理")}</button></div>`).join("")
-    : '<p class="muted">今天没有待办</p>';
-  $("ck-todos").querySelectorAll("[data-ck-todo]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const typ = btn.getAttribute("data-ck-todo");
-      const doc = btn.getAttribute("data-ck-doc");
-      if (typ === "cut") { goPurchaseSub("purchase-entry"); return; }
-      goPurchaseSub("po");
-      await loadPo();
-      if (doc) await openPoDrawer(doc);
-    });
-  });
 
   const alerts = d.alerts || [];
   $("ck-alerts").innerHTML = alerts.length

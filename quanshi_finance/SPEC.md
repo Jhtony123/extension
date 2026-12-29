@@ -77,7 +77,7 @@ update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘
 - 采购日录入：`upsert_purchase(batch_no?, date, supplier, carcass_kg, unit_price, outputs, note?, supplier_code?, processing_rate?)`，outputs JSON（部位→kg，「碎肉/边角料」→边角料制丸）；同批次号覆盖；**整牛采购仅限「屠宰分割」类供应商**（传其他类型 supplier_code/supplier 报错）
 - 批次加工费（v1.0）：`ext_qsfin_sc_purchases` 新增 `processing_rate`（元/kg 胴体，留空取集团参数 sc_processing_rate）、`processing_fee`（= 胴体 × 费率）；**批次成本 = total_cost（采购价）+ processing_fee**，total_cost 不含加工费；`sc_overview` / `period_overview` 的加工费改为各批次 `processing_fee` 合计（不再用胴体 × 参数重复估算）
 - 采购日录入页（v1.1 列表优先 + 抽屉编辑）：主视图 = 台账列表（汇总 chip 条 + 新增按钮 + 供应商筛选 + 关键字搜索 + 行点击编辑）；新增/编辑均在右侧抽屉（日期/供应商/批次号、胴体/单价/加工费、批次成本与实时 chip、备注、出成网格、保存/取消）。不再有页面上方录入表单与「载入」回填
-- 采购闭环 P1（v0.2.0）：`#/cockpit` 6 KPI + 待办 + 红灯 + 近 30 天成本构成；`#/po` 列表优先 + 抽屉（新建 / 验收 / 送宰 / 付款）；`#/payments` 付款台账。全局日期作用于这三页。PO 供应商限活牛养殖 / 活牛批发 / 牛肉批发；屠宰场限屠宰分割。状态由单据实时推导：ORDERED → RECEIVED → AT_SLAUGHTER → CUT_DONE → FEE_CONFIRMED → IN_STOCK → SETTLED → CLOSED
+- 采购闭环 P1（v0.2.0）：`#/cockpit` 6 KPI + 红灯 + 近 30 天成本构成（汇总看板：只看例外，无今日待办）；`#/po` 列表优先 + 抽屉（新建 / 验收 / 送宰 / 付款）；`#/payments` 付款台账。全局日期作用于这三页。PO 供应商限活牛养殖 / 活牛批发 / 牛肉批发；屠宰场限屠宰分割。状态由单据实时推导：ORDERED → RECEIVED → AT_SLAUGHTER → CUT_DONE → FEE_CONFIRMED → IN_STOCK → SETTLED → CLOSED
 - 产品设计文档：`docs/PRD-采购模块.md`（v3.0 财务统一数据看板（只做数据承载/汇总/逻辑计算，不做审批与权限）：单链账灯、9 节点闭环、PO 状态推导机、驾驶舱/单头成本卡/应付/库存/对账报表、指标红灯、数据模型、ERP 数据同步边界、分期与风险）
 - 实施方案（Cursor 施工图）：`docs/采购闭环-实施方案-Cursor.md`（Sprint 1 P1 DDL/工具签名/状态推导/页面 id/验收用例；Sprint 2–3 概要）+ `chat/README.md`（Cursor 交接索引）
 - 门店日录入：`upsert_store_daily(store_code, date, revenue, guests?)`，写 `ext_qsfin_store_daily`（date, store_code, revenue, guests, note）
