@@ -79,8 +79,14 @@ SUPPLIERS = [
     ("S014", "临安顺达冷链物流有限公司", "冷链物流", "每日三配冷链车、冷藏车租用", "高队长", "136 5710 1414",
      "杭州市临安区锦城街道物流园区 5 号", "月结", 30, "增值税专用发票", 0.09, "91330185MA2H0LLD14", "杭州银行 3300 0222 7700 0202",
      "HT-CC-2026-10", "2026-03-01", "2027-02-28", "合作中", "B", "采购-王经理", "2025-05-01", "早/午/晚三配，单趟 120 元参考价"),
+    ("S015", "临安牧歌生态养牛场", "活牛养殖", "活牛出栏、检疫票、过磅单", "牧歌场长", "137 5710 1515",
+     "杭州市临安区於潜镇牧歌牧场", "现结", 7, "农产品收购发票", 0.0, "91330185MA2H0MGE15", "临安农商行 2010 0155 1515",
+     "HT-LN-2026-11", "2026-01-01", "2027-12-31", "合作中", "A", "采购-王经理", "2026-01-01", "活牛主供应商：按活重或按头计价"),
+    ("S016", "杭州牛源活牛批发行", "活牛批发", "活牛批发、临调补栏", "牛源经理", "138 5710 1616",
+     "杭州市余杭区良渚活畜交易市场 8 档", "现结", 3, "农产品收购发票", 0.0, "91330110MA2B0NYF16", "杭州银行 3300 0166 1616",
+     "HT-LN-2026-12", "2026-03-01", "2027-02-28", "合作中", "B", "采购-王经理", "2026-03-01", "活牛批发补栏渠道，价格随行就市"),
 ]
-SUPPLIER_TYPE_ORDER = ["屠宰分割", "牛肉批发", "蔬菜配送", "冻品/丸滑", "丸滑豆制品", "调味干货", "酒水饮料", "包材耗材", "冷链物流", "设备维修", "布草洗涤", "物业服务", "系统服务", "服务耗材", "其他"]
+SUPPLIER_TYPE_ORDER = ["活牛养殖", "活牛批发", "屠宰分割", "牛肉批发", "蔬菜配送", "冻品/丸滑", "丸滑豆制品", "调味干货", "酒水饮料", "包材耗材", "冷链物流", "设备维修", "布草洗涤", "物业服务", "系统服务", "服务耗材", "其他"]
 
 
 
@@ -144,11 +150,31 @@ def seed_suppliers(conn: sqlite3.Connection) -> int:
     return len(SUPPLIERS)
 
 
+def ensure_live_cattle_suppliers(conn: sqlite3.Connection) -> int:
+    """旧库补 S015 / S016，已存在则跳过。"""
+    n = 0
+    for i, row in enumerate(SUPPLIERS):
+        if row[0] not in ("S015", "S016"):
+            continue
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO ext_qsfin_suppliers(code,name,supplier_type,main_items,contact,phone,address,settlement,credit_days,"
+            "invoice_type,tax_rate,tax_no,bank_account,contract_no,contract_start,contract_end,status,rating,owner,first_deal_date,note,sort) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (*row, i + 1),
+        )
+        n += cur.rowcount or 0
+    return n
+
+
 def seed_supply(conn: sqlite3.Connection, days: int = 75, start: date | None = None, cuts: list[dict] | None = None) -> dict:
     cur = conn.cursor()
     for t in ("ext_qsfin_stores", "ext_qsfin_sc_purchases", "ext_qsfin_sc_cut_output", "ext_qsfin_transfer",
-              "ext_qsfin_deliveries", "ext_qsfin_store_daily", "ext_qsfin_store_params"):
-        cur.execute(f"DELETE FROM {t}")
+              "ext_qsfin_deliveries", "ext_qsfin_store_daily", "ext_qsfin_store_params",
+              "ext_qsfin_po", "ext_qsfin_po_receive", "ext_qsfin_slaughter_order", "ext_qsfin_payment"):
+        try:
+            cur.execute(f"DELETE FROM {t}")
+        except sqlite3.OperationalError:
+            pass
 
     cur.executemany(
         "INSERT INTO ext_qsfin_stores(code,name,area,seats,open_date,status,manager,rent,labor,other_fixed,area_m2,address,decoration,deposit,tables,sort) "
@@ -241,4 +267,152 @@ def seed_supply(conn: sqlite3.Connection, days: int = 75, start: date | None = N
                     )
                     n_deliv += 1
 
-    return {"stores": len(STORES), "batches": n_batch, "deliveries": n_deliv, "store_daily": n_daily, "cows": total_cows}
+    proc = seed_procurement(conn)
+    return {"stores": len(STORES), "batches": n_batch, "deliveries": n_deliv, "store_daily": n_daily, "cows": total_cows, **proc}
+
+
+def seed_procurement(conn: sqlite3.Connection) -> dict:
+    """最近约 10 天生成采购闭环演示单据。已有 PO 则跳过，可重复执行。"""
+    try:
+        existing = conn.execute("SELECT COUNT(*) FROM ext_qsfin_po").fetchone()[0]
+    except sqlite3.OperationalError:
+        return {"pos": 0, "receives": 0, "slaughters": 0, "payments": 0}
+    if existing:
+        return {"pos": int(existing), "receives": 0, "slaughters": 0, "payments": 0, "skipped": True}
+
+    end_row = conn.execute("SELECT MAX(date) FROM ext_qsfin_sc_purchases").fetchone()
+    if not end_row or not end_row[0]:
+        return {"pos": 0, "receives": 0, "slaughters": 0, "payments": 0}
+    end = date.fromisoformat(str(end_row[0]))
+
+    def yymmdd(d: date) -> str:
+        return d.strftime("%y%m%d")
+
+    # 9 张 PO：5 张已分割、1 张在屠、1 张已验收待送宰、2 张已下单待验收；其中 1 张超期未付
+    plan = [
+        # offset, supplier, heads, stage, credit_days, pay_mode
+        (9, "S015", 2, "CUT_DONE", 7, "partial"),
+        (8, "S016", 3, "CUT_DONE", 7, "partial"),
+        (7, "S015", 2, "CUT_DONE", 3, "unpaid"),   # 超期未付
+        (6, "S002", 2, "CUT_DONE", 7, "deposit"),
+        (5, "S016", 3, "CUT_DONE", 15, "partial"),
+        (3, "S015", 2, "AT_SLAUGHTER", 7, "deposit"),
+        (2, "S016", 2, "RECEIVED", 7, "deposit"),
+        (1, "S015", 2, "ORDERED", 7, "none"),
+        (0, "S016", 3, "ORDERED", 7, "none"),
+    ]
+    suppliers = {r["code"]: dict(r) for r in conn.execute("SELECT * FROM ext_qsfin_suppliers")}
+    n_po = n_recv = n_sl = n_pay = 0
+    live_price = 28.0
+    kg_per_head = 100.0
+
+    for i, (offset, scode, heads, stage, credit, pay_mode) in enumerate(plan, start=1):
+        d = end - timedelta(days=offset)
+        ds = d.isoformat()
+        po_no = f"PO-{yymmdd(d)}-01"
+        sup = suppliers.get(scode) or {}
+        est_kg = round(heads * kg_per_head, 1)
+        amount = round(est_kg * live_price, 2)
+        house = "S001"
+        conn.execute(
+            "INSERT OR IGNORE INTO ext_qsfin_po(po_no,date,supplier_code,supplier,head_count,est_weight_kg,pricing_mode,price,amount,"
+            "slaughter_house_code,agreed_proc_rate,freight_bearer,deposit_ratio,credit_days,status,operator,source_no,note) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (po_no, ds, scode, sup.get("name") or scode, heads, est_kg, "per_kg_live", live_price, amount,
+             house, 2.5, "我方", 0.3, credit, "ORDERED", "演示", "", "演示采购订单"),
+        )
+        n_po += 1
+        if stage == "ORDERED":
+            continue
+
+        live_kg = round(est_kg * 0.985, 1)
+        recv_amt = round(live_kg * live_price, 2)
+        diff = round((live_kg - est_kg) / est_kg, 4) if est_kg else 0
+        recv_no = f"YS-{yymmdd(d)}-01"
+        conn.execute(
+            "INSERT OR IGNORE INTO ext_qsfin_po_receive(recv_no,po_no,date,head_count,live_weight_kg,price,amount,quarantine_no,weight_diff_rate,note) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (recv_no, po_no, ds, heads, live_kg, live_price, recv_amt, f"JY-{yymmdd(d)}", diff, "演示验收"),
+        )
+        conn.execute("UPDATE ext_qsfin_po SET amount=?, live_weight_kg=?, status=? WHERE po_no=?", (recv_amt, live_kg, "RECEIVED", po_no))
+        n_recv += 1
+
+        if pay_mode in ("deposit", "partial"):
+            dep = round(recv_amt * 0.3, 2)
+            pay_no = f"FK-{yymmdd(d)}-01"
+            conn.execute(
+                "INSERT OR IGNORE INTO ext_qsfin_payment(pay_no,date,payee_type,payee_code,payee_name,kind,doc_no,amount,method,bank_ref,status,operator,note) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (pay_no, ds, "supplier", scode, sup.get("name") or scode, "DEPOSIT", po_no, dep, "银行转账", f"BR{yymmdd(d)}01", "已付", "演示", "定金 30%"),
+            )
+            n_pay += 1
+
+        if stage == "RECEIVED":
+            continue
+
+        sl_no = f"SZ-{yymmdd(d)}-01"
+        freight = 180.0 if heads <= 2 else 240.0
+        conn.execute(
+            "INSERT OR IGNORE INTO ext_qsfin_slaughter_order(slaughter_no,date,po_no,head_count,slaughter_house_code,carrier,freight,eta_time,status,note) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (sl_no, ds, po_no, heads, house, "临安顺达冷链", freight, "06:30", "已送宰", "演示送宰"),
+        )
+        conn.execute("UPDATE ext_qsfin_po SET status=? WHERE po_no=?", ("AT_SLAUGHTER", po_no))
+        n_sl += 1
+
+        if pay_mode == "partial":
+            pay_no = f"FK-{yymmdd(d)}-02"
+            conn.execute(
+                "INSERT OR IGNORE INTO ext_qsfin_payment(pay_no,date,payee_type,payee_code,payee_name,kind,doc_no,amount,method,bank_ref,status,operator,note) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (pay_no, ds, "logistics", "S014", "临安顺达冷链物流有限公司", "FREIGHT", po_no, freight, "银行转账", f"BR{yymmdd(d)}02", "已付", "演示", "运费"),
+            )
+            n_pay += 1
+
+        if stage != "CUT_DONE":
+            continue
+
+        batches = conn.execute(
+            "SELECT batch_no, carcass_kg, processing_fee FROM ext_qsfin_sc_purchases WHERE date=? ORDER BY batch_no",
+            (ds,),
+        ).fetchall()
+        live_each = round(live_kg / max(len(batches), 1), 1) if batches else 0
+        for b in batches:
+            conn.execute(
+                "UPDATE ext_qsfin_sc_purchases SET po_no=?, slaughter_no=?, live_weight_kg=? WHERE batch_no=?",
+                (po_no, sl_no, live_each or round(float(b["carcass_kg"] or 0) / 0.64, 1), b["batch_no"]),
+            )
+        if batches:
+            conn.execute("UPDATE ext_qsfin_po SET status=? WHERE po_no=?", ("CUT_DONE", po_no))
+            if pay_mode == "partial":
+                proc_fee = round(sum(float(b["processing_fee"] or 0) for b in batches), 2)
+                if proc_fee > 0:
+                    pay_no = f"FK-{yymmdd(d)}-03"
+                    conn.execute(
+                        "INSERT OR IGNORE INTO ext_qsfin_payment(pay_no,date,payee_type,payee_code,payee_name,kind,doc_no,amount,method,bank_ref,status,operator,note) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (pay_no, ds, "slaughter", house, "临安屠宰场", "PROC", po_no, proc_fee, "银行转账", f"BR{yymmdd(d)}03", "已付", "演示", "加工费"),
+                    )
+                    n_pay += 1
+
+    # 最近 8 天：尚未挂钩的批次按日期匹配到当日 PO
+    start8 = (end - timedelta(days=7)).isoformat()
+    for r in conn.execute("SELECT DISTINCT date FROM ext_qsfin_sc_purchases WHERE date>=? AND date<=?", (start8, end.isoformat())):
+        ds = r[0]
+        po = conn.execute("SELECT po_no, status FROM ext_qsfin_po WHERE date=? ORDER BY po_no LIMIT 1", (ds,)).fetchone()
+        if not po or str(po[1] or "") not in ("CUT_DONE", "FEE_CONFIRMED", "IN_STOCK", "SETTLED", "CLOSED"):
+            continue
+        sl = conn.execute("SELECT slaughter_no FROM ext_qsfin_slaughter_order WHERE po_no=? LIMIT 1", (po[0],)).fetchone()
+        sl_no = sl[0] if sl else ""
+        recv = conn.execute("SELECT COALESCE(SUM(live_weight_kg),0), COALESCE(SUM(head_count),0) FROM ext_qsfin_po_receive WHERE po_no=?", (po[0],)).fetchone()
+        live_total = float(recv[0] or 0)
+        heads = int(recv[1] or 0)
+        batches = conn.execute("SELECT batch_no, carcass_kg FROM ext_qsfin_sc_purchases WHERE date=? AND (po_no='' OR po_no IS NULL)", (ds,)).fetchall()
+        live_each = round(live_total / max(len(batches), 1), 1) if batches and live_total else 0
+        for b in batches:
+            conn.execute(
+                "UPDATE ext_qsfin_sc_purchases SET po_no=?, slaughter_no=?, live_weight_kg=? WHERE batch_no=?",
+                (po[0], sl_no, live_each or round(float(b["carcass_kg"] or 0) / 0.64, 1), b["batch_no"]),
+            )
+
+    return {"pos": n_po, "receives": n_recv, "slaughters": n_sl, "payments": n_pay}

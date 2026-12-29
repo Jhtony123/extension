@@ -1,7 +1,7 @@
 # 采购闭环 · 实施方案（Cursor 施工图）
 
 > 配套 PRD：`docs/PRD-采购模块.md`（v3.0）
-> 适用仓库：`D:\DesktopAgent\extensions\user\_github_extension\quanshi_finance`（= 运行时 `D:\DesktopAgent\extensions\user\quanshi_finance`，同一目录）
+> 适用仓库：`D:\DesktopAgent\extensions\user\quanshi_finance`（独立 git 仓库，插件目录即仓库根）
 > 本文是**可实现、可验收**的施工说明：表结构 DDL、工具签名、页面 id、校验规则、验收用例。
 > 目标读者：Cursor（Agent 模式）。按 Sprint 顺序做，每个 Sprint 单独提交、单独验收。
 

@@ -239,11 +239,36 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE ext_qsfin_sc_purchases SET supplier_code='S001' WHERE supplier_code='' AND supplier LIKE '%屠宰%'")
     except Exception:
         pass
+    # P1 采购闭环：sc_purchases 挂 PO / 送宰单 / 验收活重
+    scols = {r[1] for r in conn.execute("PRAGMA table_info(ext_qsfin_sc_purchases)")}
+    for col, ddl in (("po_no", "TEXT NOT NULL DEFAULT ''"),
+                     ("slaughter_no", "TEXT NOT NULL DEFAULT ''"),
+                     ("live_weight_kg", "REAL NOT NULL DEFAULT 0")):
+        if scols and col not in scols:
+            conn.execute(f"ALTER TABLE ext_qsfin_sc_purchases ADD COLUMN {col} {ddl}")
+    pcols = {r[1] for r in conn.execute("PRAGMA table_info(ext_qsfin_po)")}
+    if pcols and "live_weight_kg" not in pcols:
+        conn.execute("ALTER TABLE ext_qsfin_po ADD COLUMN live_weight_kg REAL NOT NULL DEFAULT 0")
     # 供应商主数据：旧库为空时灌入演示清单
     try:
         if not conn.execute("SELECT COUNT(*) FROM ext_qsfin_suppliers").fetchone()[0]:
             import supply_seed  # noqa: E402
             supply_seed.seed_suppliers(conn)
+    except Exception:
+        pass
+    # 旧库补两家活牛供应商（INSERT OR IGNORE，不覆盖已有主数据）
+    try:
+        import supply_seed  # noqa: E402
+        supply_seed.ensure_live_cattle_suppliers(conn)
+    except Exception:
+        pass
+    # 旧库若尚无采购订单，补灌 P1 演示单据（幂等）
+    try:
+        n_po = conn.execute("SELECT COUNT(*) FROM ext_qsfin_po").fetchone()[0]
+        n_sc = conn.execute("SELECT COUNT(*) FROM ext_qsfin_sc_purchases").fetchone()[0]
+        if not n_po and n_sc:
+            import supply_seed  # noqa: E402
+            supply_seed.seed_procurement(conn)
     except Exception:
         pass
     try:
@@ -266,7 +291,9 @@ def seed_all(conn: sqlite3.Connection, reset: bool = False, days: int = 75, star
                   "ext_qsfin_channels", "ext_qsfin_cash_daily", "ext_qsfin_beef_daily", "ext_qsfin_vouchers",
                   "ext_qsfin_dd", "ext_qsfin_import_log", "ext_qsfin_stores", "ext_qsfin_sc_purchases",
                   "ext_qsfin_sc_cut_output", "ext_qsfin_transfer", "ext_qsfin_deliveries", "ext_qsfin_store_daily",
-                  "ext_qsfin_store_params", "ext_qsfin_suppliers"):
+                  "ext_qsfin_store_params", "ext_qsfin_suppliers",
+                  "ext_qsfin_po", "ext_qsfin_po_receive", "ext_qsfin_slaughter_order", "ext_qsfin_payment",
+                  "ext_qsfin_proc_fee", "ext_qsfin_inventory_move", "ext_qsfin_inventory_count", "ext_qsfin_recon"):
             cur.execute(f"DELETE FROM {t}")
 
     existing = cur.execute("SELECT COUNT(*) FROM ext_qsfin_params").fetchone()[0]

@@ -1,9 +1,9 @@
 # Chat instruction index · quanshi_finance / 采购闭环
 
 - Workspace: `D:\DesktopAgent\extensions\user\quanshi_finance`
-- Status: design ready → P1 handoff to Cursor
-- Current focus: 采购模块闭环设计 v3.0（财务一号位 / 老板视角），待 Cursor 实施 P1（PO / 验收 / 送宰 / 付款 / 驾驶舱）
-- Mode next: write（Cursor agent）
+- Status: paused（T001 被中断，schema/seed 已落盘并提交 a010aad；待续 actions + UI）
+- Current focus: P1 实施中（PO / 活牛验收 / 送宰 / 付款台账 / 采购驾驶舱）
+- Mode next: write（续 P1）→ 验收 review
 
 ## Documents
 
@@ -29,3 +29,5 @@
 ```powershell
 python "D:\DesktopAgent\skills\coding_cli\scripts\run_coding_cli.py" --provider cursor --workspace "D:\DesktopAgent\extensions\user\quanshi_finance" --mode write --prompt-file "D:\DesktopAgent\extensions\user\quanshi_finance\chat\00-brief.md"
 ```
+
+| chat/turns/T001-write.md | T001 索引包（P1 write） | 2026-12-29 |

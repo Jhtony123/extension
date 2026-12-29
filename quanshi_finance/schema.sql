@@ -291,3 +291,135 @@ CREATE TABLE IF NOT EXISTS ext_qsfin_store_params (
   note TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (store_code, key)
 );
+
+-- ================= 采购闭环（P1） =================
+CREATE TABLE IF NOT EXISTS ext_qsfin_po (
+  po_no TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  supplier_code TEXT NOT NULL DEFAULT '',
+  supplier TEXT NOT NULL DEFAULT '',
+  head_count INTEGER NOT NULL DEFAULT 0,
+  est_weight_kg REAL NOT NULL DEFAULT 0,
+  pricing_mode TEXT NOT NULL DEFAULT 'per_kg_live',   -- per_kg_live | per_head
+  price REAL NOT NULL DEFAULT 0,                       -- 元/kg 活重 或 元/头
+  amount REAL NOT NULL DEFAULT 0,                      -- 应付金额（验收后回写实收）
+  live_weight_kg REAL NOT NULL DEFAULT 0,             -- 累计验收活重（验收后回写）
+  slaughter_house_code TEXT NOT NULL DEFAULT '',
+  agreed_proc_rate REAL NOT NULL DEFAULT 0,           -- 约定加工费 元/kg 胴体
+  freight_bearer TEXT NOT NULL DEFAULT '我方',         -- 我方 | 供方 | 各半
+  deposit_ratio REAL NOT NULL DEFAULT 0.3,            -- 定金比例
+  credit_days INTEGER NOT NULL DEFAULT 7,
+  status TEXT NOT NULL DEFAULT 'ORDERED',             -- 推导值，见实施方案 2.3
+  operator TEXT NOT NULL DEFAULT '',
+  source_no TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_po_date ON ext_qsfin_po(date);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_po_receive (
+  recv_no TEXT PRIMARY KEY,
+  po_no TEXT NOT NULL,
+  date TEXT NOT NULL,
+  head_count INTEGER NOT NULL DEFAULT 0,
+  live_weight_kg REAL NOT NULL DEFAULT 0,
+  price REAL NOT NULL DEFAULT 0,
+  amount REAL NOT NULL DEFAULT 0,
+  quarantine_no TEXT NOT NULL DEFAULT '',
+  weight_diff_rate REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_recv_po ON ext_qsfin_po_receive(po_no);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_slaughter_order (
+  slaughter_no TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  po_no TEXT NOT NULL DEFAULT '',
+  head_count INTEGER NOT NULL DEFAULT 0,
+  slaughter_house_code TEXT NOT NULL DEFAULT '',
+  carrier TEXT NOT NULL DEFAULT '',
+  freight REAL NOT NULL DEFAULT 0,
+  eta_time TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '已送宰',
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_sl_order_po ON ext_qsfin_slaughter_order(po_no);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_payment (
+  pay_no TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  payee_type TEXT NOT NULL DEFAULT 'supplier',         -- supplier | slaughter | logistics
+  payee_code TEXT NOT NULL DEFAULT '',
+  payee_name TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'DEPOSIT',                -- DEPOSIT | BALANCE | PROC | FREIGHT | OTHER
+  doc_no TEXT NOT NULL DEFAULT '',                     -- PO 号 / 送宰单号 / 加工费结算单号
+  amount REAL NOT NULL DEFAULT 0,
+  method TEXT NOT NULL DEFAULT '银行转账',
+  bank_ref TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '已付',                 -- 已付 | 已冲销
+  operator TEXT NOT NULL DEFAULT '',                   -- 登记人
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_pay_doc ON ext_qsfin_payment(doc_no);
+CREATE INDEX IF NOT EXISTS idx_qsfin_pay_date ON ext_qsfin_payment(date);
+
+-- P2/P3 空表（只建表，P1 不写数据）
+CREATE TABLE IF NOT EXISTS ext_qsfin_proc_fee (
+  fee_no TEXT PRIMARY KEY,
+  date TEXT NOT NULL DEFAULT '',
+  slaughter_no TEXT NOT NULL DEFAULT '',
+  batch_no TEXT NOT NULL DEFAULT '',
+  slaughter_house_code TEXT NOT NULL DEFAULT '',
+  carcass_kg REAL NOT NULL DEFAULT 0,
+  rate_per_kg REAL NOT NULL DEFAULT 0,
+  per_head_fee REAL NOT NULL DEFAULT 0,
+  extras REAL NOT NULL DEFAULT 0,
+  amount REAL NOT NULL DEFAULT 0,
+  tax REAL NOT NULL DEFAULT 0,
+  deviation_rate REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_inventory_move (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL DEFAULT '',
+  doc_type TEXT NOT NULL DEFAULT '',
+  doc_no TEXT NOT NULL DEFAULT '',
+  warehouse TEXT NOT NULL DEFAULT '总仓',
+  store_code TEXT NOT NULL DEFAULT '',
+  batch_no TEXT NOT NULL DEFAULT '',
+  item_type TEXT NOT NULL DEFAULT '',
+  item TEXT NOT NULL DEFAULT '',
+  qty_kg REAL NOT NULL DEFAULT 0,
+  direction INTEGER NOT NULL DEFAULT 1,
+  unit_cost REAL NOT NULL DEFAULT 0,
+  amount REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qsfin_inv_batch ON ext_qsfin_inventory_move(batch_no);
+CREATE INDEX IF NOT EXISTS idx_qsfin_inv_date ON ext_qsfin_inventory_move(date);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_inventory_count (
+  count_no TEXT PRIMARY KEY,
+  date TEXT NOT NULL DEFAULT '',
+  warehouse TEXT NOT NULL DEFAULT '',
+  store_code TEXT NOT NULL DEFAULT '',
+  item TEXT NOT NULL DEFAULT '',
+  book_kg REAL NOT NULL DEFAULT 0,
+  actual_kg REAL NOT NULL DEFAULT 0,
+  diff_kg REAL NOT NULL DEFAULT 0,
+  diff_amount REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS ext_qsfin_recon (
+  recon_no TEXT PRIMARY KEY,
+  period TEXT NOT NULL DEFAULT '',
+  party_type TEXT NOT NULL DEFAULT '',
+  party_code TEXT NOT NULL DEFAULT '',
+  our_amount REAL NOT NULL DEFAULT 0,
+  party_amount REAL NOT NULL DEFAULT 0,
+  diff REAL NOT NULL DEFAULT 0,
+  diff_reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '待核'
+);
