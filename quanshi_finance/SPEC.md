@@ -67,8 +67,10 @@ update_cut 改 plate_g / price_menu 时同步写回该部位 BOM 菜品的摆盘
 - 经营参数、整牛分割、部位图谱、数据对接/尽调
 
 ### 5.3 日维度录入（采购 / 门店）
-- 采购日录入：`upsert_purchase(batch_no?, date, supplier, carcass_kg, unit_price, outputs, note?, supplier_code?)`，outputs JSON（部位→kg，「碎肉/边角料」→边角料制丸）；同批次号覆盖；**整牛采购仅限「屠宰分割」类供应商**（传其他类型 supplier_code/supplier 报错）
-- 采购日录入页（v0.9）：批次信息（日期/供应商/批次号/备注）+ 采购计量（胴体/单价/采购成本）表单 + 实时汇总条（采购成本/部位出成/边角料/出成合计/未计入出成）+ 分割出成逐部位录入 + 采购批次台账（含部位出成明细行、「载入编辑」回填表单覆盖保存）
+- 采购日录入：`upsert_purchase(batch_no?, date, supplier, carcass_kg, unit_price, outputs, note?, supplier_code?, processing_rate?)`，outputs JSON（部位→kg，「碎肉/边角料」→边角料制丸）；同批次号覆盖；**整牛采购仅限「屠宰分割」类供应商**（传其他类型 supplier_code/supplier 报错）
+- 批次加工费（v1.0）：`ext_qsfin_sc_purchases` 新增 `processing_rate`（元/kg 胴体，留空取集团参数 sc_processing_rate）、`processing_fee`（= 胴体 × 费率）；**批次成本 = total_cost（采购价）+ processing_fee**，total_cost 不含加工费；`sc_overview` / `period_overview` 的加工费改为各批次 `processing_fee` 合计（不再用胴体 × 参数重复估算）
+- 采购日录入页（v1.0 简洁版）：一行式录入（日期/供应商/胴体/单价/加工费/批次成本）+ 实时 chip（采购价 + 加工费 = 批次成本/部位出成/边角料/出成率，超胴体标红）+ 批次号/备注行 + 出成网格 + 采购台账（日期/供应商/胴体/单价/加工费/批次成本/出成率/载入）
+- 产品设计文档：`docs/PRD-采购模块.md`（业务链路、数据模型与 ERP 字段映射、交互规范、接口与对账设计、路线图）
 - 门店日录入：`upsert_store_daily(store_code, date, revenue, guests?)`，写 `ext_qsfin_store_daily`（date, store_code, revenue, guests, note）
 - CSV 对接：`import_csv` 支持 store_daily / purchases / cut_output（以及 params/channels/cuts/cash_daily/beef_daily/vouchers/dd）
 - mock 扩容：75 天（2026-10-01 ~ 2026-12-14），4 店 × 75 天门店日报 300 条、采购 172 批次、配送 9,900 条

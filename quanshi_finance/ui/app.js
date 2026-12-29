@@ -960,9 +960,11 @@ async function loadOverview() {
 }
 
 /* ================= 采购日录入 ================= */
-const PE_OFFCUT = "碎肉/边角料";   // 边角料 → 制丸冲减，单独一列
-const PE_SUPPLIER_TYPES = ["屠宰分割"]; // 整牛采购只在屠宰分割类供应商处采购，口径统一
+/* 一车一整牛：一行录完整批（日期/供应商/胴体/单价/加工费）+ 分割出成；加工费默认取集团参数，可本批次改 */
+const PE_OFFCUT = "碎肉/边角料";
+const PE_SUPPLIER_TYPES = ["屠宰分割"];
 let peBatchMap = {};
+let peDefaultRate = 0;
 
 function peCollectOutputs() {
   const outputs = {};
@@ -976,24 +978,23 @@ function peCollectOutputs() {
 function peRecalc() {
   const ck = Number($("pe-carcass").value || 0);
   const up = Number($("pe-price").value || 0);
+  const rate = Number($("pe-proc").value || 0);
   const outputs = peCollectOutputs();
   let parts = 0, offcut = 0;
   Object.keys(outputs).forEach((k) => { if (k === PE_OFFCUT) offcut = outputs[k]; else parts += outputs[k]; });
   const all = parts + offcut;
-  const loss = ck > 0 ? ck - all : 0;
-  const yld = ck > 0 ? parts / ck : 0;   // 出成率 = 部位出成 ÷ 胴体（与供应链总览同口径，不含边角料）
-  $("pe-total").textContent = ck > 0 && up > 0 ? money(ck * up) : "—";
-  $("pe-parts-sum").textContent = num(all, 2);
-  $("pe-yield").textContent = ck > 0 ? pct(yld) : "—";
+  const buy = ck * up, fee = ck * rate, total = buy + fee;
+  const yld = ck > 0 ? parts / ck : 0;
+  const over = ck > 0 && all > ck + 0.001;
+  $("pe-total").textContent = ck > 0 && up > 0 ? money(total) : "—";
   $("pe-calc").innerHTML =
-    `<span class="chip">胴体重<b>${num(ck, 1)} kg</b></span>` +
-    `<span class="chip">采购单价<b>${up > 0 ? money(up) + "/kg" : "—"}</b></span>` +
-    `<span class="chip">采购成本<b>${ck > 0 && up > 0 ? money(ck * up) : "—"}</b></span>` +
+    `<span class="chip">采购价<b>${ck > 0 && up > 0 ? money(buy) : "—"}</b></span>` +
+    `<span class="chip">+ 加工费<b>${ck > 0 && rate > 0 ? money(fee) : "—"}</b>${ck > 0 ? `（${num(ck, 1)}kg × ¥${num(rate, 2)}）` : ""}</span>` +
+    `<span class="chip">= 批次成本<b>${ck > 0 && up > 0 ? money(total) : "—"}</b></span>` +
     `<span class="chip">部位出成<b>${num(parts, 2)} kg</b></span>` +
-    `<span class="chip">边角料/制丸<b>${num(offcut, 2)} kg</b></span>` +
-    `<span class="chip">出成合计（含边角料）<b>${num(all, 2)} kg</b></span>` +
-    `<span class="chip${loss < -0.001 ? " chip--danger" : ""}">未计入出成（骨/修整）<b>${num(loss, 2)} kg${ck > 0 ? "（" + pct(loss / ck) + "）" : ""}</b></span>`;
-  return { ck, up, outputs, parts, offcut, all, yld, loss };
+    `<span class="chip">边角料<b>${num(offcut, 2)} kg</b></span>` +
+    `<span class="chip${over ? " chip--danger" : ""}">出成率<b>${ck > 0 ? pct(yld) : "—"}${over ? " ⚠ 出成合计 " + num(all, 2) + "kg 超胴体" : ""}</b></span>`;
+  return { ck, up, rate, outputs, parts, offcut, all, buy, fee, total, yld, over };
 }
 
 async function loadPurchaseEntry() {
@@ -1001,24 +1002,30 @@ async function loadPurchaseEntry() {
   if (!box.dataset.ready) {
     const ata = await callTool("cut_atlas", {});
     const cuts = ata.cuts || [];
-    box.innerHTML = cuts.map((c) => `<label>${esc(c.name)}(kg)<input class="input" type="number" step="0.1" min="0" data-pe-cut="${esc(c.name)}" /></label>`).join("");
+    box.innerHTML = cuts.map((c) => `<label>${esc(c.name)}<input class="input" type="number" step="0.1" min="0" data-pe-cut="${esc(c.name)}" /></label>`).join("");
     box.querySelectorAll("input").forEach((el) => el.addEventListener("input", peRecalc));
-    ["pe-carcass", "pe-price"].forEach((id) => $(id).addEventListener("input", peRecalc));
+    ["pe-carcass", "pe-price", "pe-proc"].forEach((id) => $(id).addEventListener("input", peRecalc));
     $("btn-pe-save").addEventListener("click", savePurchaseEntry);
     $("btn-pe-clear").addEventListener("click", () => { box.querySelectorAll("input").forEach((el) => { el.value = ""; }); peRecalc(); });
     $("pe-date").value = gDefaultDate();
+    // 默认加工费 = 集团参数「屠宰分割加工费」（元/kg 胴体），仅首次进入时带出
+    try {
+      const gp = await callTool("get_params", {});
+      const row = (gp.params || []).find((x) => x.key === "sc_processing_rate");
+      peDefaultRate = row ? Number(row.value) || 0 : 0;
+    } catch { peDefaultRate = 0; }
+    $("pe-proc").value = peDefaultRate;
     box.dataset.ready = "1";
   } else {
     // 全局日期变化时，把录入日期同步到全局日（月/年粒度则取月初）
     $("pe-date").value = gDefaultDate();
   }
-  $("pe-cuts-title").textContent = `· ${box.querySelectorAll("input").length} 个部位`;
   await loadPurchaseSupplierOptions();
   await loadPurchaseList();
   peRecalc();
 }
 
-/* 采购录入的供应商下拉：只列「屠宰分割」类（整牛采购口径统一，其他类别供应商不参与整牛采购） */
+/* 供应商下拉：只列「屠宰分割」类（整牛采购口径统一） */
 async function loadPurchaseSupplierOptions() {
   const sel = $("pe-supplier");
   if (!sel) return;
@@ -1037,14 +1044,16 @@ async function savePurchaseEntry() {
   const r = peRecalc();
   if (!(r.ck > 0)) return setStatus("pe-status", "请填写胴体重（kg）", "err");
   if (!(r.up > 0)) return setStatus("pe-status", "请填写采购单价（元/kg）", "err");
+  if (r.rate < 0) return setStatus("pe-status", "加工费不能为负数", "err");
   if (!(r.all > 0)) return setStatus("pe-status", "请至少填写一个部位的出成 kg", "err");
-  if (r.all > r.ck + 0.001) return setStatus("pe-status", `出成合计 ${num(r.all, 2)} kg 超过胴体重 ${num(r.ck, 1)} kg，请核对各部位出成`, "err");
+  if (r.over) return setStatus("pe-status", `出成合计 ${num(r.all, 2)} kg 超过胴体重 ${num(r.ck, 1)} kg，请核对`, "err");
   const payload = {
     batch_no: $("pe-batch").value.trim(),
     date: $("pe-date").value,
-    supplier_code: $("pe-supplier") ? $("pe-supplier").value : "",
+    supplier_code: $("pe-supplier").value || "",
     carcass_kg: $("pe-carcass").value,
     unit_price: $("pe-price").value,
+    processing_rate: $("pe-proc").value,
     outputs: JSON.stringify(r.outputs),
     note: $("pe-note").value.trim(),
   };
@@ -1053,6 +1062,7 @@ async function savePurchaseEntry() {
     const out = await callTool("upsert_purchase", payload);
     setStatus("pe-status", out.summary || "已保存", "ok");
     $("pe-batch").value = "";
+    $("pe-note").value = "";
     await loadPurchaseList();
   } catch (err) { setStatus("pe-status", String(err.message || err), "err"); }
 }
@@ -1064,16 +1074,17 @@ function peFillForm(b) {
   if (sel && b.supplier_code && [...sel.options].some((o) => o.value === b.supplier_code)) sel.value = b.supplier_code;
   $("pe-carcass").value = b.carcass_kg ?? "";
   $("pe-price").value = b.unit_price ?? "";
+  $("pe-proc").value = b.processing_rate ?? peDefaultRate;
   $("pe-note").value = b.note || "";
   const map = {};
   (b.outputs || []).forEach((o) => { map[o.cut] = o.kg; });
-  if (b.offcut_kg > 0 && map[PE_OFFCUT] === undefined) map[PE_OFFCUT] = b.offcut_kg;
+  if (Number(b.offcut_kg) > 0 && map[PE_OFFCUT] === undefined) map[PE_OFFCUT] = b.offcut_kg;
   $("pe-cuts").querySelectorAll("input[data-pe-cut]").forEach((el) => {
     const v = map[el.getAttribute("data-pe-cut")];
     el.value = v !== undefined ? v : "";
   });
   peRecalc();
-  setStatus("pe-status", `已载入批次 ${b.batch_no}，修改后点「保存采购日数据」覆盖原批次`, "ok");
+  setStatus("pe-status", `已载入 ${b.batch_no}，改完点「保存本批次」覆盖原批次`, "ok");
   try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* ignore */ }
 }
 
@@ -1084,27 +1095,28 @@ async function loadPurchaseList() {
   peBatchMap = {};
   bs.forEach((b) => { peBatchMap[b.batch_no] = b; });
   const day = $("pe-date").value || "";
-  const head = `<div class="strip"><span class="chip">期间（全局）<b>${esc(gLabel())}</b></span><span class="chip">批次<b>${bs.length}</b></span><span class="chip">录入日期<b>${esc(day || "—")}</b></span></div>`;
-  $("pe-list").innerHTML = head + (bs.length ? `<table class="pe-ledger"><thead><tr>
-      <th class="text">批次号</th><th class="text">日期</th><th class="text">供应商</th><th>胴体kg</th><th>单价</th><th>采购成本</th>
-      <th>部位出成kg</th><th>边角料kg</th><th>出成合计kg</th><th>出成率</th><th class="text">备注</th><th class="text">操作</th>
+  const sum = bs.reduce((a, b) => {
+    a.cost += Number(b.total_cost) || 0;
+    a.fee += Number(b.processing_fee) || 0;
+    a.kg += Number(b.carcass_kg) || 0;
+    return a;
+  }, { cost: 0, fee: 0, kg: 0 });
+  $("pe-list").innerHTML =
+    `<div class="strip"><span class="chip">期间（全局）<b>${esc(gLabel())}</b></span><span class="chip">批次<b>${bs.length} 头</b></span>` +
+    `<span class="chip">胴体<b>${num(sum.kg, 1)} kg</b></span><span class="chip">采购价<b>${money(sum.cost)}</b></span>` +
+    `<span class="chip">加工费<b>${money(sum.fee)}</b></span><span class="chip">批次成本合计<b>${money(sum.cost + sum.fee)}</b></span></div>` +
+    (bs.length ? `<table class="pe-ledger"><thead><tr>
+      <th class="text">日期</th><th class="text">供应商</th><th>胴体kg</th><th>单价</th><th>加工费</th><th>批次成本</th><th>出成率</th><th class="text">操作</th>
     </tr></thead><tbody>${bs.map((b) => {
-      const offcut = Number(b.offcut_kg) || 0;
-      const total = (Number(b.parts_kg) || 0) + offcut;
-      const yld = Number(b.yield_rate) || 0;   // sc_batches：部位出成 ÷ 胴体，与供应链总览同口径
-      const outs = (b.outputs || []).filter((o) => o.cut !== PE_OFFCUT);
-      const detail = outs.length
-        ? outs.map((o) => `${esc(o.cut)} ${num(o.kg, 2)}`).join(" · ") + (offcut > 0 ? ` · ${esc(PE_OFFCUT)} ${num(offcut, 2)}` : "")
-        : '<span class="muted">未录入部位出成（仅边角料）</span>';
+      const fee = Number(b.processing_fee) || 0;
+      const total = (Number(b.total_cost) || 0) + fee;
       return `<tr class="${b.date === day ? "is-sel-row" : ""}">
-        <td>${esc(b.batch_no)}</td><td class="text">${esc(b.date)}</td><td class="text">${esc(b.supplier)}</td>
-        <td>${num(b.carcass_kg, 1)}</td><td>${num(b.unit_price, 1)}</td><td>${money(b.total_cost)}</td>
-        <td>${num(b.parts_kg, 1)}</td><td>${num(offcut, 1)}</td><td>${num(total, 2)}</td><td>${pct(yld)}</td>
-        <td class="text muted">${esc(b.note)}</td>
-        <td class="text"><button type="button" class="btn btn--sm btn--ghost" data-pe-load="${esc(b.batch_no)}">载入编辑</button></td></tr>
-      <tr class="pe-detail"><td></td><td colspan="11"><span class="muted">部位出成：</span>${detail}</td></tr>`;
+        <td class="text">${esc(b.date)}</td><td class="text">${esc(b.supplier)}</td>
+        <td>${num(b.carcass_kg, 1)}</td><td>${num(b.unit_price, 1)}</td>
+        <td>${num(b.processing_rate, 2)}/kg · ${money(fee)}</td><td>${money(total)}</td><td>${pct(b.yield_rate)}</td>
+        <td class="text"><button type="button" class="btn btn--sm btn--ghost" data-pe-load="${esc(b.batch_no)}">载入</button></td></tr>`;
     }).join("")}</tbody></table>`
-    : '<p class="muted">该期间暂无采购批次</p>');
+      : '<p class="muted">该期间暂无采购批次</p>');
   $("pe-list").querySelectorAll("[data-pe-load]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const b = peBatchMap[btn.getAttribute("data-pe-load")];

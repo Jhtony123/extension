@@ -224,6 +224,17 @@ def _migrate(conn: sqlite3.Connection) -> None:
     scols = {r[1] for r in conn.execute("PRAGMA table_info(ext_qsfin_sc_purchases)")}
     if scols and "supplier_code" not in scols:
         conn.execute("ALTER TABLE ext_qsfin_sc_purchases ADD COLUMN supplier_code TEXT NOT NULL DEFAULT ''")
+    # 批次加工费（元/kg × 胴体重）：旧库补列并按集团默认加工费回填，保持供应链毛利口径不变
+    if scols and "processing_rate" not in scols:
+        conn.execute("ALTER TABLE ext_qsfin_sc_purchases ADD COLUMN processing_rate REAL NOT NULL DEFAULT 0")
+    if scols and "processing_fee" not in scols:
+        conn.execute("ALTER TABLE ext_qsfin_sc_purchases ADD COLUMN processing_fee REAL NOT NULL DEFAULT 0")
+        try:
+            row = conn.execute("SELECT value FROM ext_qsfin_params WHERE key='sc_processing_rate'").fetchone()
+            rate = float(row[0]) if row else 0.0
+            conn.execute("UPDATE ext_qsfin_sc_purchases SET processing_rate=?, processing_fee=ROUND(carcass_kg*?, 2)", (rate, rate))
+        except Exception:
+            pass
     try:
         conn.execute("UPDATE ext_qsfin_sc_purchases SET supplier_code='S001' WHERE supplier_code='' AND supplier LIKE '%屠宰%'")
     except Exception:

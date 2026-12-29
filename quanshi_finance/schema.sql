@@ -209,6 +209,8 @@ CREATE TABLE IF NOT EXISTS ext_qsfin_sc_purchases (
   carcass_kg REAL NOT NULL DEFAULT 0,
   unit_price REAL NOT NULL DEFAULT 0,
   total_cost REAL NOT NULL DEFAULT 0,
+  processing_rate REAL NOT NULL DEFAULT 0,
+  processing_fee REAL NOT NULL DEFAULT 0,
   offcut_kg REAL NOT NULL DEFAULT 0,
   meatball_kg REAL NOT NULL DEFAULT 0,
   note TEXT NOT NULL DEFAULT ''

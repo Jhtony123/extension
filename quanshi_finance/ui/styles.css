@@ -238,3 +238,20 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .pe-total { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--acid); }
 .pe-ledger tr.pe-detail td { border-bottom: 1px solid var(--line); padding-top: 0; padding-bottom: 8px; font-size: 11.5px; color: var(--fg-muted); }
 .pe-ledger tbody tr:not(.pe-detail) td { border-bottom: none; }
+
+/* ---------- 采购日录入（简洁版） ---------- */
+.pe-line { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px; }
+.pe-f { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--fg-muted); }
+.pe-f .input { min-width: 110px; }
+.pe-total-box { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; padding-left: 6px; }
+.pe-total-box b { font-size: 20px; color: var(--acid); font-variant-numeric: tabular-nums; font-family: var(--font-display); }
+.pe-sub { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.pe-batchline { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.pe-batchline .input { flex: 1 1 200px; }
+.pe-cuts-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.pe-cuts-head .pe-clear { margin-left: auto; }
+.atlas-edit.pe-cuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; }
+.atlas-edit.pe-cuts label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--fg-muted); }
+.atlas-edit.pe-cuts input { width: 72px; }
+.pe-actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.pe-status { margin: 0; min-height: 0; }

@@ -792,12 +792,17 @@ def import_csv(dataset: str = "", csv_text: str = "", mode: str = "replace") -> 
                     ck = _f(r.get("carcass_kg"))
                     up = _f(r.get("unit_price"))
                     off = _f(r.get("offcut_kg"))
+                    _prrow = conn.execute("SELECT value FROM ext_qsfin_params WHERE key='sc_processing_rate'").fetchone()
+                    _pdef = float(_prrow[0]) if _prrow else 0.0
+                    prate = _f(r.get("processing_rate"), _pdef) if r.get("processing_rate") not in (None, "") else _pdef
+                    pfee = _f(r.get("processing_fee"), round(ck * prate, 2)) if r.get("processing_fee") not in (None, "") else round(ck * prate, 2)
                     conn.execute(
-                        "INSERT INTO ext_qsfin_sc_purchases(batch_no,date,supplier,supplier_code,carcass_kg,unit_price,total_cost,offcut_kg,meatball_kg,note) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(batch_no) DO UPDATE SET date=excluded.date, supplier=excluded.supplier, supplier_code=excluded.supplier_code, "
+                        "INSERT INTO ext_qsfin_sc_purchases(batch_no,date,supplier,supplier_code,carcass_kg,unit_price,total_cost,processing_rate,processing_fee,offcut_kg,meatball_kg,note) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(batch_no) DO UPDATE SET date=excluded.date, supplier=excluded.supplier, supplier_code=excluded.supplier_code, "
                         "carcass_kg=excluded.carcass_kg, unit_price=excluded.unit_price, total_cost=excluded.total_cost, "
+                        "processing_rate=excluded.processing_rate, processing_fee=excluded.processing_fee, "
                         "offcut_kg=excluded.offcut_kg, meatball_kg=excluded.meatball_kg, note=excluded.note",
-                        (bn, r["date"], r.get("supplier", "") or "临安屠宰场", r.get("supplier_code", ""), ck, up, round(ck * up, 2), off, off, r.get("note", "") or "CSV 导入"),
+                        (bn, r["date"], r.get("supplier", "") or "临安屠宰场", r.get("supplier_code", ""), ck, up, round(ck * up, 2), prate, pfee, off, off, r.get("note", "") or "CSV 导入"),
                     )
                     n += 1
             elif dataset == "cut_output":
@@ -855,7 +860,7 @@ def sc_overview(date_from: str = "", date_to: str = "") -> dict:
         pm = compute.param_map(rows(conn, "SELECT * FROM ext_qsfin_params"))
         pur = conn.execute(
             "SELECT COUNT(*) n, ROUND(SUM(carcass_kg),1) carcass, ROUND(SUM(total_cost),2) cost, ROUND(AVG(unit_price),2) unit_price, "
-            f"ROUND(SUM(offcut_kg),1) offcut, MIN(date) d0, MAX(date) d1, COUNT(DISTINCT date) days FROM ext_qsfin_sc_purchases WHERE 1=1{cond}",
+            f"ROUND(SUM(offcut_kg),1) offcut, ROUND(COALESCE(SUM(processing_fee),0),2) proc, MIN(date) d0, MAX(date) d1, COUNT(DISTINCT date) days FROM ext_qsfin_sc_purchases WHERE 1=1{cond}",
             args,
         ).fetchone()
         cut_out = rows(
@@ -896,7 +901,7 @@ def sc_overview(date_from: str = "", date_to: str = "") -> dict:
     cows = int(pur["n"] or 0)
     # 采购按「整牛头数」折算：mock 每批次 1 头
     byproduct_rev = byproduct_per_cow * cows  # 牛骨/牛油/筋腱等副产品对外收入
-    processing = float(pur["carcass"] or 0) * pm.get("sc_processing_rate", 0)
+    processing = float(pur["proc"] or 0)  # 各批次加工费合计（元/kg × 胴体，批次可单独维护）
     logistics = int(trips) * pm.get("sc_logistics_trip", 0)
     cost = float(pur["cost"] or 0)
     gross = (revenue + byproduct_rev) - cost - processing - logistics
@@ -1191,7 +1196,7 @@ def period_overview(period: str = "") -> dict:
         settle = sum(r["amount"] for r in dd)
         dlv_kg = sum(float(r["kg"]) for r in dd)
         byproduct = sum(float(o["kg"]) * float(o["price"]) for o in rows(conn, "SELECT * FROM ext_qsfin_offcuts WHERE item NOT LIKE '%碎肉%'")) * cows
-        processing = carcass_kg * pm.get("sc_processing_rate", 0)
+        processing = sum(float(p.get("processing_fee") or 0) for p in purch)
         trips = len({(r["date"], r["slot"]) for r in dd})
         logistics = trips * pm.get("sc_logistics_trip", 0)
         sc_gross = settle + byproduct - purchase_cost - processing - logistics
@@ -1348,8 +1353,10 @@ def upsert_store_daily(store_code: str = "", date: str = "", revenue: Any = None
 
 
 def upsert_purchase(batch_no: str = "", date: str = "", supplier: str = "", carcass_kg: Any = None,
-                    unit_price: Any = None, outputs: Any = None, note: str = "", supplier_code: str = "") -> dict:
-    """采购日录入：整牛采购批次 + 分割出成（outputs 为 [{cut, kg}] 或 {'吊龙': 5.5, ...}）。"""
+                    unit_price: Any = None, outputs: Any = None, note: str = "", supplier_code: str = "",
+                    processing_rate: Any = None) -> dict:
+    """采购日录入：整牛采购批次 + 分割出成（outputs 为 [{cut, kg}] 或 {'吊龙': 5.5, ...}）。
+    processing_rate = 屠宰分割加工费（元/kg 胴体），留空取集团参数 sc_processing_rate；加工费另计为批次附加成本（total_cost 仍为胴体采购价）。"""
     date = (date or "").strip()
     if not date:
         return _err("请提供 date（YYYY-MM-DD）")
@@ -1392,18 +1399,35 @@ def upsert_purchase(batch_no: str = "", date: str = "", supplier: str = "", carc
                 scode = sr["code"]
         conn.execute("DELETE FROM ext_qsfin_sc_cut_output WHERE batch_no=?", (batch_no,))
         total = round(ck * up, 2)
+        # 加工费（元/kg 胴体）：未传则取集团参数「屠宰分割加工费」；单独计为附加成本，不改 total_cost（采购价）
+        if processing_rate is None or str(processing_rate).strip() == "":
+            pr_row = conn.execute("SELECT value FROM ext_qsfin_params WHERE key='sc_processing_rate'").fetchone()
+            prate = float(pr_row[0]) if pr_row else 0.0
+        else:
+            try:
+                prate = float(processing_rate)
+            except Exception:
+                return _err(f"加工费必须是数字：{processing_rate}")
+            if prate < 0:
+                return _err("加工费不能为负数")
+        pfee = round(ck * prate, 2)
         conn.execute(
-            "INSERT INTO ext_qsfin_sc_purchases(batch_no,date,supplier,supplier_code,carcass_kg,unit_price,total_cost,offcut_kg,meatball_kg,note) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(batch_no) DO UPDATE SET date=excluded.date, supplier=excluded.supplier, "
+            "INSERT INTO ext_qsfin_sc_purchases(batch_no,date,supplier,supplier_code,carcass_kg,unit_price,total_cost,processing_rate,processing_fee,offcut_kg,meatball_kg,note) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(batch_no) DO UPDATE SET date=excluded.date, supplier=excluded.supplier, "
             "supplier_code=excluded.supplier_code, carcass_kg=excluded.carcass_kg, unit_price=excluded.unit_price, total_cost=excluded.total_cost, "
+            "processing_rate=excluded.processing_rate, processing_fee=excluded.processing_fee, "
             "offcut_kg=excluded.offcut_kg, meatball_kg=excluded.meatball_kg, note=excluded.note",
-            (batch_no, date, supplier or "临安屠宰场", scode, ck, up, total, float(offcut or 0), float(offcut or 0), note or "手动录入"),
+            (batch_no, date, supplier or "临安屠宰场", scode, ck, up, total, prate, pfee, float(offcut or 0), float(offcut or 0), note or "手动录入"),
         )
         for cut_name, kg in out_map.items():
             if kg > 0:
                 conn.execute("INSERT INTO ext_qsfin_sc_cut_output(batch_no,cut,kg) VALUES(?,?,?)", (batch_no, cut_name, round(kg, 2)))
         parts = sum(v for v in out_map.values() if v > 0)
-    return _ok(f"已保存采购批次 {batch_no}：胴体 {ck:g}kg，出肉 {parts:g}kg，边角料 {float(offcut or 0):g}kg")
+    return _ok(
+        f"已保存采购批次 {batch_no}：胴体 {ck:g}kg × ¥{up:g} = 采购价 {total:,.2f} 元，加工费 ¥{prate:g}/kg（{pfee:,.2f} 元），出肉 {parts:g}kg，边角料 {float(offcut or 0):g}kg",
+        {"batch_no": batch_no, "total_cost": total, "processing_rate": prate, "processing_fee": pfee,
+         "batch_total": round(total + pfee, 2)},
+    )
 
 
 # ================================================================== 梯队矩阵 / 双层 BOM 穿透 / 灯号看板

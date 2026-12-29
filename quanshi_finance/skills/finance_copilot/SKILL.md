@@ -25,7 +25,7 @@ description: 泉市财务管理插件说明书：查询经营总览/BEP/日清/�
 - **单店 BEP 三视图**：`get_bep` 的 `stores` 字段（会计/现金流/渠道 BEP + 堂食/团购/外卖渠道净贡献）
 - **对照案例**：`get_wholecow` 的 `case` 字段（1 头活牛 24,000 元 / 240 斤净肉 → 200 元/kg，逐部位对比基线）
 - **账务铁律**：总账不设「材料成本差异」科目；价差/量差只在管理报表层拆解，不回写总账
-- **供应商主数据（采购 · #/suppliers，v0.5）**：`list_suppliers`（全部类型：屠宰分割/牛肉批发/蔬菜/酒水/包材/冷链/设备/物业/系统服务…，含采购台账统计）、`upsert_supplier`（code 留空自动 S0xx）、`delete_supplier`（被采购引用时拒绝）；采购日录入的「供应商」下拉来自这里且**只列屠宰分割类**（整牛采购口径统一，其他类型供应商不能用于整牛批次），`upsert_purchase` 可传 `supplier_code`
+- **供应商主数据（采购 · #/suppliers，v0.5）**：`list_suppliers`（全部类型：屠宰分割/牛肉批发/蔬菜/酒水/包材/冷链/设备/物业/系统服务…，含采购台账统计）、`upsert_supplier`（code 留空自动 S0xx）、`delete_supplier`（被采购引用时拒绝）；采购日录入的「供应商」下拉来自这里且**只列屠宰分割类**（整牛采购口径统一，其他类型供应商不能用于整牛批次），`upsert_purchase` 可传 `supplier_code`、`processing_rate`（加工费 元/kg 胴体，留空取集团参数 sc_processing_rate）。**批次成本 = total_cost（胴体×单价）+ processing_fee（胴体×加工费）**；采购设计文档见 `docs/PRD-采购模块.md`
 
 ## 常用查询
 - 总览：`quanshi_finance__overview`（月营收/边际贡献率/三种 BEP/安全边际/日清灯号/红灯）

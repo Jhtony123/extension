@@ -170,6 +170,9 @@ def seed_supply(conn: sqlite3.Connection, days: int = 75, start: date | None = N
     seed_store_params(conn)
 
     rnd = random.Random(20261001)
+    # 加工费默认取集团参数「屠宰分割加工费」（元/kg 胴体）
+    _pr_row = conn.execute("SELECT value FROM ext_qsfin_params WHERE key='sc_processing_rate'").fetchone()
+    proc_rate = float(_pr_row[0]) if _pr_row else 0.0
     start = start or date(2026, 10, 1)
     n_batch = 0
     n_deliv = 0
@@ -207,8 +210,8 @@ def seed_supply(conn: sqlite3.Connection, days: int = 75, start: date | None = N
             price = round(72 * (1 + rnd.uniform(-0.03, 0.03)), 1)
             mb = round(float(by_name["碎肉/边角料"]["cow_kg"]), 2)
             cur.execute(
-                "INSERT INTO ext_qsfin_sc_purchases(batch_no,date,supplier,supplier_code,carcass_kg,unit_price,total_cost,offcut_kg,meatball_kg,note) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (batch, ds, "临安屠宰场", "S001", carcass, price, round(carcass * price, 2), mb, mb, "整牛采购到屠宰场，按胴体重结算"),
+                "INSERT INTO ext_qsfin_sc_purchases(batch_no,date,supplier,supplier_code,carcass_kg,unit_price,total_cost,processing_rate,processing_fee,offcut_kg,meatball_kg,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (batch, ds, "临安屠宰场", "S001", carcass, price, round(carcass * price, 2), proc_rate, round(carcass * proc_rate, 2), mb, mb, "整牛采购到屠宰场，按胴体重结算"),
             )
             n_batch += 1
             for name, c in by_name.items():
