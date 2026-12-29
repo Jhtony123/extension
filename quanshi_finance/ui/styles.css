@@ -206,3 +206,16 @@ tr.is-sel-row td:first-child { box-shadow: inset 3px 0 0 var(--acid); }
 .period-bar select.input { width: auto; min-width: 88px; }
 .period-bar .chip b { color: var(--acid); margin-left: 6px; }
 @media (max-width: 720px) { .period-bar__hint { margin-left: 0; text-align: left; max-width: none; } }
+
+/* ---------- 门店档案（每个门店一套资料） ---------- */
+.store-cards { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.store-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 150px; padding: 9px 12px; background: var(--s2); border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--fg); cursor: pointer; text-align: left; font-size: 13px; }
+.store-card b { font-size: 13.5px; }
+.store-card .muted { font-size: 11.5px; }
+.store-card:hover { border-color: var(--acid); }
+.store-card.is-on { background: rgba(232, 255, 74, 0.10); border-color: var(--acid); box-shadow: inset 3px 0 0 var(--acid); }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 860px) { .form-grid { grid-template-columns: 1fr; } }
+.form-section h4 { margin: 0 0 8px; font-size: 13px; color: var(--fg); font-family: var(--font-display); }
+.form-row { display: grid; grid-template-columns: 120px 1fr; gap: 8px; align-items: center; margin-bottom: 7px; font-size: 12.5px; color: var(--fg-muted); }
+.form-row .input { width: 100%; }

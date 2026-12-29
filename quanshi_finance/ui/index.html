@@ -287,24 +287,28 @@
         <section data-group="base" hidden>
           <div class="page-head">
             <h2>基础数据</h2>
-            <p class="muted">底层字典：门店信息（面积 / 地址 / 租金 / 装修 …）、菜单与 BOM、部位参数与图谱、整牛分割、经营参数、数据对接与尽调。上层总览 / 采购 / 门店都从这里取数。</p>
+            <p class="muted">底层字典：门店档案（每家门店一套：基础信息 + 独立经营参数）、菜单与 BOM、部位参数与图谱、整牛分割、集团参数、数据对接与尽调。上层总览 / 采购 / 门店都从这里取数。</p>
           </div>
           <div class="subtabs">
-            <button type="button" class="subtab is-on" data-subpage="base-stores">门店信息</button>
+            <button type="button" class="subtab is-on" data-subpage="base-stores">门店档案</button>
             <button type="button" class="subtab" data-subpage="bom">菜单与 BOM</button>
             <button type="button" class="subtab" data-subpage="atlas">部位图谱</button>
             <button type="button" class="subtab" data-subpage="wholecow">整牛分割</button>
-            <button type="button" class="subtab" data-subpage="params">经营参数</button>
+            <button type="button" class="subtab" data-subpage="params">集团参数</button>
             <button type="button" class="subtab" data-subpage="data">数据对接 / 尽调</button>
           </div>
 
           <div class="subpage" data-subpage-panel="base-stores">
+            <p class="muted">每家门店就是一套完整资料：上方选择门店，下方在同一页维护「门店信息」与「经营参数」（收入 / 固定费用 / 变动成本率 / 现金流调整），改完自动保存并实时重算本店 BEP。集团统一参数（供应链 / 整牛 / 日清阈值）在「集团参数」页维护。</p>
+            <div id="bs-store-cards" class="store-cards"></div>
+            <div class="strip" id="bs-summary"></div>
             <div class="panel">
-              <h3>门店基础信息（改完自动保存）</h3>
-              <p class="muted">面积（㎡）、地址、名称、租金、人工、其他固定、装修投入、押金、餐位、桌数、状态、店长、开业日。这些字段是门店 BEP、总览门店对比、门店列表的底层。</p>
-              <div id="bs-table" class="table-wrap"></div>
+              <h3>门店信息 <span class="muted" id="bs-info-title"></span></h3>
+              <p class="muted">名称、区域、地址、店长、状态、开业日等基础资料，以及面积、餐位、桌数、装修投入、押金等资产信息（改完自动保存）。租金 / 人工 / 其他固定费用在下方「二、固定费用」中维护，与门店信息表同步。</p>
+              <div id="bs-form" class="form-grid"></div>
               <p id="bs-status" class="status"></p>
             </div>
+            <div id="bs-params"></div>
           </div>
 
           <div class="subpage" data-subpage-panel="bom" hidden>
@@ -354,12 +358,7 @@
           </div>
 
           <div class="subpage" data-subpage-panel="params" hidden>
-            <p class="muted">全部假设与实测参数的唯一入口：改一个数，BEP 与渠道穿透自动重算。带【待实测校准】的数值未替换前只能做结构演示，不能对外报数。</p>
-            <div class="toolbar">
-              <span class="muted">参数视角</span>
-              <select id="params-store" class="input"><option value="">集团统一（默认）</option></select>
-              <span class="muted">两层分开管理：选「集团参数」只编辑集团统一的供应链 / 整牛 / 阈值参数；选某家门店则编辑该门店自己的一整套经营参数（收入 / 固定 / 变动 / 现金流），门店之间互不影响。</span>
-            </div>
+            <p class="muted">集团统一参数（供应链 / 整牛分割 / 日清阈值与渠道基数），所有门店共用：改一个数，集团模型与各门店模型自动重算。带【待实测校准】的数值未替换前只能做结构演示，不能对外报数。门店自己的经营参数请到「门店档案」按门店维护。</p>
             <div class="strip" id="params-store-strip"></div>
             <div class="strip" id="params-model"></div>
             <div id="params-root"></div>
@@ -412,7 +411,7 @@
           <div class="panel">
             <h3>信息架构</h3>
             <ul class="doc-list">
-              <li><b>基础数据</b>（底层）：门店信息（面积 / 地址 / 名称 / 租金 / 装修 …）、菜单与 BOM、部位参数与图谱、整牛分割、经营参数</li>
+              <li><b>基础数据</b>（底层）：门店档案（每家门店一套：门店信息 + 独立经营参数）、菜单与 BOM、部位参数与图谱、整牛分割、集团参数（供应链 / 整牛 / 阈值，所有门店共用）</li>
               <li><b>总览</b>：年 / 月 / 日维度汇总集团营业、供应链、门店对比</li>
               <li><b>采购</b>：供应链总览 + 采购日录入（整牛批次 / 分割出成）；配送按日 × 时段 × 门店</li>
               <li><b>门店</b>：多门店对比 + 门店日录入（营业额 / 客流）+ 日清对账 + 渠道穿透 + BEP 模型</li>

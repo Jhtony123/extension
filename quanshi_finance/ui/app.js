@@ -177,7 +177,7 @@ async function loadDashboard() {
       <span class="chip">尽调已填<b>${dd.done || 0}/${dd.total || 0}</b></span>
       <span class="chip">券到账差异<b>${money(d.vouchers?.bank_diff)}</b></span>
     </div>
-    <p class="muted">下一步：① 在「尽调对接」导入门店真实数据（POS / 银行流水 / 屠宰过磅 / 平台账单）；② 在「经营参数」把【待实测校准】逐项替换为实测值；③ 回本页复核三种 BEP 与安全边际。</p>`;
+    <p class="muted">下一步：① 在「尽调对接」导入门店真实数据（POS / 银行流水 / 屠宰过磅 / 平台账单）；② 在「门店档案」与「集团参数」把【待实测校准】逐项替换为实测值；③ 回本页复核三种 BEP 与安全边际。</p>`;
 }
 
 /* ================= 经营参数 ================= */
@@ -203,66 +203,49 @@ function paramModelStrip(m) {
     <span class="chip chip--ok">预估月利润<b>${money(m.profit)}</b></span>
     <span class="chip">安全边际率<b>${pct(m.safety_margin)}</b></span>`;
 }
-const paramsState = { store: "" };
 async function loadParams() {
-  const d = await callTool("get_params", { store_code: paramsState.store || "" });
-  const sel = $("params-store");
-  if (!sel.dataset.ready) {
-    const sts = d.stores || [];
-    sel.innerHTML = `<option value="">集团参数（集团统一）</option>` + sts.map((x) => `<option value="${esc(x.code)}">${esc(x.name)}</option>`).join("");
-    sel.addEventListener("change", () => { paramsState.store = sel.value; void loadParams(); });
-    sel.dataset.ready = "1";
-  }
-  sel.value = paramsState.store;
-  const isStore = !!paramsState.store;
-  const groups = isStore ? STORE_PARAM_GROUPS : GROUP_PARAM_GROUPS;
-
-  if (isStore) {
-    $("params-model").innerHTML = `<span class="chip chip--ok">门店参数：<b>${esc(d.store.name)}</b></span>` + paramModelStrip(d.store_model);
-    $("params-store-strip").innerHTML =
-      `<span class="chip">本门店独立参数<b>${(d.params || []).length} 项</b></span>` +
-      `<span class="chip muted">只影响本店；集团参数（供应链 / 整牛 / 阈值）由集团统一提供</span>`;
-  } else {
-    $("params-model").innerHTML = `<span class="chip">集团参数（集团统一）</span>` + paramModelStrip(d.model);
-    $("params-store-strip").innerHTML =
-      `<span class="chip">集团参数<b>${(d.params || []).length} 项</b></span>` +
-      `<span class="chip muted">集团模型 = 各门店模型加总（营收 / 固定费用 / 现金流相加，边际贡献率按营收加权）</span>`;
-  }
+  const d = await callTool("get_params", {});
+  $("params-model").innerHTML = `<span class="chip">集团参数（所有门店共用）</span>` + paramModelStrip(d.model);
+  $("params-store-strip").innerHTML =
+    `<span class="chip">集团参数<b>${(d.params || []).length} 项</b></span>` +
+    `<span class="chip muted">集团模型 = 各门店模型加总（营收 / 固定费用 / 现金流相加，边际贡献率按营收加权）</span>` +
+    `<span class="chip muted">门店独立参数（收入 / 固定 / 变动 / 现金流）请到「门店档案」按门店维护</span>`;
 
   const by = {};
   (d.params || []).forEach((p) => { (by[p.group_name] = by[p.group_name] || []).push(p); });
-  $("params-root").innerHTML = groups.map(([g, title]) => {
+  $("params-root").innerHTML = GROUP_PARAM_GROUPS.map(([g, title]) => {
     const list = by[g] || []; if (!list.length) return "";
     return `<div class="param-group"><h3>${title}</h3>${list.map((p) => {
       const step = Math.abs(p.value) < 10 && p.value !== 0 ? "0.01" : "1";
-      const src = isStore && p.from_store_table ? ` <span class="tag tag--muted">门店信息表</span>` : "";
       return `<div class="param-row">
-        <div><div>${esc(p.label)}${src}</div></div>
+        <div><div>${esc(p.label)}</div></div>
         <div><input class="input input--num" type="number" step="${step}" value="${p.value}" data-key="${esc(p.key)}" /> <span class="muted">${esc(p.unit)}</span></div>
         <div class="note">${esc(p.note)} <span class="st">${esc(p.status)}</span></div>
       </div>`;
     }).join("")}</div>`;
   }).join("");
 
-  // 集团汇总：各门店模型一览
-  if (!isStore && d.stores_summary) {
+  // 集团汇总：各门店模型一览（每行可跳转到该门店档案）
+  if (d.stores_summary) {
     $("params-root").insertAdjacentHTML("beforeend",
       `<div class="param-group"><h3>各门店独立参数模型（集团汇总依据）</h3>
-        <div class="table-wrap"><table><thead><tr><th class="text">门店</th><th>月营收</th><th>月固定费用</th><th>边际贡献率</th><th>会计 BEP</th><th>预估月利润</th></tr></thead>
-        <tbody>${d.stores_summary.map((x) => `<tr><td class="text">${esc(x.name)}</td><td>${money(x.monthly_revenue)}</td><td>${money(x.fixed_total)}</td><td>${pct(x.cm_rate)}</td><td>${money(x.bep_accounting)}</td><td>${money(x.profit)}</td></tr>`).join("")}</tbody></table></div>
-        <p class="muted">要改某家门店的参数，在上方「参数视角」选该门店。</p></div>`);
+        <div class="table-wrap"><table><thead><tr><th class="text">门店</th><th>月营收</th><th>月固定费用</th><th>边际贡献率</th><th>会计 BEP</th><th>预估月利润</th><th class="text">操作</th></tr></thead>
+        <tbody>${d.stores_summary.map((x) => `<tr><td class="text">${esc(x.name)} <span class="muted">${esc(x.code || "")}</span></td><td>${money(x.monthly_revenue)}</td><td>${money(x.fixed_total)}</td><td>${pct(x.cm_rate)}</td><td>${money(x.bep_accounting)}</td><td>${money(x.profit)}</td><td class="text"><button type="button" class="btn btn--sm btn--ghost" data-open-store="${esc(x.code || "")}">门店档案</button></td></tr>`).join("")}</tbody></table></div>
+        <p class="muted">点击「门店档案」进入该店，在同一页维护门店信息与独立经营参数；集团参数由本页统一维护。</p></div>`);
   }
+  $("params-root").querySelectorAll("[data-open-store]").forEach((b) => {
+    b.addEventListener("click", () => {
+      baseStoreState.code = b.getAttribute("data-open-store");
+      try { history.replaceState(null, "", "#/base-stores"); } catch { /* ignore */ }
+      showGroup("base", "base-stores");
+    });
+  });
 
   $("params-root").querySelectorAll("input[data-key]").forEach((inp) => {
     inp.addEventListener("change", async () => {
       try {
-        if (isStore) {
-          const r = await callTool("set_store_param", { store_code: paramsState.store, key: inp.getAttribute("data-key"), value: inp.value });
-          $("params-model").innerHTML = `<span class="chip chip--ok">门店参数：<b>${esc(d.store.name)}</b></span>` + paramModelStrip(r.model);
-        } else {
-          const r = await callTool("set_param", { key: inp.getAttribute("data-key"), value: inp.value });
-          $("params-model").innerHTML = `<span class="chip">集团参数（集团统一）</span>` + paramModelStrip(r.model);
-        }
+        const r = await callTool("set_param", { key: inp.getAttribute("data-key"), value: inp.value });
+        $("params-model").innerHTML = `<span class="chip">集团参数（所有门店共用）</span>` + paramModelStrip(r.model);
         inp.style.borderColor = "#34d399";
         setTimeout(() => { inp.style.borderColor = ""; }, 900);
         await loadParams();
@@ -515,7 +498,7 @@ async function loadBep() {
       <td>${pct(r.safety_acct)}</td><td>${pct(r.safety_cash)}</td><td><b>${money(r.channel_net_total)}</b></td>
       <td>${money(r.channel_dinein)}</td><td>${money(r.channel_groupon)}</td><td>${money(r.channel_takeout)}</td>
       <td class="${r.cash_surplus >= 0 ? "stat--ok" : "stat--danger"}">${money(r.cash_surplus)}</td></tr>`).join("")}</tbody></table>
-    <p class="muted" style="margin-top:8px">固定费用：会计口径含折旧摊销；现金流口径 = 会计固定费用 − 折旧摊销 + 到期本息 / 分期 / 补缴 / 资本支出（取「经营参数」现金流组）。渠道穿透 BEP 按渠道加权边际贡献率（与上方集团模型同一组渠道权重，可在「渠道穿透」调整后重算）。</p>`;
+    <p class="muted" style="margin-top:8px">固定费用：会计口径含折旧摊销；现金流口径 = 会计固定费用 − 折旧摊销 + 到期本息 / 分期 / 补缴 / 资本支出（取门店档案 · 现金流调整项）。渠道穿透 BEP 按渠道加权边际贡献率（与上方集团模型同一组渠道权重，可在「渠道穿透」调整后重算）。</p>`;
 }
 
 /* ================= 尽调与数据对接 ================= */
@@ -734,7 +717,7 @@ async function loadSupply() {
     <li>− 冷链配送（${money(d.params?.sc_logistics_trip)}/趟 × ${dl.trips || 0} 趟）= ${money(pnl.logistics)}</li>
     <li><b>= 供应链毛利 ${money(pnl.gross)}（${pct(pnl.margin_rate)}）</b></li>
   </ul>
-  <p class="muted">口径提示：供应链是内部结算中心，利润主要来自「整牛采购价 vs 分摊单位成本」的差额与出成率，加价率在「经营参数 · 七、供应链参数」调整。</p>`;
+  <p class="muted">口径提示：供应链是内部结算中心，利润主要来自「整牛采购价 vs 分摊单位成本」的差额与出成率，加价率在「集团参数 · 供应链参数」调整。</p>`;
 
   const slots = dl.slots || [];
   const maxKg = Math.max(1, ...slots.map((s) => s.kg));
@@ -1018,37 +1001,108 @@ async function loadStoreDailyList() {
     : '<p class="muted">该期间暂无门店日报</p>');
 }
 
-/* ================= 门店基础信息 ================= */
+/* ================= 门店档案（一家门店 = 一套完整资料：门店信息 + 经营参数） ================= */
+const baseStoreState = { code: "" };
+const BS_INFO_GROUPS = [
+  ["基本资料", [
+    ["name", "门店名称", "text", ""],
+    ["region", "区域", "text", ""],
+    ["address", "地址", "text", ""],
+    ["manager", "店长", "text", ""],
+    ["status", "状态", "text", ""],
+    ["open_date", "开业日", "text", "YYYY-MM-DD"],
+  ]],
+  ["规模与资产", [
+    ["area_m2", "面积（㎡）", "number", ""],
+    ["seats", "餐位", "number", ""],
+    ["tables", "桌数", "number", ""],
+    ["decoration", "装修投入（元）", "number", ""],
+    ["deposit", "押金（元）", "number", ""],
+  ]],
+];
 async function loadBaseStores() {
-  const d = await callTool("list_stores", {});
-  const ss = d.stores || [];
-  const numIn = (code, f, v, step) => `<input class="input input--num" type="number" step="${step}" value="${v}" data-bs="${esc(code)}" data-bf="${f}" />`;
-  const txtIn = (code, f, v, w) => `<input class="input" style="width:${w}px" value="${esc(v ?? "")}" data-bs="${esc(code)}" data-bf="${f}" />`;
-  $("bs-table").innerHTML = `<table><thead><tr>
-    <th class="text">编码</th><th class="text">名称</th><th class="text">区域</th><th class="text">地址</th><th>面积㎡</th><th>餐位</th><th>桌数</th>
-    <th>租金(元/月)</th><th>人工(元/月)</th><th>其他固定(元/月)</th><th>装修投入(元)</th><th>押金(元)</th><th class="text">状态</th><th class="text">店长</th><th class="text">开业日</th>
-  </tr></thead><tbody>${ss.map((s) => `<tr>
-    <td>${esc(s.code)}</td>
-    <td>${txtIn(s.code, "name", s.name, 170)}</td>
-    <td>${txtIn(s.code, "region", s.area, 60)}</td>
-    <td>${txtIn(s.code, "address", s.address, 190)}</td>
-    <td>${numIn(s.code, "area_m2", s.area_m2, 1)}</td>
-    <td>${numIn(s.code, "seats", s.seats, 1)}</td>
-    <td>${numIn(s.code, "tables", s.tables, 1)}</td>
-    <td>${numIn(s.code, "rent", s.rent, 100)}</td>
-    <td>${numIn(s.code, "labor", s.labor, 100)}</td>
-    <td>${numIn(s.code, "other_fixed", s.other_fixed, 100)}</td>
-    <td>${numIn(s.code, "decoration", s.decoration, 1000)}</td>
-    <td>${numIn(s.code, "deposit", s.deposit, 1000)}</td>
-    <td>${txtIn(s.code, "status", s.status, 70)}</td>
-    <td>${txtIn(s.code, "manager", s.manager, 70)}</td>
-    <td>${txtIn(s.code, "open_date", s.open_date, 100)}</td>
-  </tr>`).join("")}</tbody></table>`;
-  $("bs-table").querySelectorAll("[data-bs]").forEach((el) => {
+  const ld = await callTool("list_stores", {});
+  const stores = ld.stores || [];
+  if (!stores.length) {
+    $("bs-store-cards").innerHTML = '<p class="muted">暂无门店</p>';
+    $("bs-summary").innerHTML = "";
+    $("bs-form").innerHTML = "";
+    $("bs-params").innerHTML = "";
+    return;
+  }
+  if (!baseStoreState.code || !stores.some((s) => s.code === baseStoreState.code)) {
+    baseStoreState.code = stores[0].code;
+  }
+  const cur = stores.find((s) => s.code === baseStoreState.code) || stores[0];
+  $("bs-store-cards").innerHTML = stores.map((s) => `
+    <button type="button" class="store-card ${s.code === baseStoreState.code ? "is-on" : ""}" data-bs-code="${esc(s.code)}">
+      <b>${esc(s.name)}</b>
+      <span class="muted">${esc(s.code)} · ${esc(s.area || "—")} · ${esc(s.status || "—")}</span>
+    </button>`).join("");
+  $("bs-store-cards").querySelectorAll("[data-bs-code]").forEach((b) => {
+    b.addEventListener("click", () => {
+      baseStoreState.code = b.getAttribute("data-bs-code");
+      setStatus("bs-status", "", "");
+      void loadBaseStores();
+    });
+  });
+
+  const d = await callTool("get_params", { store_code: baseStoreState.code });
+  const st = d.store || {};
+  $("bs-info-title").textContent = `· ${st.name || ""}（${st.code || ""}）`;
+
+  // ① 门店信息（不含租金/人工/其他固定：这三项在固定费用参数中维护）
+  $("bs-form").innerHTML = BS_INFO_GROUPS.map(([title, fields]) => `
+    <div class="form-section">
+      <h4>${esc(title)}</h4>
+      ${fields.map(([f, label, type, ph]) => {
+        const raw = f === "region" ? (st.area ?? "") : (st[f] ?? "");
+        const step = type === "number" ? ' step="any"' : "";
+        const phAttr = ph ? ` placeholder="${esc(ph)}"` : "";
+        return `<label class="form-row"><span>${esc(label)}</span>
+          <input class="input" type="${type}"${step}${phAttr} value="${esc(raw)}" data-bs="${esc(st.code || "")}" data-bf="${f}" /></label>`;
+      }).join("")}
+    </div>`).join("");
+  $("bs-form").querySelectorAll("[data-bs]").forEach((el) => {
     el.addEventListener("change", async () => {
       try {
         const out = await callTool("update_store", { code: el.getAttribute("data-bs"), [el.getAttribute("data-bf")]: el.value });
         setStatus("bs-status", out.summary || "已保存", "ok");
+        await loadBaseStores();
+      } catch (err) { setStatus("bs-status", String(err.message || err), "err"); }
+    });
+  });
+
+  // ② 门店模型摘要 + 经营参数（该店独立一套）
+  $("bs-summary").innerHTML = `<span class="chip chip--ok">当前门店<b>${esc(st.name || st.code)}</b></span>` + paramModelStrip(d.store_model || {});
+
+  const by = {};
+  (d.params || []).forEach((p) => { (by[p.group_name] = by[p.group_name] || []).push(p); });
+  $("bs-params").innerHTML = `<div class="panel">
+    <h3>经营参数 <span class="muted">· ${esc(st.name || st.code)} 独立一套（改完自动保存）</span></h3>
+    <p class="muted">仅影响本门店，与集团参数和其他门店互不影响；租金 / 人工 / 其他固定与上方门店信息表同步。带【待实测校准】的数值未替换前只能做结构演示，不能对外报数。</p>
+    ${STORE_PARAM_GROUPS.map(([g, title]) => {
+      const list = by[g] || []; if (!list.length) return "";
+      return `<div class="param-group"><h3>${title}</h3>${list.map((p) => {
+        const step = Math.abs(p.value) < 10 && p.value !== 0 ? "0.01" : "1";
+        const src = p.from_store_table ? ` <span class="tag tag--muted">门店信息表</span>` : "";
+        return `<div class="param-row">
+          <div><div>${esc(p.label)}${src}</div></div>
+          <div><input class="input input--num" type="number" step="${step}" value="${p.value}" data-pkey="${esc(p.key)}" /> <span class="muted">${esc(p.unit)}</span></div>
+          <div class="note">${esc(p.note)} <span class="st">${esc(p.status)}</span></div>
+        </div>`;
+      }).join("")}</div>`;
+    }).join("")}
+  </div>`;
+  $("bs-params").querySelectorAll("input[data-pkey]").forEach((inp) => {
+    inp.addEventListener("change", async () => {
+      try {
+        const r = await callTool("set_store_param", { store_code: baseStoreState.code, key: inp.getAttribute("data-pkey"), value: inp.value });
+        inp.style.borderColor = "#34d399";
+        setTimeout(() => { inp.style.borderColor = ""; }, 900);
+        setStatus("bs-status", "已保存并重算本店模型", "ok");
+        $("bs-summary").innerHTML = `<span class="chip chip--ok">当前门店<b>${esc(st.name || st.code)}</b></span>` + paramModelStrip(r.model || {});
+        await loadBaseStores();
       } catch (err) { setStatus("bs-status", String(err.message || err), "err"); }
     });
   });
